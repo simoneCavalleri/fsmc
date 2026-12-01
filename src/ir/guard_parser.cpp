@@ -271,7 +271,10 @@ std::string render_ast_with_guards(const GuardAstNode& node, const std::vector<G
     if (node.op == GuardOp::Not) {
         if (!node.children.empty()) {
             const std::string inner = render_ast_with_guards(node.children[0], guards);
-            return (node.children[0].op != GuardOp::None) ? ("!(" + inner + ")") : ("!" + inner);
+            const bool needs_parens = (node.children[0].op != GuardOp::None) ||
+                                      (inner.find(' ') != std::string::npos) ||
+                                      (inner.find_first_of("<>=!&|+-*/") != std::string::npos);
+            return needs_parens ? ("!(" + inner + ")") : ("!" + inner);
         }
         return "!" + resolve_leaf(node.expression);
     }

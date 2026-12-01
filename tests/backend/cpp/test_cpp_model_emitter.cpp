@@ -1653,3 +1653,41 @@ TEST(CppModelEmitterTest, TimeTriggerOnlyEvents_DoNotEmitOrphanEventStructs) {
     EXPECT_EQ(str.find("struct after_100ms"), std::string::npos);
     EXPECT_NE(str.find("struct EvManual"), std::string::npos);
 }
+
+/**
+ * @brief Regression (BUG-93): Internal transitions on a composite parent state must emit
+ * `::fsm::internal_row<Outer, EvInt, ...>` instead of an external `::fsm::row<Outer, EvInt, Sub1, ...>`.
+ */
+TEST(CppModelEmitterTest, CompositeParentInternalTransition_EmitsInternalRow) {
+    FsmIr model;
+    model.name = "CompInternal";
+    model.initial_state = "Outer";
+
+    StateNode outer("Outer");
+    outer.is_composite = true;
+    outer.initial_sub_state = "Sub1";
+    model.add_state(std::move(outer));
+
+    StateNode sub1("Sub1");
+    sub1.parent_state = "Outer";
+    model.add_state(std::move(sub1));
+
+    StateNode sub2("Sub2");
+    sub2.parent_state = "Outer";
+    model.add_state(std::move(sub2));
+
+    model.add_event("EvTo2");
+    model.add_event("EvInt");
+
+    model.add_transition(TransitionEdge("Sub1", "Sub2", "EvTo2"));
+    model.add_transition(
+        TransitionEdge("Outer", "Outer", "EvInt", std::nullopt, std::nullopt, "", TransitionEdgeKind::Internal, 0));
+
+    std::ostringstream out;
+    GeneratorOptions opts;
+    CppModelEmitter::emit_transition_table(out, model, opts);
+    const std::string table = out.str();
+
+    EXPECT_NE(table.find("::fsm::internal_row<Outer, EvInt>"), std::string::npos);
+    EXPECT_EQ(table.find("::fsm::row<Outer, EvInt, Sub1>"), std::string::npos);
+}

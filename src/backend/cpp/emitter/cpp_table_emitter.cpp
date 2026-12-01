@@ -238,7 +238,9 @@ void CppModelEmitter::emit_transition_table(std::ostream& out, const FsmIr& mode
         }
 
         const auto* target_node = find_state_by_name(t.target);
-        if (target_node != nullptr && target_node->is_composite) {
+        if (t.kind == TransitionEdgeKind::Internal) {
+            emit_internal_row(effective_source, event_type, action_type, guard_type);
+        } else if (target_node != nullptr && target_node->is_composite) {
             const bool wants_deep = t.target_is_deep_history;
             std::vector<std::string> sub_states = get_all_substates(get_all_substates, target_node->name, wants_deep);
 

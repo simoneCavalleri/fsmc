@@ -663,4 +663,53 @@ TEST(SubmachineInlining, ClonedSubstatesPinnedAndCompletionRetargetedToFinal) {
     EXPECT_TRUE(comp_retargeted_to_final);
 }
 
+/**
+ * @brief Regression (BUG-94): ChoiceInliningPass substitutes incoming transition assignments (weakest precondition)
+ * into outgoing dynamic Choice guards so `score >= 10` after `score := score + 5` becomes `(score + 5) >= 10`.
+ */
+TEST(InliningPasses, ChoiceInlining_SubstitutesIncomingAssignmentsIntoDynamicChoiceGuards) {
+    FsmIr ir;
+    ir.name = "DynamicChoice";
+    ir.initial_state = "Wait";
+    ir.add_state("Wait");
+    ir.add_state("Win");
+    ir.add_state("Retry");
+    ir.choice_nodes.emplace_back("CheckScore");
+
+    ActionSignature inc_act("inc_score");
+    StoreOp store;
+    store.target = LValueTarget("score", LValueScope::Register);
+    store.op = AssignmentOp::Assign;
+    store.expression = "score + 5";
+    inc_act.instructions.emplace_back(store, "score += 5");
+    inc_act.assignments.emplace_back(LValueTarget("score", LValueScope::Register), "score + 5");
+
+    TransitionEdge in_edge("Wait", "CheckScore", "EvTick", std::nullopt, inc_act);
+    ir.add_transition(std::move(in_edge));
+    ir.add_transition(TransitionEdge("CheckScore", "Win", "", "score >= 10"));
+    ir.add_transition(TransitionEdge("CheckScore", "Retry", "", "else"));
+
+    ChoiceInliningPass pass;
+    DiagnosticEngine diag;
+    ASSERT_TRUE(pass.run(ir, diag));
+
+    bool found_win = false;
+    bool found_retry = false;
+    for (const auto& t : ir.transitions) {
+        if (t.source == "Wait" && t.target == "Win") {
+            found_win = true;
+            ASSERT_TRUE(t.guard.has_value());
+            EXPECT_NE(t.guard->find("(score + 5)"), std::string::npos) << *t.guard;
+            EXPECT_NE(t.guard->find(">= 10"), std::string::npos) << *t.guard;
+        }
+        if (t.source == "Wait" && t.target == "Retry") {
+            found_retry = true;
+            ASSERT_TRUE(t.guard.has_value());
+            EXPECT_NE(t.guard->find("(score + 5)"), std::string::npos) << *t.guard;
+        }
+    }
+    EXPECT_TRUE(found_win);
+    EXPECT_TRUE(found_retry);
+}
+
 }  // namespace

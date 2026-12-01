@@ -77,24 +77,44 @@ bool eval_atom_predicate(
     if (atom == "false" || atom == "0")
         return false;
 
-    // Check direct state match: Atom == State
-    if (atom == state)
+    auto state_is_in = [&](const std::string& active, const std::string& target) -> bool {
+        if (active == target) {
+            return true;
+        }
+        std::string curr = active;
+        std::unordered_set<std::string> visited;
+        while (!curr.empty() && visited.insert(curr).second) {
+            const auto* st = ir.find_state(curr);
+            if (st == nullptr || st->parent_state.empty()) {
+                break;
+            }
+            if (st->parent_state == target) {
+                return true;
+            }
+            curr = st->parent_state;
+        }
+        return false;
+    };
+
+    // Check direct state match (including composite ancestor membership): Atom == State
+    if (ir.find_state(atom) != nullptr && state_is_in(state, atom)) {
         return true;
+    }
 
     // Check state comparisons: state == Name, state != Name, state = Name
     if (atom.rfind("state", 0) == 0) {
         std::string rest = trim_str(atom.substr(5));
         if (rest.rfind("==", 0) == 0) {
             std::string target = trim_str(rest.substr(2));
-            return state == target;
+            return state_is_in(state, target);
         }
         if (rest.rfind("!=", 0) == 0) {
             std::string target = trim_str(rest.substr(2));
-            return state != target;
+            return !state_is_in(state, target);
         }
         if (rest.rfind("=", 0) == 0) {
             std::string target = trim_str(rest.substr(1));
-            return state == target;
+            return state_is_in(state, target);
         }
     }
 
@@ -108,9 +128,9 @@ bool eval_atom_predicate(
 
             if (lhs_str == "state") {
                 if (op == "==")
-                    return state == rhs_str;
+                    return state_is_in(state, rhs_str);
                 if (op == "!=")
-                    return state != rhs_str;
+                    return !state_is_in(state, rhs_str);
             }
 
             // 1. Check computed state_intervals for this state first

@@ -393,23 +393,28 @@ class spsc_fsm {
 
     [[nodiscard]] std::size_t state_index() const noexcept { return state_index_.load(std::memory_order_acquire); }
     [[nodiscard]] std::string_view state_name() const noexcept {
-        return detail::get_state_name_by_index<typename Table::state_variant>(state_index());
+        return detail::get_state_name_by_index<typename fsm_type::state_variant>(state_index());
     }
     [[nodiscard]] std::string_view current_state_name() const noexcept { return state_name(); }
 
+    /// Consumer-thread-only register inspection / mutation (non-concurrent).
+    [[nodiscard]] registers_type& registers() noexcept { return fsm_.registers(); }
+    [[nodiscard]] const registers_type& registers() const noexcept { return fsm_.registers(); }
+    [[nodiscard]] registers_type get_registers() const noexcept { return fsm_.get_registers(); }
+
     template <typename State>
     [[nodiscard]] bool is_in() const noexcept {
-        return detail::is_substate_by_variant_index<typename Table::state_variant, State>(state_index());
+        return detail::is_substate_by_variant_index<typename fsm_type::state_variant, State>(state_index());
     }
 
     [[nodiscard]] bool is_in(std::string_view target_name) const noexcept {
-        return detail::is_substate_by_name_variant_index<typename Table::state_variant>(state_index(), target_name);
+        return detail::is_substate_by_name_variant_index<typename fsm_type::state_variant>(state_index(), target_name);
     }
 
     template <typename State>
     [[nodiscard]] bool is_in_state() const noexcept {
-        if constexpr (Table::template has_state<State>) {
-            return state_index() == type_list_index_of_v<State, typename Table::states>;
+        if constexpr (fsm_type::template has_state<State>) {
+            return state_index() == type_list_index_of_v<State, typename fsm_type::all_states>;
         } else {
             return false;
         }

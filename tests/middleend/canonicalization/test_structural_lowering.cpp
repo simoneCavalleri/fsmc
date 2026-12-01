@@ -1385,3 +1385,39 @@ TEST(StructuralLowering, IsWellFormed_AcceptsChoiceNodeTransitionEndpoints) {
     std::string err;
     EXPECT_TRUE(FsmGraphOps::is_well_formed(ir, err)) << err;
 }
+
+/**
+ * @brief Regression (BUG-97): DeferredEventLoweringPass synthesizes per-event pending flags and direct
+ * completion replay transitions on destination states so deferred events actually fire upon exit.
+ */
+TEST(StructuralLowering, DeferredEventLowering_SynthesizesReplayCompletionTransitions) {
+    FsmIr ir;
+    ir.name = "DeferReplay";
+    ir.initial_state = "Busy";
+
+    StateNode busy("Busy");
+    busy.deferred_events.push_back("EvWork");
+    ir.add_state(std::move(busy));
+    ir.add_state("Idle");
+    ir.add_state("Done");
+    ir.add_event("EvWork");
+    ir.add_event("EvDoneBusy");
+
+    ir.add_transition(TransitionEdge("Busy", "Idle", "EvDoneBusy"));
+    ir.add_transition(TransitionEdge("Idle", "Done", "EvWork"));
+
+    DeferredEventLoweringPass pass;
+    DiagnosticEngine diag;
+    ASSERT_TRUE(pass.run(ir, diag));
+
+    ASSERT_NE(ir.find_variable("__deferred_pending_EvWork"), nullptr);
+    bool found_replay = false;
+    for (const auto& t : ir.transitions) {
+        if (t.source == "Idle" && t.target == "Done" && std::holds_alternative<AnonymousTrigger>(t.trigger)) {
+            found_replay = true;
+            ASSERT_TRUE(t.guard.has_value());
+            EXPECT_NE(t.guard->find("__deferred_pending_EvWork == true"), std::string::npos);
+        }
+    }
+    EXPECT_TRUE(found_replay);
+}

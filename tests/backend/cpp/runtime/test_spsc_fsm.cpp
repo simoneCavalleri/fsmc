@@ -13,6 +13,7 @@
 
 #include "fsm/backend/cpp/runtime/fsm.hpp"
 #include "fsm/backend/cpp/runtime/spsc_fsm.hpp"
+#include "fsm/backend/cpp/runtime/thread_safe_fsm.hpp"
 
 namespace {
 
@@ -269,6 +270,24 @@ TEST(SpscFsm, SeqlockSnapshotConsistency_AcrossMultiplePostAndProcessOneCycles_N
     // Regression (BUG-71): spsc_fsm exposes current_state_name() for API parity with fsm and thread_safe_fsm.
     EXPECT_EQ(machine.current_state_name(), machine.state_name());
     EXPECT_EQ(machine.current_state_name(), "StateIdle");
+}
+
+/**
+ * @brief Regression (BUG-102): Both spsc_fsm and thread_safe_fsm expose registers() for API parity with fsm::fsm.
+ */
+TEST(SpscFsm, RegistersAccessorParity_SpscAndThreadSafeFsm) {
+    fsm::spsc_fsm<SpscTestTable, fsm::no_ports, fsm::no_ports, SampleRegisters, fsm::no_services, 64> sp;
+    EXPECT_EQ(sp.registers().counter1, 0U);
+    EXPECT_TRUE(sp.post(EvStart{}));
+    EXPECT_TRUE(sp.process_one());
+    EXPECT_EQ(sp.registers().counter1, 1U);
+    EXPECT_EQ(sp.get_registers().counter2, 1U);
+
+    fsm::thread_safe_fsm<SpscTestTable, fsm::no_ports, fsm::no_ports, SampleRegisters, fsm::no_services> ts;
+    EXPECT_EQ(ts.registers().counter1, 0U);
+    EXPECT_TRUE(ts.dispatch(EvStart{}).is_success());
+    EXPECT_EQ(ts.registers().counter1, 1U);
+    EXPECT_EQ(ts.registers().counter2, 1U);
 }
 
 }  // namespace

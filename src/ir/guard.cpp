@@ -9,7 +9,8 @@ std::string GuardAstNode::to_string() const {
     if (op == GuardOp::Not) {
         if (!children.empty()) {
             const std::string inner = children[0].to_string();
-            const bool needs_parens = (children[0].op != GuardOp::None) || (inner.find(' ') != std::string::npos);
+            const bool needs_parens = (children[0].op != GuardOp::None) || (inner.find(' ') != std::string::npos) ||
+                                      (inner.find_first_of("<>=!&|+-*/") != std::string::npos);
             return "!" + (needs_parens ? ("(" + inner + ")") : inner);
         }
         return "!" + expression;

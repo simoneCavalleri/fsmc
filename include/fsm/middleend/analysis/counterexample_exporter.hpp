@@ -95,6 +95,7 @@ class CounterexampleGTestExporter {
             const std::string expr = resolve_guard_expr(raw_guard);
             static const std::regex cmp_re(
                 R"((?:(?:in|ev|event)\.)?([A-Za-z_][A-Za-z0-9_]*)\s*(>=|<=|==|!=|>|<)\s*(-?[0-9]+(?:\.[0-9]+)?|true|false|[A-Za-z_][A-Za-z0-9_]*::[A-Za-z_][A-Za-z0-9_]*))");
+            std::unordered_set<std::string> assigned_lhs;
             auto begin = std::sregex_iterator(expr.begin(), expr.end(), cmp_re);
             auto end = std::sregex_iterator();
             for (auto it = begin; it != end; ++it) {
@@ -104,6 +105,7 @@ class CounterexampleGTestExporter {
                 if (allowed_names.count(lhs) == 0U) {
                     continue;
                 }
+                assigned_lhs.insert(lhs);
                 if (rhs == "true" || rhs == "false") {
                     bool val = (rhs == "true");
                     if (op == "!=") {
@@ -136,6 +138,35 @@ class CounterexampleGTestExporter {
                         dst << indent << lhs_prefix << lhs << " = " << rhs << (is_float ? " - 1.0;\n" : " - 1;\n");
                     }
                 }
+            }
+            // Bare boolean port/payload conjuncts: e.g. `armed`, `!disarmed`, `in.armed`
+            static const std::regex bare_bool_re(R"((!|\bnot\s+)?(?:(?:in|ev|event)\.)?([A-Za-z_][A-Za-z0-9_]*)\b)");
+            auto b_begin = std::sregex_iterator(expr.begin(), expr.end(), bare_bool_re);
+            for (auto it = b_begin; it != end; ++it) {
+                const std::string name = (*it)[2].str();
+                if (allowed_names.count(name) == 0U || assigned_lhs.count(name) != 0U) {
+                    continue;
+                }
+                bool is_bool_field = false;
+                if (const auto* p = model.find_port(name); p != nullptr && p->type.is_boolean()) {
+                    is_bool_field = true;
+                }
+                if (!is_bool_field) {
+                    for (const auto& sig : model.signals) {
+                        for (const auto& attr : sig.attributes) {
+                            if (attr.name == name && attr.type.is_boolean()) {
+                                is_bool_field = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (!is_bool_field) {
+                    continue;
+                }
+                const bool negated = (*it)[1].matched;
+                assigned_lhs.insert(name);
+                dst << indent << lhs_prefix << name << " = " << (negated ? "false" : "true") << ";\n";
             }
         };
 

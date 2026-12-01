@@ -121,17 +121,18 @@ class fsm {
     using services_type = Services;
     using initial_state_type = InitialState;
     using observer_type = Observer;
-    using state_variant = typename Table::state_variant;
+    using all_states = type_list_unique_t<type_list_cat_t<typename Table::states, type_list<InitialState>>>;
+    using state_variant = to_variant_t<all_states>;
 
-    static constexpr bool has_history = any_state_has_history<typename Table::states>::value;
-    static constexpr bool has_deferred = any_state_has_deferred<typename Table::states>::value;
+    static constexpr bool has_history = any_state_has_history<all_states>::value;
+    static constexpr bool has_deferred = any_state_has_deferred<all_states>::value;
     static constexpr bool has_observer = !std::is_same_v<observer_type, no_observer>;
-    static constexpr bool has_invariants = detail::table_has_time_invariants_v<Table>;
+    static constexpr bool has_invariants = detail::any_state_has_time_invariant<all_states>::value;
 
     using history_entry = ::fsm::history_entry;
 
     // Static compile-time introspection
-    static constexpr std::size_t state_count = Table::state_count;
+    static constexpr std::size_t state_count = all_states::size;
     static constexpr std::size_t transition_count = Table::transition_count;
     static constexpr std::size_t event_count = Table::event_count;
 
@@ -140,7 +141,7 @@ class fsm {
     static constexpr std::size_t max_deferred_capacity = DeferredCapacity;
 
     template <typename State>
-    static constexpr bool has_state = Table::template has_state<State>;
+    static constexpr bool has_state = type_list_contains_v<State, all_states>;
 
     template <typename Event>
     static constexpr bool has_event = Table::template has_event<Event>;
@@ -218,7 +219,7 @@ class fsm {
         if constexpr (has_advance_tick_v<observer_type>) {
             observer_.advance_tick(delta_ms);
         }
-        invariant_mgr_.advance_time(delta_ms);
+        invariant_mgr_.advance_time(delta_ms, current_state_);
         std::visit([this, &in, &out, &srv](auto& st) { call_do_activity(st, in, out, this->registers_, srv); },
                    current_state_);
         std::optional<dispatch_result> timed_res = std::nullopt;
@@ -502,7 +503,7 @@ class fsm {
     // State Inspection & Mutation
     template <typename State>
     [[nodiscard]] bool is_in_state() const noexcept {
-        if constexpr (Table::template has_state<State>) {
+        if constexpr (has_state<State>) {
             return std::holds_alternative<State>(current_state_);
         } else {
             return false;
@@ -529,7 +530,7 @@ class fsm {
 
     template <typename State>
     [[nodiscard]] const State* get_state() const noexcept {
-        if constexpr (Table::template has_state<State>) {
+        if constexpr (has_state<State>) {
             return std::get_if<State>(&current_state_);
         } else {
             return nullptr;
@@ -538,7 +539,7 @@ class fsm {
 
     template <typename State>
     [[nodiscard]] State* get_state() noexcept {
-        if constexpr (Table::template has_state<State>) {
+        if constexpr (has_state<State>) {
             return std::get_if<State>(&current_state_);
         } else {
             return nullptr;
@@ -569,7 +570,7 @@ class fsm {
     void set_current_state_variant_from(StateType&& new_state) {
         using TransDst = std::decay_t<StateType>;
         current_state_ = std::forward<StateType>(new_state);
-        invariant_mgr_.reset();
+        invariant_mgr_.template on_transition<CurrentSrc, TransSrc, TransDst, IsLocal>();
         refresh_timers_for_transition<CurrentSrc, TransSrc, TransDst, IsLocal>(
             std::make_index_sequence<std::tuple_size_v<decltype(Table::rows)>>{});
     }
@@ -634,7 +635,7 @@ class fsm {
         if constexpr (has_advance_tick_v<observer_type>) {
             observer_.advance_tick(delta_ms);
         }
-        invariant_mgr_.advance_time(delta_ms);
+        invariant_mgr_.advance_time(delta_ms, current_state_);
         std::visit(
             [this](auto& st) {
                 in_ports_type dummy_in{};
@@ -676,6 +677,7 @@ class fsm {
     // ========================================================================
 
     static constexpr std::uint32_t SNAPSHOT_FLAG_HAS_DEFERRED = 1U;
+    static constexpr std::uint32_t SNAPSHOT_FLAG_INVARIANT_VIOLATED = 2U;
 
     [[nodiscard]] std::size_t serialized_size() const noexcept {
         std::size_t sz = sizeof(snapshot_header);
@@ -705,7 +707,8 @@ class fsm {
         snapshot_header header{};
         header.magic = SNAPSHOT_MAGIC;
         header.version = SNAPSHOT_VERSION;
-        header.flags = (deferred_mgr_.deferred_count() > 0U) ? SNAPSHOT_FLAG_HAS_DEFERRED : 0U;
+        header.flags = ((deferred_mgr_.deferred_count() > 0U) ? SNAPSHOT_FLAG_HAS_DEFERRED : 0U) |
+                       (invariant_mgr_.has_invariant_violation() ? SNAPSHOT_FLAG_INVARIANT_VIOLATED : 0U);
         header.state_index = static_cast<std::uint32_t>(current_state_.index());
         header.history_count = static_cast<std::uint32_t>(history_mgr_.size());
         header.timer_count = static_cast<std::uint32_t>(timer_mgr_.active_count());
@@ -891,6 +894,11 @@ class fsm {
         }
 
         invariant_mgr_.set_residence_time(header.residence_time_ms);
+        if ((header.flags & SNAPSHOT_FLAG_INVARIANT_VIOLATED) != 0U) {
+            invariant_mgr_.restore_violation(current_state_);
+        } else {
+            invariant_mgr_.clear_invariant_violation();
+        }
 
         if (header.registers_size > 0) {
             std::memcpy(&registers_, curr, header.registers_size);
@@ -979,7 +987,7 @@ class fsm {
     }
 
     static constexpr std::optional<std::string_view> resolve_static_state_name(std::string_view sv) noexcept {
-        return resolve_static_state_name_from_list(sv, typename Table::states{});
+        return resolve_static_state_name_from_list(sv, all_states{});
     }
 
     void enter_initial_state() {

@@ -691,3 +691,108 @@ TEST(FormalModelChecker, ChoiceElseNegatedGuard_UnreachableFallbackCertifiedSafe
     const auto res = mc.verify_property(prop);
     EXPECT_TRUE(res.passed);
 }
+
+/**
+ * @brief Regression (BUG-99): ModelChecker evaluates state predicates (`state == Parent` / `state != Parent`)
+ * with composite ancestry awareness so substates of `Active` satisfy `state == Active` and substates of
+ * `HazardZone` violate `state != HazardZone`.
+ */
+TEST(FormalModelChecker, HierarchicalStatePredicates_RespectCompositeAncestry) {
+    {
+        FsmIr ir;
+        ir.name = "HierActive";
+        ir.initial_state = "Active";
+
+        StateNode active("Active");
+        active.is_composite = true;
+        active.initial_sub_state = "S1";
+        ir.add_state(std::move(active));
+
+        StateNode s1("S1");
+        s1.parent_state = "Active";
+        ir.add_state(std::move(s1));
+
+        StateNode s2("S2");
+        s2.parent_state = "Active";
+        ir.add_state(std::move(s2));
+
+        ir.add_signal(SignalDefinition("EvSwap"));
+        ir.add_transition(TransitionEdge("S1", "S2", "EvSwap"));
+        ir.add_transition(TransitionEdge("S2", "S1", "EvSwap"));
+
+        FormalProperty prop;
+        prop.name = "AlwaysInActive";
+        prop.raw_formula = "G (state == Active)";
+        prop.ast = PropertyAstNode::parse(prop.raw_formula);
+
+        ModelChecker mc(ir);
+        const auto res = mc.verify_property(prop);
+        EXPECT_TRUE(res.passed);
+    }
+
+    {
+        FsmIr ir;
+        ir.name = "HierHazard";
+        ir.initial_state = "Safe";
+        ir.add_state("Safe");
+
+        StateNode hazard("HazardZone");
+        hazard.is_composite = true;
+        hazard.initial_sub_state = "SubHazard";
+        ir.add_state(std::move(hazard));
+
+        StateNode sub("SubHazard");
+        sub.parent_state = "HazardZone";
+        ir.add_state(std::move(sub));
+
+        ir.add_signal(SignalDefinition("EvFail"));
+        ir.add_transition(TransitionEdge("Safe", "HazardZone", "EvFail"));
+
+        FormalProperty prop;
+        prop.name = "NeverInHazardZone";
+        prop.raw_formula = "G (state != HazardZone)";
+        prop.ast = PropertyAstNode::parse(prop.raw_formula);
+
+        ModelChecker mc(ir);
+        const auto res = mc.verify_property(prop);
+        EXPECT_FALSE(res.passed);
+    }
+}
+
+/**
+ * @brief Regression (BUG-100): CounterexampleExporter emits witness assignments for bare boolean `in` ports
+ * (`if armed` -> `in.armed = true;`, `if !disarmed` -> `in.disarmed = false;`).
+ */
+TEST(FormalModelChecker, CounterexampleExporter_EmitsBareBooleanInPortWitness) {
+    FsmIr ir;
+    ir.name = "BoolWitness";
+    ir.initial_state = "Safe";
+    ir.add_port(PortDefinition("armed", DataType::boolean(), PortDirection::In));
+    ir.add_port(PortDefinition("disarmed", DataType::boolean(), PortDirection::In));
+    ir.add_state("Safe");
+    ir.add_state("Boom");
+
+    SignalDefinition sig("EvFire");
+    sig.attributes.emplace_back("code", DataType::int32());
+    ir.add_signal(sig);
+
+    TransitionEdge t("Safe", "Boom", "EvFire");
+    t.trigger = SignalTrigger("EvFire", "s");
+    t.set_guard("armed && !disarmed && s.code == 42");
+    ir.add_transition(std::move(t));
+
+    FormalProperty prop;
+    prop.name = "NeverBoom";
+    prop.raw_formula = "G (state != Boom)";
+    prop.ast = PropertyAstNode::parse(prop.raw_formula);
+
+    ModelChecker mc(ir);
+    const auto res = mc.verify_property(prop);
+    ASSERT_FALSE(res.passed);
+
+    const std::string gtest_src =
+        CounterexampleGTestExporter::export_gtest(ir, res, "bool_witness.hpp", "fsm_generated");
+    EXPECT_NE(gtest_src.find("in.armed = true;"), std::string::npos) << gtest_src;
+    EXPECT_NE(gtest_src.find("in.disarmed = false;"), std::string::npos) << gtest_src;
+    EXPECT_NE(gtest_src.find("ev.code = 42;"), std::string::npos) << gtest_src;
+}

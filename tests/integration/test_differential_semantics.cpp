@@ -18,8 +18,10 @@
 #include "fsm/backend/cpp/c_abi_generator.hpp"
 #include "fsm/backend/cpp/cpp_generator.hpp"
 #include "fsm/backend/manifest_emitter.hpp"
+#include "fsm/diagnostic/diagnostic_engine.hpp"
 #include "fsm/ir/fsm_ir.hpp"
 #include "fsm/ir/ir_simulator.hpp"
+#include "fsm/middleend/passes/sampled_change_trigger_pass.hpp"
 
 namespace fs = std::filesystem;
 
@@ -1520,6 +1522,51 @@ int main(void) {
         EXPECT_NE(c99.header.find("cont_efsm_has_invariant_violation"), std::string::npos);
         EXPECT_NE(c99.source.find("fsm->invariant_violated = true;"), std::string::npos);
     }
+}
+
+/**
+ * @brief Regression (BUG-98): IrSimulator latches declared `in` ports across steps and evaluates lowered
+ * `__change_*` sampled ChangeTrigger guards fail-closed so substate transitions do not spuriously fire them.
+ */
+TEST(DifferentialSemantics, SampledChangeTrigger_DoesNotSpuriouslyFireOnSubstateTransition) {
+    using namespace fsm::ir;
+    FsmIr ir;
+    ir.name = "ChangeChildSim";
+    ir.initial_state = "Monitoring";
+    ir.add_port(PortDefinition("temp", DataType::int32(), PortDirection::In));
+
+    StateNode mon("Monitoring");
+    mon.is_composite = true;
+    mon.initial_sub_state = "Sub1";
+    ir.add_state(std::move(mon));
+
+    StateNode sub1("Sub1");
+    sub1.parent_state = "Monitoring";
+    ir.add_state(std::move(sub1));
+
+    StateNode sub2("Sub2");
+    sub2.parent_state = "Monitoring";
+    ir.add_state(std::move(sub2));
+
+    ir.add_state("Alarm");
+    ir.add_event("EvSwitch");
+
+    ir.add_transition(TransitionEdge("Sub1", "Sub2", "EvSwitch"));
+    TransitionEdge t_chg("Monitoring", "Alarm", "");
+    t_chg.trigger = ChangeTrigger("temp > 100", true);
+    ir.add_transition(std::move(t_chg));
+
+    fsm::middleend::passes::SampledChangeTriggerPass pass;
+    fsm::diagnostic::DiagnosticEngine diag;
+    ASSERT_TRUE(pass.run(ir, diag));
+
+    std::ostringstream log1;
+    const auto rep1 = IrSimulator::simulate_detailed(ir, "tick 10 temp=50\nEvSwitch\n", log1);
+    EXPECT_EQ(rep1.final_state, "Sub2") << log1.str();
+
+    std::ostringstream log2;
+    const auto rep2 = IrSimulator::simulate_detailed(ir, "tick 10 temp=50\nEvSwitch\ntick 10 temp=120\n", log2);
+    EXPECT_EQ(rep2.final_state, "Alarm") << log2.str();
 }
 
 }  // namespace

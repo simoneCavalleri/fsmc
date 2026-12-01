@@ -5,7 +5,7 @@
 
 **Total Documented Subsystems**: 12  
 **Total Test Suites & Binaries**: 92  
-**Total Documented Test Cases**: 860  
+**Total Documented Test Cases**: 870  
 
 ---
 
@@ -27,11 +27,11 @@
 | [`test_observer.cpp`](../../tests/backend/cpp/runtime/test_observer.cpp) | `tests/backend/cpp/runtime/test_observer.cpp` | 4 | Unit test suite for observer pattern hooks and transition telemetry. |
 | [`test_policy_config.cpp`](../../tests/backend/cpp/runtime/test_policy_config.cpp) | `tests/backend/cpp/runtime/test_policy_config.cpp` | 7 | Unit test suite for policy-based design and fluent state machine configuration. |
 | [`test_ring_buffer_overflow.cpp`](../../tests/backend/cpp/runtime/test_ring_buffer_overflow.cpp) | `tests/backend/cpp/runtime/test_ring_buffer_overflow.cpp` | 3 | Unit test suite for ring buffer overflow policies (DropIncoming, DropOldest). |
-| [`test_spsc_fsm.cpp`](../../tests/backend/cpp/runtime/test_spsc_fsm.cpp) | `tests/backend/cpp/runtime/test_spsc_fsm.cpp` | 6 | Unit test suite for Single-Producer Single-Consumer (SPSC) lock-free FSM runtime. |
+| [`test_spsc_fsm.cpp`](../../tests/backend/cpp/runtime/test_spsc_fsm.cpp) | `tests/backend/cpp/runtime/test_spsc_fsm.cpp` | 7 | Unit test suite for Single-Producer Single-Consumer (SPSC) lock-free FSM runtime. |
 | [`test_spsc_queue.cpp`](../../tests/backend/cpp/runtime/test_spsc_queue.cpp) | `tests/backend/cpp/runtime/test_spsc_queue.cpp` | 5 | Unit test suite for lock-free SPSC ring buffer memory management and lifecycles. |
 | [`test_state_serialization.cpp`](../../tests/backend/cpp/runtime/test_state_serialization.cpp) | `tests/backend/cpp/runtime/test_state_serialization.cpp` | 1 | Unit tests for C++ runtime state snapshot binary serialization and deserialization. |
 | [`test_thread_safe_stress.cpp`](../../tests/backend/cpp/runtime/test_thread_safe_stress.cpp) | `tests/backend/cpp/runtime/test_thread_safe_stress.cpp` | 5 | Unit test suite for high-concurrency stress testing of thread_safe_fsm. |
-| [`test_timed_transitions.cpp`](../../tests/backend/cpp/runtime/test_timed_transitions.cpp) | `tests/backend/cpp/runtime/test_timed_transitions.cpp` | 14 | Unit test suite for timed transitions, timer cancellation, and discrete tick stepping. |
+| [`test_timed_transitions.cpp`](../../tests/backend/cpp/runtime/test_timed_transitions.cpp) | `tests/backend/cpp/runtime/test_timed_transitions.cpp` | 16 | Unit test suite for timed transitions, timer cancellation, and discrete tick stepping. |
 | [`test_traits_and_hooks.cpp`](../../tests/backend/cpp/runtime/test_traits_and_hooks.cpp) | `tests/backend/cpp/runtime/test_traits_and_hooks.cpp` | 13 | Unit test suite for type-list traits, metaprogramming algorithms, and reflection hooks. |
 | [`test_zero_alloc_runtime.cpp`](../../tests/backend/cpp/runtime/test_zero_alloc_runtime.cpp) | `tests/backend/cpp/runtime/test_zero_alloc_runtime.cpp` | 8 | Unit test suite for zero-allocation runtime, static ring buffers, and embedded static vectors. |
 
@@ -43,7 +43,7 @@
 | [`test_cpp17_standalone.cpp`](../../tests/backend/cpp/test_cpp17_standalone.cpp) | `tests/backend/cpp/test_cpp17_standalone.cpp` | 0 | Standalone verification executable for C++17 standalone code generation. |
 | [`test_cpp20_standalone.cpp`](../../tests/backend/cpp/test_cpp20_standalone.cpp) | `tests/backend/cpp/test_cpp20_standalone.cpp` | 0 | Standalone verification executable for C++20 standalone code generation. |
 | [`test_cpp_e2e_compiler.cpp`](../../tests/backend/cpp/test_cpp_e2e_compiler.cpp) | `tests/backend/cpp/test_cpp_e2e_compiler.cpp` | 9 | End-to-End integration and host compiler verification test suite for C++ Emitter (C++17 & C++20). |
-| [`test_cpp_model_emitter.cpp`](../../tests/backend/cpp/test_cpp_model_emitter.cpp) | `tests/backend/cpp/test_cpp_model_emitter.cpp` | 40 | Unit verification suite for C++ model emitter syntax generation. |
+| [`test_cpp_model_emitter.cpp`](../../tests/backend/cpp/test_cpp_model_emitter.cpp) | `tests/backend/cpp/test_cpp_model_emitter.cpp` | 41 | Unit verification suite for C++ model emitter syntax generation. |
 | [`test_generated_fsm.cpp`](../../tests/backend/cpp/test_generated_fsm.cpp) | `tests/backend/cpp/test_generated_fsm.cpp` | 0 | Standalone executable validating compilation and runtime dispatch of generated FSM code. |
 | [`test_split_ports_and_external_pods.cpp`](../../tests/backend/cpp/test_split_ports_and_external_pods.cpp) | `tests/backend/cpp/test_split_ports_and_external_pods.cpp` | 0 | Tests for external POD/enum type bindings (`external_binding`) and default split header emission (`*_ports.hpp` + `*_fsm.hpp`) with zero fsm.hpp dependency in the ports header. |
 | [`test_typed_services_contract.cpp`](../../tests/backend/cpp/test_typed_services_contract.cpp) | `tests/backend/cpp/test_typed_services_contract.cpp` | 3 | Unit and E2E compile-time tests for explicitly typed Services (HAL / math libraries) and ActionCallOp. |
@@ -119,7 +119,7 @@
 | [`test_data_definitions.cpp`](../../tests/ir/test_data_definitions.cpp) | `tests/ir/test_data_definitions.cpp` | 6 | Unit tests for IR user-defined data structures: EnumDefinition, StructDefinition, and JSON schema serialization. |
 | [`test_data_type.cpp`](../../tests/ir/test_data_type.cpp) | `tests/ir/test_data_type.cpp` | 9 | Unit tests for DataType target-agnostic type system, classification, parsing, and multi-language lowering. |
 | [`test_efsm_metamodel_extensions.cpp`](../../tests/ir/test_efsm_metamodel_extensions.cpp) | `tests/ir/test_efsm_metamodel_extensions.cpp` | 5 | Unit tests for EFSM metamodel extensions: LValueTarget, ActionAssignment, StateTimeInvariant, and ConcurrencySemantics. |
-| [`test_fsm_ir.cpp`](../../tests/ir/test_fsm_ir.cpp) | `tests/ir/test_fsm_ir.cpp` | 34 | Unit tests for core Intermediate Representation (FsmIr), state hierarchy, AST expressions, and serialization. |
+| [`test_fsm_ir.cpp`](../../tests/ir/test_fsm_ir.cpp) | `tests/ir/test_fsm_ir.cpp` | 35 | Unit tests for core Intermediate Representation (FsmIr), state hierarchy, AST expressions, and serialization. |
 | [`test_fsm_ir_semantic_completeness.cpp`](../../tests/ir/test_fsm_ir_semantic_completeness.cpp) | `tests/ir/test_fsm_ir_semantic_completeness.cpp` | 8 | Unit tests for target-agnostic FSM IR semantic completeness extensions: Terminate pseudostate, Timed Automata ClockDefinition, ActionAstNode primitive instructions, ChangeTrigger, typed transition endpoints, and ExecutionSemantics. |
 | [`test_ir_json_and_integrity.cpp`](../../tests/ir/test_ir_json_and_integrity.cpp) | `tests/ir/test_ir_json_and_integrity.cpp` | 6 | Tests for strict canonical ir-json ingestion, schema version enforcement, and VerifyIrIntegrityPass. |
 
@@ -127,10 +127,10 @@
 
 | Suite File | Source Path | Test Cases | Scope Summary |
 | :--- | :--- | :---: | :--- |
-| [`test_inlining_passes.cpp`](../../tests/middleend/canonicalization/test_inlining_passes.cpp) | `tests/middleend/canonicalization/test_inlining_passes.cpp` | 11 | Unit tests for submachine and choice pseudo-state inlining canonicalization passes. |
+| [`test_inlining_passes.cpp`](../../tests/middleend/canonicalization/test_inlining_passes.cpp) | `tests/middleend/canonicalization/test_inlining_passes.cpp` | 12 | Unit tests for submachine and choice pseudo-state inlining canonicalization passes. |
 | [`test_orthogonal_product.cpp`](../../tests/middleend/canonicalization/test_orthogonal_product.cpp) | `tests/middleend/canonicalization/test_orthogonal_product.cpp` | 18 | Unit tests for OrthogonalProductPass Cartesian product canonicalization. |
 | [`test_pass_manager.cpp`](../../tests/middleend/canonicalization/test_pass_manager.cpp) | `tests/middleend/canonicalization/test_pass_manager.cpp` | 9 | Unit tests for PassManager execution pipeline, pass chaining, and statistical profiling. |
-| [`test_structural_lowering.cpp`](../../tests/middleend/canonicalization/test_structural_lowering.cpp) | `tests/middleend/canonicalization/test_structural_lowering.cpp` | 24 | Unit tests for Category A Structural Lowering Suite: HistoryLoweringPass, DeferredEventLoweringPass, BoundaryActionFusionPass, ForkJoinLoweringPass. |
+| [`test_structural_lowering.cpp`](../../tests/middleend/canonicalization/test_structural_lowering.cpp) | `tests/middleend/canonicalization/test_structural_lowering.cpp` | 25 | Unit tests for Category A Structural Lowering Suite: HistoryLoweringPass, DeferredEventLoweringPass, BoundaryActionFusionPass, ForkJoinLoweringPass. |
 | [`test_common_action_factoring.cpp`](../../tests/middleend/optimization/test_common_action_factoring.cpp) | `tests/middleend/optimization/test_common_action_factoring.cpp` | 6 | Unit tests for CommonActionFactoringPass redundant action hoist and sink optimizations. |
 | [`test_constant_folding_and_minimization.cpp`](../../tests/middleend/optimization/test_constant_folding_and_minimization.cpp) | `tests/middleend/optimization/test_constant_folding_and_minimization.cpp` | 9 | Unit tests for ConstantFoldingPass guard evaluation and StateMinimizationPass equivalence partitioning. |
 | [`test_datapath_optimizations.cpp`](../../tests/middleend/optimization/test_datapath_optimizations.cpp) | `tests/middleend/optimization/test_datapath_optimizations.cpp` | 18 | Unit tests for Category B Data-Path Optimizations: DeadActionEliminationPass, RegisterLivenessPass, TransitionFusionPass, CommonActionFactoringPass. |
@@ -139,7 +139,7 @@
 | [`test_adversarial_qa.cpp`](../../tests/middleend/verification/test_adversarial_qa.cpp) | `tests/middleend/verification/test_adversarial_qa.cpp` | 0 | Adversarial, Chaos & Edge-Case QA Test Suite for fsmc. |
 | [`test_concurrency_verification.cpp`](../../tests/middleend/verification/test_concurrency_verification.cpp) | `tests/middleend/verification/test_concurrency_verification.cpp` | 5 | Unit tests for concurrency safety, data race detection, and determinism verification passes. |
 | [`test_efsm_interval_analysis.cpp`](../../tests/middleend/verification/test_efsm_interval_analysis.cpp) | `tests/middleend/verification/test_efsm_interval_analysis.cpp` | 10 | Unit tests for EFSMIntervalAnalyzer abstract interpretation and port interval contracts. |
-| [`test_formal_safety_passes.cpp`](../../tests/middleend/verification/test_formal_safety_passes.cpp) | `tests/middleend/verification/test_formal_safety_passes.cpp` | 17 | Unit tests for Category D Formal Safety & Analysis Passes: LivelockAnalysisPass, PriorityConflictPass, TimedInvariantsVerifierPass, EventQueueBoundPass. |
+| [`test_formal_safety_passes.cpp`](../../tests/middleend/verification/test_formal_safety_passes.cpp) | `tests/middleend/verification/test_formal_safety_passes.cpp` | 19 | Unit tests for Category D Formal Safety & Analysis Passes: LivelockAnalysisPass, PriorityConflictPass, TimedInvariantsVerifierPass, EventQueueBoundPass. |
 | [`test_guard_satisfiability.cpp`](../../tests/middleend/verification/test_guard_satisfiability.cpp) | `tests/middleend/verification/test_guard_satisfiability.cpp` | 9 | Unit tests for GuardSatisfiabilityPass interval analysis, dead guards, and mutual exclusivity. |
 | [`test_ltl_model_checker_extended.cpp`](../../tests/middleend/verification/test_ltl_model_checker_extended.cpp) | `tests/middleend/verification/test_ltl_model_checker_extended.cpp` | 0 | Unit tests for extended LTL model checking operators and EFSM interval integration. |
 | [`test_model_checker_reachability.cpp`](../../tests/middleend/verification/test_model_checker_reachability.cpp) | `tests/middleend/verification/test_model_checker_reachability.cpp` | 11 | Unit tests for FSM formal validator, graph reachability, livelock cycles, and EFSM interval analysis. |
@@ -155,7 +155,7 @@
 | [`test_pipeline_extensibility.cpp`](../../tests/integration/pipeline/test_pipeline_extensibility.cpp) | `tests/integration/pipeline/test_pipeline_extensibility.cpp` | 4 | Integration tests for pipeline extensibility, external Unix pipe filters, and dynamic plugin loading. |
 | [`test_cli_driver_errors.cpp`](../../tests/integration/test_cli_driver_errors.cpp) | `tests/integration/test_cli_driver_errors.cpp` | 14 | Comprehensive regression tests for controlled fsmc and fsm-opt driver failure contracts. |
 | [`test_cmake_integration.cpp`](../../tests/integration/test_cmake_integration.cpp) | `tests/integration/test_cmake_integration.cpp` | 0 | Integration test verifying the `fsm_target_sources` CMake build-system macro. |
-| [`test_differential_semantics.cpp`](../../tests/integration/test_differential_semantics.cpp) | `tests/integration/test_differential_semantics.cpp` | 12 | Differential verification suite comparing IrSimulator (reference oracle) against generated C++17 and C++20 FSMs. |
+| [`test_differential_semantics.cpp`](../../tests/integration/test_differential_semantics.cpp) | `tests/integration/test_differential_semantics.cpp` | 13 | Differential verification suite comparing IrSimulator (reference oracle) against generated C++17 and C++20 FSMs. |
 | [`test_fsm_opt_cli_options.cpp`](../../tests/integration/test_fsm_opt_cli_options.cpp) | `tests/integration/test_fsm_opt_cli_options.cpp` | 14 | Comprehensive verification suite for all fsm-opt command-line options. |
 | [`test_fsmc_cli_options.cpp`](../../tests/integration/test_fsmc_cli_options.cpp) | `tests/integration/test_fsmc_cli_options.cpp` | 27 | Comprehensive verification suite for all fsmc command-line options. |
 | [`test_golden_ir_invariance.cpp`](../../tests/integration/test_golden_ir_invariance.cpp) | `tests/integration/test_golden_ir_invariance.cpp` | 9 | Golden IR cross-format roundtrip and middle-end pass invariance test suite. |

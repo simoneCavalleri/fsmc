@@ -43,6 +43,116 @@ std::optional<GuardAstNode> combine_choice_guard_asts(const std::optional<GuardA
     return GuardAstNode(GuardOp::And, {*lhs, *rhs});
 }
 
+std::string replace_whole_word(const std::string& expr, const std::string& var_name, const std::string& replacement) {
+    if (var_name.empty()) {
+        return expr;
+    }
+    std::string out;
+    out.reserve(expr.size() + 16);
+    std::size_t i = 0;
+    while (i < expr.size()) {
+        if (expr.compare(i, var_name.size(), var_name) == 0) {
+            const bool left_ok = (i == 0) || (std::isalnum(static_cast<unsigned char>(expr[i - 1])) == 0 &&
+                                              expr[i - 1] != '_' && expr[i - 1] != '.');
+            const std::size_t end_pos = i + var_name.size();
+            const bool right_ok =
+                (end_pos >= expr.size()) || (std::isalnum(static_cast<unsigned char>(expr[end_pos])) == 0 &&
+                                             expr[end_pos] != '_' && expr[end_pos] != '.');
+            if (left_ok && right_ok) {
+                out += replacement;
+                i = end_pos;
+                continue;
+            }
+        }
+        out.push_back(expr[i++]);
+    }
+    return out;
+}
+
+std::vector<ActionAssignment> collect_incoming_assignments(const TransitionEdge& in) {
+    std::vector<ActionAssignment> assigns;
+    auto append_from = [&](const std::optional<ActionSignature>& sig) {
+        if (!sig.has_value()) {
+            return;
+        }
+        if (!sig->assignments.empty()) {
+            for (const auto& a : sig->assignments) {
+                assigns.push_back(a);
+            }
+        } else {
+            for (const auto& inst : sig->instructions) {
+                if (const auto* st = std::get_if<StoreOp>(&inst.op)) {
+                    assigns.emplace_back(st->target, st->expression, st->op);
+                }
+            }
+        }
+    };
+    append_from(in.condition_action);
+    append_from(in.transition_action);
+    return assigns;
+}
+
+GuardAstNode apply_weakest_precondition(const GuardAstNode& node, const std::vector<ActionAssignment>& assigns,
+                                        FsmIr& ir, std::size_t& wp_counter) {
+    if (assigns.empty()) {
+        return node;
+    }
+    if (node.op == GuardOp::None) {
+        if (node.expression.empty() || node.expression == "else" || node.expression == "otherwise" ||
+            node.expression == "default") {
+            return node;
+        }
+        const bool was_named_guard = (ir.find_guard(node.expression) != nullptr);
+        std::string expr = ir.resolve_guard_expression(node.expression);
+        const std::string orig_expr = expr;
+        for (auto it = assigns.rbegin(); it != assigns.rend(); ++it) {
+            const std::string lhs = it->target.full_path();
+            if (lhs.empty() || it->expression.empty()) {
+                continue;
+            }
+            std::string rhs;
+            switch (it->op) {
+                case AssignmentOp::Assign:
+                    rhs = "(" + it->expression + ")";
+                    break;
+                case AssignmentOp::AddAssign:
+                    rhs = "(" + lhs + " + (" + it->expression + "))";
+                    break;
+                case AssignmentOp::SubAssign:
+                    rhs = "(" + lhs + " - (" + it->expression + "))";
+                    break;
+                case AssignmentOp::MulAssign:
+                    rhs = "(" + lhs + " * (" + it->expression + "))";
+                    break;
+                case AssignmentOp::DivAssign:
+                    rhs = "(" + lhs + " / (" + it->expression + "))";
+                    break;
+                default:
+                    rhs = "(" + it->expression + ")";
+                    break;
+            }
+            expr = replace_whole_word(expr, lhs, rhs);
+        }
+        if (expr == orig_expr) {
+            return node;
+        }
+        if (was_named_guard) {
+            const std::string wp_name = node.expression + "_wp_" + std::to_string(++wp_counter);
+            ir.add_guard(wp_name, "", expr, expr);
+            return GuardAstNode(wp_name);
+        }
+        return GuardAstNode(expr);
+    }
+    GuardAstNode result;
+    result.op = node.op;
+    result.expression = node.expression;
+    result.children.reserve(node.children.size());
+    for (const auto& ch : node.children) {
+        result.children.push_back(apply_weakest_precondition(ch, assigns, ir, wp_counter));
+    }
+    return result;
+}
+
 }  // namespace
 
 bool ChoiceInliningPass::run(FsmIr& ir, DiagnosticEngine& /*diag*/) {
@@ -126,8 +236,10 @@ bool ChoiceInliningPass::run(FsmIr& ir, DiagnosticEngine& /*diag*/) {
             const bool has_guarded_sibling = std::any_of(outgoing.begin(), outgoing.end(), [](const TransitionEdge& o) {
                 return extract_non_else_guard_ast(o).has_value();
             });
+            std::size_t wp_counter = 0;
             std::vector<TransitionEdge> inlined_edges;
             for (const auto& in : incoming) {
+                const auto in_assigns = collect_incoming_assignments(in);
                 for (const auto& out : outgoing) {
                     TransitionEdge composite;
                     composite.source = in.source;
@@ -171,6 +283,12 @@ bool ChoiceInliningPass::run(FsmIr& ir, DiagnosticEngine& /*diag*/) {
                                 out_guard = combine_choice_guard_asts(out_guard, neg);
                             }
                         }
+                    }
+                    // OMG UML 2.5.1 §14.2.3.5.3: Choice pseudostates are dynamic — outgoing guards observe
+                    // the state AFTER the incoming transition's effects. Apply weakest precondition substitution
+                    // when the incoming transition mutates variables tested by outgoing choice guards.
+                    if (out_guard.has_value() && !in_assigns.empty()) {
+                        out_guard = apply_weakest_precondition(*out_guard, in_assigns, ir, wp_counter);
                     }
                     auto combined_guard = combine_choice_guard_asts(extract_non_else_guard_ast(in), out_guard);
                     if (combined_guard.has_value()) {

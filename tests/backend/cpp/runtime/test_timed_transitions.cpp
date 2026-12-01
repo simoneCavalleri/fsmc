@@ -561,4 +561,85 @@ TEST(TimedTransitions, SequentialStates_TransitionEarly_ArmsTargetStateTimerAndC
     EXPECT_EQ(sm.timer_manager().active_count(), 0U);
 }
 
+// ============================================================================
+// BUG-95 & BUG-96: InitialState outside table & composite ancestor time_invariant
+// ============================================================================
+
+struct InvOuter {
+    static constexpr std::string_view name = "InvOuter";
+    static constexpr std::uint64_t max_stay_duration_ms = 80;
+};
+struct InvSub1 {
+    using parent_type = InvOuter;
+    static constexpr std::string_view name = "InvSub1";
+};
+struct InvSub2 {
+    using parent_type = InvOuter;
+    static constexpr std::string_view name = "InvSub2";
+};
+struct InvDone {
+    static constexpr std::string_view name = "InvDone";
+};
+struct EvInvSub {
+    static constexpr std::string_view name = "EvInvSub";
+};
+struct EvInvLocal {
+    static constexpr std::string_view name = "EvInvLocal";
+};
+struct EvInvExit {
+    static constexpr std::string_view name = "EvInvExit";
+};
+
+using Bug95Table = fsm::transition_table<fsm::local_row<InvOuter, EvInvLocal, InvSub2>>;
+
+/**
+ * @brief Regression (BUG-95): An InitialState that only exits via inherited parent transitions
+ * (not directly referenced in transition_table) must be included in state_variant and compile cleanly.
+ */
+TEST(TimedTransitions, InitialStateNotInTransitionTable_CompilesAndTransitions) {
+    using Machine = fsm::fsm<fsm::config<Bug95Table, fsm::with_initial_state<InvSub1>>>;
+    Machine sm;
+    EXPECT_TRUE(sm.is_in_state<InvSub1>());
+    EXPECT_TRUE(sm.is_in<InvOuter>());
+    auto res = sm.dispatch(EvInvLocal{});
+    EXPECT_TRUE(res.is_success());
+    EXPECT_TRUE(sm.is_in_state<InvSub2>());
+}
+
+using Bug96Table = fsm::transition_table<fsm::row<InvSub1, EvInvSub, InvSub2>, fsm::row<InvOuter, EvInvExit, InvDone>>;
+
+/**
+ * @brief Regression (BUG-96): Composite ancestor time_invariant accumulates across internal substate
+ * transitions and persists has_invariant_violation() across serialize()/deserialize().
+ */
+TEST(TimedTransitions, CompositeAncestorTimeInvariant_AccumulatesAndSerializes) {
+    using Machine = fsm::fsm<fsm::config<Bug96Table, fsm::with_initial_state<InvSub1>>>;
+    Machine sm;
+    EXPECT_FALSE(sm.has_invariant_violation());
+
+    sm.step(60);
+    EXPECT_FALSE(sm.has_invariant_violation());
+
+    auto res = sm.dispatch(EvInvSub{});
+    EXPECT_TRUE(res.is_success());
+    EXPECT_TRUE(sm.is_in_state<InvSub2>());
+    EXPECT_FALSE(sm.has_invariant_violation());
+
+    sm.step(30);  // 60 + 30 = 90 ms > 80 ms continuously inside InvOuter
+    EXPECT_TRUE(sm.has_invariant_violation());
+
+    std::uint8_t buf[512]{};
+    std::size_t written = 0;
+    ASSERT_TRUE(sm.serialize(buf, sizeof(buf), written));
+    ASSERT_GT(written, 0U);
+
+    Machine restored;
+    EXPECT_FALSE(restored.has_invariant_violation());
+    std::size_t read = 0;
+    ASSERT_TRUE(restored.deserialize(buf, written, read));
+    EXPECT_EQ(read, written);
+    EXPECT_TRUE(restored.is_in_state<InvSub2>());
+    EXPECT_TRUE(restored.has_invariant_violation());
+}
+
 }  // namespace

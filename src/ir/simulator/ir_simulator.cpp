@@ -446,6 +446,20 @@ SimulationReport IrSimulator::simulate_detailed(const FsmIr& model, const std::s
     std::size_t step_counter = 0;
     std::unordered_map<std::string, std::uint64_t> state_elapsed_by_state;
     std::unordered_map<std::string, bool> change_trigger_prev;
+    std::unordered_map<std::string, double> latched_in_ports;
+
+    auto is_declared_in_port_key = [&](const std::string& key) -> bool {
+        if (const auto* p = model.find_port(key); p != nullptr && p->is_in()) {
+            return true;
+        }
+        const auto dot = key.find('.');
+        if (dot != std::string::npos) {
+            if (const auto* p = model.find_port(key.substr(0, dot)); p != nullptr && p->is_in()) {
+                return true;
+            }
+        }
+        return false;
+    };
 
     auto process_event = [&](const SimulatedEvent& ev, bool is_recalled) -> bool {
         const std::size_t step = step_counter++;
@@ -456,11 +470,17 @@ SimulationReport IrSimulator::simulate_detailed(const FsmIr& model, const std::s
         trace_step.recalled = is_recalled;
 
         auto step_env = env;
+        for (const auto& [k, v] : latched_in_ports) {
+            step_env[k] = v;
+        }
         for (const auto& [k, v] : ev.numeric_payload) {
             step_env[k] = v;
             step_env["payload." + k] = v;
             step_env["cmd." + k] = v;
             step_env["event." + k] = v;
+            if (is_declared_in_port_key(k)) {
+                latched_in_ports[k] = v;
+            }
         }
 
         const bool is_time_tick = (ev.name == "tick" || ev.name == "wait" || ev.name == "advance");
@@ -540,6 +560,10 @@ SimulationReport IrSimulator::simulate_detailed(const FsmIr& model, const std::s
                         if (!edge_fired) {
                             continue;
                         }
+                    } else if (std::holds_alternative<AnonymousTrigger>(tr.trigger) && tr.guard.has_value() &&
+                               tr.guard->find("__change_") != std::string::npos) {
+                        // SampledChangeTriggerPass lowers ChangeTrigger to a guarded AnonymousTrigger;
+                        // allow evaluation on every time tick via the guard evaluator below.
                     } else {
                         continue;
                     }
@@ -565,10 +589,11 @@ SimulationReport IrSimulator::simulate_detailed(const FsmIr& model, const std::s
                     continue;
                 }
                 bool sym = false;
+                const bool is_sampled_change_guard = (raw_guard.find("__change_") != std::string::npos);
                 auto resolve_guard_atom = [&](const std::string& expr) -> bool {
                     bool atom_sym = false;
-                    bool ok = simulator_detail::eval_numeric_predicate(expr, step_env, atom_sym, &model,
-                                                                       sim_opts.strict_guards);
+                    const bool fail_closed = sim_opts.strict_guards || is_sampled_change_guard;
+                    bool ok = simulator_detail::eval_numeric_predicate(expr, step_env, atom_sym, &model, fail_closed);
                     if (atom_sym) {
                         sym = true;
                     }

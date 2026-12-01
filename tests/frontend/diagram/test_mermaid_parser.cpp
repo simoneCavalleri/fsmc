@@ -765,4 +765,38 @@ stateDiagram-v2
     EXPECT_EQ(active->do_activity_action->assignments[0].target.name, "ticks");
 }
 
+/**
+ * @brief Regression (BUG-91): Mermaid accepts space-separated `%% @fsm:name Foo` without warning and parses
+ * EFSM `entry / ...` / `exit / ...` assignments inside `note right of CompositeState : ...`.
+ */
+TEST(MermaidParserTest, SpaceSeparatedNameDirectiveAndCompositeNoteActions_ParsedCleanly) {
+    const std::string mmd = R"(
+%% @fsm:name SemRt
+stateDiagram-v2
+%% @fsm:var name=cnt type=int32 init=0
+    [*] --> Idle
+    state Idle
+    state Working {
+        [*] --> Step1
+        state Step1
+    }
+    note right of Working : entry / cnt = cnt + 1, exit / cnt = cnt + 10
+    Idle --> Working : EvStart
+)";
+    FsmIr ir;
+    fsm::diagnostic::DiagnosticEngine diag;
+    MermaidParser parser;
+    ASSERT_TRUE(parser.parse(mmd, ir, diag)) << diag.render_to_string();
+    EXPECT_EQ(ir.name, "SemRt");
+    EXPECT_TRUE(ir.parse_warnings.empty());
+    const StateNode* working = ir.find_state("Working");
+    ASSERT_NE(working, nullptr);
+    ASSERT_EQ(working->entry_actions.size(), 1U);
+    ASSERT_EQ(working->entry_actions[0].assignments.size(), 1U);
+    EXPECT_EQ(working->entry_actions[0].assignments[0].target.name, "cnt");
+    ASSERT_EQ(working->exit_actions.size(), 1U);
+    ASSERT_EQ(working->exit_actions[0].assignments.size(), 1U);
+    EXPECT_EQ(working->exit_actions[0].assignments[0].target.name, "cnt");
+}
+
 }  // namespace

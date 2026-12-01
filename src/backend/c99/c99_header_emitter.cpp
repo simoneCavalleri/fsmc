@@ -265,6 +265,8 @@ std::string emit_c99_header(const C99EmitPlan& plan) {
 
     // Public C99 API
     hdr << "void " << ctx.prefix << "_init(" << ctx.prefix << "_fsm_t* fsm);\n";
+    hdr << "void " << ctx.prefix << "_init_with_ports(" << ctx.prefix << "_fsm_t* fsm, const " << ctx.prefix
+        << "_in_ports_t* in_ports, " << ctx.prefix << "_out_ports_t* out_ports);\n";
     if (has_typed_services) {
         hdr << "void " << ctx.prefix << "_init_with_services(" << ctx.prefix << "_fsm_t* fsm, const " << ctx.prefix
             << "_services_t* services);\n";

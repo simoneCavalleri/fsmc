@@ -297,9 +297,9 @@ bool Sysml2Parser::process_statement(const std::string& raw_stmt, FsmIr& model, 
         return true;
     }
 
-    // 2. Item / Signal Definition (Signal with Payload): item def / signal def / event def / attribute def <Name>
+    // 2. Item / Signal Definition (Signal with Payload): item def / signal [def] / event def / attribute def <Name>
     static const std::regex item_def_regex(
-        R"(^(?:item\s+def|signal\s+def|event\s+def|attribute\s+def|port\s+def)\s+([A-Za-z_][A-Za-z0-9_]*))",
+        R"(^(?:item\s+def|signal\s+def|signal|event\s+def|attribute\s+def|port\s+def)\s+([A-Za-z_][A-Za-z0-9_]*))",
         std::regex::optimize);
     if (std::regex_search(stmt, match, item_def_regex)) {
         const std::string sig_name = sanitize_identifier(match[1].str());

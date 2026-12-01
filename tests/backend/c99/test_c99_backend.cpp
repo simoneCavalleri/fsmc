@@ -720,3 +720,101 @@ int main(void) {
     ASSERT_EQ(std::system(("\"" + bin.string() + "\"").c_str()), 0);
     fs::remove_all(tmp_dir);
 }
+
+/**
+ * @brief Regression (BUG-86 & BUG-88): Pure-C99 latches actuator `out_ports` across `tick`/`dispatch`,
+ * exposes `_init_with_ports`, and preserves `composite_elapsed_ms` + `invariant_violated` across snapshots.
+ */
+TEST(C99Backend, OutPortsLatchingInitWithPortsAndCompositeSnapshot_StrictC99) {
+    const std::string cc = find_c_compiler();
+    if (cc.empty()) {
+        GTEST_SKIP() << "No C compiler found on PATH";
+    }
+
+    FsmIr ir;
+    ir.name = "LatchSnapFsm";
+    ir.initial_state = "Active";
+    ir.add_port(PortDefinition("pwm", DataType::int32(), PortDirection::Out));
+    ir.add_port(PortDefinition("hb", DataType::int32(), PortDirection::Out));
+    ir.add_variable(VariableDefinition("ticks", DataType::int32(), "0"));
+
+    auto& active = ir.add_state("Active");
+    active.is_composite = true;
+    active.initial_sub_state = "S1";
+    active.time_invariant = StateTimeInvariant("stay", TimeInvariantOp::LessEqual, 80, TimeUnit::Milliseconds);
+    ActionSignature init_act("InitPwm");
+    init_act.assignments.emplace_back("pwm", "15");
+    active.entry_actions.push_back(init_act);
+
+    auto& s1 = ir.add_state("S1", "Active");
+    ActionSignature do_act("S1Do");
+    do_act.assignments.emplace_back("ticks", "ticks + 1");
+    do_act.assignments.emplace_back("hb", "ticks * 10");
+    s1.do_activity = "S1Do";
+    s1.do_activity_action = do_act;
+
+    ir.add_state("S2", "Active");
+    ir.add_state("TimedOut");
+    ir.add_signal(SignalDefinition("EvSub"));
+    ir.add_signal(SignalDefinition("EvEscape"));
+
+    TransitionEdge sub_tr("S1", "S2", "EvSub");
+    ActionSignature set_pwm("SetPwm");
+    set_pwm.assignments.emplace_back("pwm", "80");
+    sub_tr.transition_action = set_pwm;
+    ir.add_transition(sub_tr);
+
+    ir.add_transition(TransitionEdge("Active", "TimedOut", "EvEscape"));
+    TransitionEdge t_to("Active", "TimedOut", "after_100ms");
+    t_to.trigger = TimeTrigger(TimeTriggerKind::After, 100, TimeUnit::Milliseconds);
+    ir.add_transition(t_to);
+
+    const auto bundle = C99Generator::generate(ir);
+    namespace fs = std::filesystem;
+    const fs::path tmp_dir = fs::temp_directory_path() / "fsmc_c99_latch_snap_test";
+    fs::create_directories(tmp_dir);
+    {
+        std::ofstream(tmp_dir / "latch_snap_fsm.h") << bundle.header;
+        std::ofstream(tmp_dir / "latch_snap_fsm.c") << bundle.source;
+        std::ofstream(tmp_dir / "main.c") << R"c(
+#include <assert.h>
+#include <string.h>
+#include "latch_snap_fsm.h"
+int main(void) {
+    latch_snap_fsm_fsm_t sm, restored;
+    latch_snap_fsm_in_ports_t in_p;
+    latch_snap_fsm_out_ports_t out_p;
+    uint8_t buf[256];
+    size_t written = 0U, read_b = 0U;
+    memset(&in_p, 0, sizeof(in_p));
+    memset(&out_p, 0, sizeof(out_p));
+    memset(&restored, 0, sizeof(restored));
+
+    latch_snap_fsm_init_with_ports(&sm, &in_p, &out_p);
+    assert(out_p.pwm == 15);
+    latch_snap_fsm_tick(&sm, 60U, &in_p, &out_p);
+    assert(out_p.pwm == 15 && out_p.hb == 10);
+
+    latch_snap_fsm_dispatch_ev_sub(&sm, &in_p, &out_p);
+    assert(out_p.pwm == 80 && out_p.hb == 10);
+    latch_snap_fsm_tick(&sm, 30U, &in_p, &out_p);
+    assert(out_p.pwm == 80);
+    assert(latch_snap_fsm_has_invariant_violation(&sm));
+
+    assert(latch_snap_fsm_save_snapshot(&sm, buf, sizeof(buf), &written));
+    assert(latch_snap_fsm_restore_snapshot(&restored, buf, written, &read_b));
+    assert(latch_snap_fsm_has_invariant_violation(&restored));
+    latch_snap_fsm_tick(&restored, 15U, &in_p, &out_p);
+    assert(latch_snap_fsm_current_state(&restored) == LATCH_SNAP_FSM_STATE_TIMED_OUT);
+    return 0;
+}
+)c";
+    }
+    const fs::path bin = tmp_dir / "runner";
+    const std::string cmd = cc + " -std=c99 -Wall -Wextra -Werror -pedantic -I\"" + tmp_dir.string() + "\" \"" +
+                            (tmp_dir / "latch_snap_fsm.c").string() + "\" \"" + (tmp_dir / "main.c").string() +
+                            "\" -o \"" + bin.string() + "\"";
+    ASSERT_EQ(std::system(cmd.c_str()), 0) << "Strict C99 compile failed:\n" << cmd;
+    ASSERT_EQ(std::system(("\"" + bin.string() + "\"").c_str()), 0);
+    fs::remove_all(tmp_dir);
+}

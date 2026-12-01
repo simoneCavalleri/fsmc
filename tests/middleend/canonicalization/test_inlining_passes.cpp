@@ -201,7 +201,9 @@ TEST(ChoiceInlining, DecisionBranches_FlattenedIntoCompositeTransitions) {
     ASSERT_NE(it_deg, ir.transitions.end());
     EXPECT_EQ(it_deg->source, "Idle");
     EXPECT_EQ(it_deg->event, "StartCmd");
-    EXPECT_FALSE(it_deg->guard.has_value());  // 'else' guard is unwrapped
+    ASSERT_TRUE(it_deg->guard.has_value());
+    ASSERT_TRUE(it_deg->guard_ast.has_value());
+    EXPECT_EQ(it_deg->guard_ast->op, GuardOp::Not);
     EXPECT_EQ(it_deg->get_action(), "InitSubsystem_LogError");
 }
 

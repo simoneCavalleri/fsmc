@@ -119,7 +119,10 @@ bool ChoiceInliningPass::run(FsmIr& ir, DiagnosticEngine& /*diag*/) {
                 continue;
             }
 
-            // Generate composite transitions
+            // Generate composite transitions: evaluate guarded branches before `else` fallbacks
+            std::stable_sort(outgoing.begin(), outgoing.end(), [](const TransitionEdge& a, const TransitionEdge& b) {
+                return extract_non_else_guard_ast(a).has_value() && !extract_non_else_guard_ast(b).has_value();
+            });
             const bool has_guarded_sibling = std::any_of(outgoing.begin(), outgoing.end(), [](const TransitionEdge& o) {
                 return extract_non_else_guard_ast(o).has_value();
             });
@@ -159,11 +162,9 @@ bool ChoiceInliningPass::run(FsmIr& ir, DiagnosticEngine& /*diag*/) {
 
                     // Combine Guards as target-agnostic GuardAstNode
                     auto out_guard = extract_non_else_guard_ast(out);
-                    const bool out_targets_choice =
-                        std::find(choice_names.begin(), choice_names.end(), out.target) != choice_names.end();
-                    if (!out_guard.has_value() && has_guarded_sibling && out_targets_choice) {
-                        // Conjoin negation of guarded siblings on chained [else] branches so downstream choices
-                        // remain mutually exclusive with earlier guarded branches.
+                    if (!out_guard.has_value() && has_guarded_sibling) {
+                        // Conjoin negation of guarded siblings on [else] fallback branches so they remain
+                        // mutually exclusive with guarded branches in ModelChecker, SMV, and C++/C99 codegen.
                         for (const auto& sib : outgoing) {
                             if (auto sib_g = extract_non_else_guard_ast(sib); sib_g.has_value()) {
                                 GuardAstNode neg(GuardOp::Not, {*sib_g});

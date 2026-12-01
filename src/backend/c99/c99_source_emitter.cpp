@@ -73,7 +73,7 @@ std::string emit_c99_source(const C99EmitPlan& plan) {
                                             ? ctx.state_enums.at(init_leaf_state)
                                             : ctx.state_enums.at(raw_init_state);
 
-    auto emit_init_body = [&](bool with_services) {
+    auto emit_init_body = [&](bool with_services, bool with_ports) {
         src << "    " << ctx.prefix << "_in_ports_t in_val;\n";
         src << "    " << ctx.prefix << "_out_ports_t out_val;\n";
         src << "    if (fsm == NULL) {\n";
@@ -82,6 +82,14 @@ std::string emit_c99_source(const C99EmitPlan& plan) {
         src << "    memset(fsm, 0, sizeof(*fsm));\n";
         src << "    memset(&in_val, 0, sizeof(in_val));\n";
         src << "    memset(&out_val, 0, sizeof(out_val));\n";
+        if (with_ports) {
+            src << "    if (in_ports != NULL) {\n";
+            src << "        in_val = *in_ports;\n";
+            src << "    }\n";
+            src << "    if (out_ports != NULL) {\n";
+            src << "        out_val = *out_ports;\n";
+            src << "    }\n";
+        }
         src << "    (void)in_val;\n";
         src << "    (void)out_val;\n";
         if (with_services) {
@@ -104,19 +112,32 @@ std::string emit_c99_source(const C99EmitPlan& plan) {
                 }
             }
         }
+        if (with_ports) {
+            src << "    if (out_ports != NULL) {\n";
+            src << "        *out_ports = out_val;\n";
+            src << "    }\n";
+        }
     };
 
     if (has_typed_services) {
         src << "void " << ctx.prefix << "_init_with_services(" << ctx.prefix << "_fsm_t* fsm, const " << ctx.prefix
             << "_services_t* services) {\n";
-        emit_init_body(true);
+        emit_init_body(true, false);
+        src << "}\n\n";
+        src << "void " << ctx.prefix << "_init_with_ports(" << ctx.prefix << "_fsm_t* fsm, const " << ctx.prefix
+            << "_in_ports_t* in_ports, " << ctx.prefix << "_out_ports_t* out_ports) {\n";
+        emit_init_body(false, true);
         src << "}\n\n";
         src << "void " << ctx.prefix << "_init(" << ctx.prefix << "_fsm_t* fsm) {\n";
         src << "    " << ctx.prefix << "_init_with_services(fsm, NULL);\n";
         src << "}\n\n";
     } else {
+        src << "void " << ctx.prefix << "_init_with_ports(" << ctx.prefix << "_fsm_t* fsm, const " << ctx.prefix
+            << "_in_ports_t* in_ports, " << ctx.prefix << "_out_ports_t* out_ports) {\n";
+        emit_init_body(false, true);
+        src << "}\n\n";
         src << "void " << ctx.prefix << "_init(" << ctx.prefix << "_fsm_t* fsm) {\n";
-        emit_init_body(false);
+        src << "    " << ctx.prefix << "_init_with_ports(fsm, NULL, NULL);\n";
         src << "}\n\n";
     }
 
@@ -151,17 +172,20 @@ std::string emit_c99_source(const C99EmitPlan& plan) {
     src << "}\n\n";
 
     // Snapshot size / save / restore
-    // Layout: [4 magic] [4 version=1] [4 state] [8 elapsed_ms] [sizeof(regs)] ([4 deferred_count]
-    // [sizeof(deferred_queue)] if deferred) [4 fnv1a_32]
+    // Layout: [4 magic] [4 version=1] [4 state] [8 elapsed_ms] [1 inv_viol] ([sizeof(composite_elapsed_ms)] if
+    // composite timers) [sizeof(regs)] ([4 deferred_count] [sizeof(deferred_queue)] if deferred) [4 fnv1a_32]
     src << "size_t " << ctx.prefix << "_snapshot_size(const " << ctx.prefix << "_fsm_t* fsm) {\n";
     src << "    if (fsm == NULL) {\n";
     src << "        return 0U;\n";
     src << "    }\n";
-    if (plan.has_deferred) {
-        src << "    return 28U + sizeof(fsm->regs) + sizeof(fsm->deferred_queue);\n";
-    } else {
-        src << "    return 24U + sizeof(fsm->regs);\n";
+    src << "    return " << (plan.has_deferred ? "29U" : "25U") << " + sizeof(fsm->regs)";
+    if (ctx.has_composite_timers) {
+        src << " + sizeof(fsm->composite_elapsed_ms)";
     }
+    if (plan.has_deferred) {
+        src << " + sizeof(fsm->deferred_queue)";
+    }
+    src << ";\n";
     src << "}\n\n";
 
     src << "bool " << ctx.prefix << "_save_snapshot(const " << ctx.prefix
@@ -170,6 +194,7 @@ std::string emit_c99_source(const C99EmitPlan& plan) {
     src << "    const uint32_t magic = 0x434D5346U; /* 'FSMC' */\n";
     src << "    const uint32_t version = 1U;\n";
     src << "    uint32_t state_u32;\n";
+    src << "    uint8_t inv_viol_u8;\n";
     if (plan.has_deferred) {
         src << "    uint32_t def_count_u32;\n";
     }
@@ -182,10 +207,16 @@ std::string emit_c99_source(const C99EmitPlan& plan) {
     src << "        return false;\n";
     src << "    }\n";
     src << "    state_u32 = (uint32_t)fsm->state;\n";
+    src << "    inv_viol_u8 = fsm->invariant_violated ? 1U : 0U;\n";
     src << "    memcpy(out_buf + offset, &magic, 4U); offset += 4U;\n";
     src << "    memcpy(out_buf + offset, &version, 4U); offset += 4U;\n";
     src << "    memcpy(out_buf + offset, &state_u32, 4U); offset += 4U;\n";
     src << "    memcpy(out_buf + offset, &fsm->state_elapsed_ms, 8U); offset += 8U;\n";
+    src << "    memcpy(out_buf + offset, &inv_viol_u8, 1U); offset += 1U;\n";
+    if (ctx.has_composite_timers) {
+        src << "    memcpy(out_buf + offset, fsm->composite_elapsed_ms, sizeof(fsm->composite_elapsed_ms)); offset += "
+               "sizeof(fsm->composite_elapsed_ms);\n";
+    }
     src << "    memcpy(out_buf + offset, &fsm->regs, sizeof(fsm->regs)); offset += sizeof(fsm->regs);\n";
     if (plan.has_deferred) {
         src << "    def_count_u32 = (uint32_t)fsm->deferred_count;\n";
@@ -208,6 +239,10 @@ std::string emit_c99_source(const C99EmitPlan& plan) {
     src << "    uint32_t version = 0U;\n";
     src << "    uint32_t state_u32 = 0U;\n";
     src << "    uint64_t elapsed_ms = 0ULL;\n";
+    src << "    uint8_t inv_viol_u8 = 0U;\n";
+    if (ctx.has_composite_timers) {
+        src << "    uint64_t tmp_comp_elapsed[" << ctx.upper_prefix << "_STATE_COUNT];\n";
+    }
     src << "    " << ctx.prefix << "_registers_t tmp_regs;\n";
     if (plan.has_deferred) {
         src << "    uint32_t def_count_u32 = 0U;\n";
@@ -226,6 +261,11 @@ std::string emit_c99_source(const C99EmitPlan& plan) {
     src << "    memcpy(&version, buf + offset, 4U); offset += 4U;\n";
     src << "    memcpy(&state_u32, buf + offset, 4U); offset += 4U;\n";
     src << "    memcpy(&elapsed_ms, buf + offset, 8U); offset += 8U;\n";
+    src << "    memcpy(&inv_viol_u8, buf + offset, 1U); offset += 1U;\n";
+    if (ctx.has_composite_timers) {
+        src << "    memcpy(tmp_comp_elapsed, buf + offset, sizeof(tmp_comp_elapsed)); offset += "
+               "sizeof(tmp_comp_elapsed);\n";
+    }
     src << "    memcpy(&tmp_regs, buf + offset, sizeof(tmp_regs)); offset += sizeof(tmp_regs);\n";
     if (plan.has_deferred) {
         src << "    memcpy(&def_count_u32, buf + offset, 4U); offset += 4U;\n";
@@ -246,6 +286,10 @@ std::string emit_c99_source(const C99EmitPlan& plan) {
     src << "    }\n";
     src << "    fsm->state = (" << ctx.prefix << "_state_t)state_u32;\n";
     src << "    fsm->state_elapsed_ms = elapsed_ms;\n";
+    src << "    fsm->invariant_violated = (inv_viol_u8 != 0U);\n";
+    if (ctx.has_composite_timers) {
+        src << "    memcpy(fsm->composite_elapsed_ms, tmp_comp_elapsed, sizeof(tmp_comp_elapsed));\n";
+    }
     src << "    fsm->regs = tmp_regs;\n";
     if (plan.has_deferred) {
         src << "    fsm->deferred_count = (size_t)def_count_u32;\n";
@@ -488,7 +532,15 @@ std::string emit_c99_source(const C99EmitPlan& plan) {
             src << "    prev_state = fsm->state;\n";
         }
         src << "    memset(&in_val, 0, sizeof(in_val));\n";
-        src << "    memset(&out_val, 0, sizeof(out_val));\n";
+        src << "    if (out_ports != NULL) {\n";
+        src << "        out_val = *out_ports;\n";
+        src << "    } else {\n";
+        src << "        memset(&out_val, 0, sizeof(out_val));\n";
+        src << "    }\n";
+        if (!ctx.emitted_signals.empty()) {
+            src << "    out_val.outbox_count = 0U;\n";
+            src << "    memset(out_val.outbox, 0, sizeof(out_val.outbox));\n";
+        }
         src << "    if (in_ports != NULL) {\n";
         src << "        in_val = *in_ports;\n";
         src << "    }\n";
@@ -597,7 +649,15 @@ std::string emit_c99_source(const C99EmitPlan& plan) {
             src << "    prev_state = fsm->state;\n";
         }
         src << "    memset(&in_val, 0, sizeof(in_val));\n";
-        src << "    memset(&out_val, 0, sizeof(out_val));\n";
+        src << "    if (out_ports != NULL) {\n";
+        src << "        out_val = *out_ports;\n";
+        src << "    } else {\n";
+        src << "        memset(&out_val, 0, sizeof(out_val));\n";
+        src << "    }\n";
+        if (!ctx.emitted_signals.empty()) {
+            src << "    out_val.outbox_count = 0U;\n";
+            src << "    memset(out_val.outbox, 0, sizeof(out_val.outbox));\n";
+        }
         src << "    if (in_ports != NULL) {\n";
         src << "        in_val = *in_ports;\n";
         src << "    }\n";
@@ -765,7 +825,15 @@ std::string emit_c99_source(const C99EmitPlan& plan) {
             src << "    prev_state = fsm->state;\n";
         }
         src << "    memset(&in_val, 0, sizeof(in_val));\n";
-        src << "    memset(&out_val, 0, sizeof(out_val));\n";
+        src << "    if (out_ports != NULL) {\n";
+        src << "        out_val = *out_ports;\n";
+        src << "    } else {\n";
+        src << "        memset(&out_val, 0, sizeof(out_val));\n";
+        src << "    }\n";
+        if (!ctx.emitted_signals.empty()) {
+            src << "    out_val.outbox_count = 0U;\n";
+            src << "    memset(out_val.outbox, 0, sizeof(out_val.outbox));\n";
+        }
         src << "    if (in_ports != NULL) {\n";
         src << "        in_val = *in_ports;\n";
         src << "    }\n";

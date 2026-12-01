@@ -252,10 +252,33 @@ GeneratedCAbiBundle CAbiGenerator::generate(const FsmIr& model, const GeneratorO
         }
     }
 
-    // Collect non-internal events
+    // Collect non-internal user SignalTrigger events (skip TimeTrigger / ChangeTrigger / synthetic events)
+    std::unordered_set<std::string> non_signal_triggers;
+    std::unordered_set<std::string> explicit_signal_triggers;
+    for (const auto& tr : processed.transitions) {
+        if (std::holds_alternative<TimeTrigger>(tr.trigger) || std::holds_alternative<ChangeTrigger>(tr.trigger)) {
+            if (!tr.event.empty()) {
+                non_signal_triggers.insert(tr.event);
+            }
+            const std::string tname = tr.get_trigger_name();
+            if (!tname.empty()) {
+                non_signal_triggers.insert(tname);
+            }
+        } else if (std::holds_alternative<SignalTrigger>(tr.trigger)) {
+            if (!tr.event.empty()) {
+                explicit_signal_triggers.insert(tr.event);
+            }
+        }
+    }
     std::vector<SignalDefinition> events;
     for (const auto& sig : processed.signals) {
         if (sig.name == "anonymous_event" || sig.name == "completion_event") {
+            continue;
+        }
+        const bool is_timer_name = (sig.name.rfind("after_", 0) == 0 || sig.name.rfind("every_", 0) == 0 ||
+                                    sig.name.rfind("__change_", 0) == 0);
+        if ((non_signal_triggers.count(sig.name) != 0U || is_timer_name) &&
+            explicit_signal_triggers.count(sig.name) == 0U) {
             continue;
         }
         events.push_back(sig);
@@ -602,6 +625,27 @@ GeneratedCAbiBundle CAbiGenerator::generate(const FsmIr& model, const GeneratorO
     src << "    return res;\n";
     src << "}\n\n";
 
+    src << "CppOutPorts to_cpp_out(const " << prefix << "_out_ports_t* out_ports) noexcept {\n";
+    src << "    CppOutPorts res{};\n";
+    if (!out_fields.empty()) {
+        src << "    if (out_ports != nullptr) {\n";
+        for (const auto& f : out_fields) {
+            if (f.is_enum_cast) {
+                src << "        res." << f.name << " = static_cast<" << ns_qual << f.cpp_type << ">(out_ports->"
+                    << f.name << ");\n";
+            } else if (f.is_local_struct) {
+                src << "        res." << f.name << " = to_cpp_" << f.struct_snake << "(out_ports->" << f.name << ");\n";
+            } else {
+                src << "        res." << f.name << " = out_ports->" << f.name << ";\n";
+            }
+        }
+        src << "    }\n";
+    } else {
+        src << "    (void)out_ports;\n";
+    }
+    src << "    return res;\n";
+    src << "}\n\n";
+
     src << "void from_cpp_out(const CppOutPorts& cpp_out, " << prefix << "_out_ports_t* out_ports) noexcept {\n";
     if (!out_fields.empty()) {
         src << "    if (out_ports == nullptr) {\n";
@@ -706,7 +750,7 @@ GeneratedCAbiBundle CAbiGenerator::generate(const FsmIr& model, const GeneratorO
     src << "        return " << upper_prefix << "_STATUS_INVALID_ARG;\n";
     src << "    }\n";
     src << "    const CppInPorts cpp_in = to_cpp_in(in_ports);\n";
-    src << "    CppOutPorts cpp_out{};\n";
+    src << "    CppOutPorts cpp_out = to_cpp_out(out_ports);\n";
     src << "    const auto res = as_cpp(fsm)->step(cpp_in, cpp_out);\n";
     src << "    from_cpp_out(cpp_out, out_ports);\n";
     src << "    return map_step_status(res.status);\n";
@@ -719,7 +763,7 @@ GeneratedCAbiBundle CAbiGenerator::generate(const FsmIr& model, const GeneratorO
     src << "        return " << upper_prefix << "_STATUS_INVALID_ARG;\n";
     src << "    }\n";
     src << "    const CppInPorts cpp_in = to_cpp_in(in_ports);\n";
-    src << "    CppOutPorts cpp_out{};\n";
+    src << "    CppOutPorts cpp_out = to_cpp_out(out_ports);\n";
     src << "    const auto res = as_cpp(fsm)->step(delta_ms, cpp_in, cpp_out);\n";
     src << "    from_cpp_out(cpp_out, out_ports);\n";
     src << "    return map_step_status(res.status);\n";
@@ -800,7 +844,7 @@ GeneratedCAbiBundle CAbiGenerator::generate(const FsmIr& model, const GeneratorO
             }
         }
         src << "    const CppInPorts cpp_in = to_cpp_in(in_ports);\n";
-        src << "    CppOutPorts cpp_out{};\n";
+        src << "    CppOutPorts cpp_out = to_cpp_out(out_ports);\n";
         src << "    const auto res = as_cpp(fsm)->dispatch(ev, cpp_in, cpp_out);\n";
         src << "    from_cpp_out(cpp_out, out_ports);\n";
         src << "    return map_status(res.status);\n";

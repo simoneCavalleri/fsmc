@@ -1040,6 +1040,29 @@ TEST(DifferentialSemantics, IrSimulator_ArithmeticInitBracePayloadCompletionAndM
         EXPECT_EQ(rep.steps[2].to_state, "Leaf4");
         EXPECT_EQ(rep.steps[4].to_state, "Leaf3");
     }
+
+    // 3. `else` fallback declared before guarded sibling in IrSimulator (BUG-84)
+    {
+        FsmIr ir;
+        ir.name = "ElseOrderSim";
+        ir.initial_state = "S0";
+        ir.add_state("S0");
+        ir.add_state("Fallback");
+        ir.add_state("Matched");
+        ir.add_signal(SignalDefinition("EvGo"));
+
+        TransitionEdge t_else("S0", "Fallback", "EvGo");
+        t_else.set_guard("else");
+        ir.add_transition(t_else);
+
+        TransitionEdge t_if("S0", "Matched", "EvGo");
+        t_if.set_guard("x == 10");
+        ir.add_transition(t_if);
+
+        std::ostringstream log;
+        auto rep = IrSimulator::simulate_detailed(ir, "EvGo x=10\n", log);
+        EXPECT_EQ(rep.final_state, "Matched");
+    }
 }
 
 /**

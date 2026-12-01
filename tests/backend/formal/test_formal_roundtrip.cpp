@@ -1462,4 +1462,33 @@ TEST(FormalRoundtrip, XStateSerializer_PreservesMetaDeferredAndRequirementsAcros
     EXPECT_EQ(p_busy->traceability_reqs, (std::vector<std::string>{"REQ_XS_01"}));
 }
 
+/**
+ * @brief Regression (BUG-92): SmvSerializer emits bare SMV enum symbols (`Red`, `Green`) in `init()` and `next()`
+ * rather than illegal C++ scope-qualified `Color::Red` literals.
+ */
+TEST(FormalRoundtrip, SmvSerializer_StripsCppEnumScopeQualifiers) {
+    FsmIr ir;
+    ir.name = "TrafficSmv";
+    ir.initial_state = "Stop";
+    TypeDefinition color_td("Color", TypeKind::Enum);
+    color_td.literals.emplace_back("Red", 0);
+    color_td.literals.emplace_back("Green", 1);
+    ir.add_type(color_td);
+    ir.add_variable(VariableDefinition("col", DataType("Color"), "Color::Red"));
+    ir.add_state("Stop");
+    ir.add_state("Go");
+    ir.add_signal(SignalDefinition("EvGo"));
+
+    TransitionEdge t("Stop", "Go", "EvGo");
+    ActionSignature act("SetGreen");
+    act.assignments.emplace_back("col", "Color::Green");
+    t.transition_action = act;
+    ir.add_transition(t);
+
+    const std::string smv = fsm::backend::formal::SmvSerializer::serialize(ir);
+    EXPECT_NE(smv.find("init(col) := Red;"), std::string::npos) << smv;
+    EXPECT_NE(smv.find(": Green;"), std::string::npos) << smv;
+    EXPECT_EQ(smv.find("init(col) := Color::Red;"), std::string::npos) << smv;
+}
+
 }  // namespace

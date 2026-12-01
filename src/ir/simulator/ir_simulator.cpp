@@ -519,6 +519,7 @@ SimulationReport IrSimulator::simulate_detailed(const FsmIr& model, const std::s
         bool used_symbolic_guard = false;
         std::string probe = current_state;
         while (!probe.empty() && matched == nullptr) {
+            const TransitionEdge* else_fallback = nullptr;
             for (const auto& tr : model.transitions) {
                 if (tr.source != probe) {
                     continue;
@@ -554,6 +555,13 @@ SimulationReport IrSimulator::simulate_detailed(const FsmIr& model, const std::s
                         continue;
                     }
                 } else if (tr.get_trigger_name() != ev.name) {
+                    continue;
+                }
+                const std::string raw_guard = tr.guard.value_or("");
+                if (raw_guard == "else" || raw_guard == "otherwise" || raw_guard == "default") {
+                    if (else_fallback == nullptr) {
+                        else_fallback = &tr;
+                    }
                     continue;
                 }
                 bool sym = false;
@@ -602,13 +610,17 @@ SimulationReport IrSimulator::simulate_detailed(const FsmIr& model, const std::s
                 if (tr.guard_ast.has_value() && tr.guard_ast->op != GuardOp::None) {
                     guard_passed = eval_guard_ast(eval_guard_ast, *tr.guard_ast);
                 } else {
-                    guard_passed = resolve_guard_atom(tr.guard.value_or(""));
+                    guard_passed = resolve_guard_atom(raw_guard);
                 }
                 if (guard_passed) {
                     matched = &tr;
                     used_symbolic_guard = sym;
                     break;
                 }
+            }
+            if (matched == nullptr && else_fallback != nullptr) {
+                matched = else_fallback;
+                used_symbolic_guard = false;
             }
             if (matched == nullptr) {
                 const auto* st = model.find_state(probe);

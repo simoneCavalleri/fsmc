@@ -439,4 +439,42 @@ package CustomPkg {
     EXPECT_NE(cpp.find("reg.ran_job = cmd.job_id;"), std::string::npos);
 }
 
+/**
+ * @brief Regression (BUG-89): SysML v2 inline signal payload blocks `signal EvSample { attribute id : Integer; }`
+ * (without `def`) register the payload attributes on `SignalDefinition` and emit valid C++17.
+ */
+TEST(Sysml2AdvancedConstructs, InlineSignalPayloadBlock_RegistersAttributesAndEmitsValidCpp) {
+    const std::string sysml = R"(
+state def SigInlineTest {
+    signal EvSample {
+        attribute id : Integer;
+    }
+    attribute got : Integer = 0;
+    entry; then S0;
+    state S0;
+    state S1;
+    transition first S0 accept s : EvSample
+        if s.id == 7
+        do action { assign got := s.id; }
+        then S1;
+}
+)";
+    Sysml2Parser parser;
+    FsmIr model;
+    fsm::diagnostic::DiagnosticEngine diag;
+    ASSERT_TRUE(parser.parse(sysml, model, diag)) << diag.render_to_string();
+
+    const auto* sig = model.find_signal("EvSample");
+    ASSERT_NE(sig, nullptr);
+    ASSERT_EQ(sig->attributes.size(), 1u);
+    EXPECT_EQ(sig->attributes[0].name, "id");
+
+    fsm::backend::cpp::GeneratorOptions opts;
+    opts.standalone = false;
+    opts.include_stubs = true;
+    const std::string cpp = fsm::backend::cpp::CppGenerator::generate_header(model, opts);
+    EXPECT_NE(cpp.find("uint32_t id"), std::string::npos);
+    EXPECT_NE(cpp.find("cmd.id == 7"), std::string::npos);
+}
+
 }  // namespace

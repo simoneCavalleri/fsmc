@@ -219,6 +219,34 @@ bool OrthogonalProductPass::expand_parallel_state(FsmIr& ir, const std::string& 
                         node.traceability_reqs.push_back(req);
                     }
                 }
+                if (m_node->do_activity_action.has_value() && (!m_node->do_activity_action->assignments.empty() ||
+                                                               !m_node->do_activity_action->instructions.empty())) {
+                    if (!node.do_activity_action.has_value()) {
+                        node.do_activity_action = *m_node->do_activity_action;
+                    } else {
+                        if (!m_node->do_activity_action->name.empty()) {
+                            if (!node.do_activity_action->name.empty()) {
+                                node.do_activity_action->name += "_and_" + m_node->do_activity_action->name;
+                            } else {
+                                node.do_activity_action->name = m_node->do_activity_action->name;
+                            }
+                        }
+                        for (const auto& a : m_node->do_activity_action->assignments) {
+                            node.do_activity_action->assignments.push_back(a);
+                        }
+                        for (const auto& inst : m_node->do_activity_action->instructions) {
+                            node.do_activity_action->instructions.push_back(inst);
+                        }
+                    }
+                    node.do_activity = node.do_activity_action->name;
+                } else if (m_node->do_activity.has_value() && !m_node->do_activity->empty() &&
+                           !node.do_activity_action.has_value()) {
+                    if (!node.do_activity.has_value() || node.do_activity->empty()) {
+                        node.do_activity = m_node->do_activity;
+                    } else {
+                        *node.do_activity += "_and_" + *m_node->do_activity;
+                    }
+                }
             }
         }
 

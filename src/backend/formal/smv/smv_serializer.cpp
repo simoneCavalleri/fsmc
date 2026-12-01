@@ -162,6 +162,11 @@ std::string to_smv_predicate(std::string_view expr) {
     static const std::regex float_lit(R"(\b(\d+)\.\d+\b)", std::regex::optimize);
     s = std::regex_replace(s, float_lit, "$1");
 
+    // Strip C++ enum scope qualifiers (`EnumType::Literal` -> `Literal`) since SMV enum values are bare symbols
+    static const std::regex scoped_enum_re(R"(\b[A-Za-z_][A-Za-z0-9_]*::([A-Za-z_][A-Za-z0-9_]*)\b)",
+                                           std::regex::optimize);
+    s = std::regex_replace(s, scoped_enum_re, "$1");
+
     return s;
 }
 
@@ -637,6 +642,8 @@ std::string SmvSerializer::serialize(const FsmIr& model) {
             } else {
                 val = "FALSE";
             }
+        } else {
+            val = to_smv_predicate(val);
         }
         out << "  init(" << sanitize_smv_ident(var.name) << ") := " << val << ";\n";
     }

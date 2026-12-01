@@ -298,6 +298,36 @@ EFSMIntervalAnalyzer::compute_state_intervals() {
             for (const auto& entry_act : curr_node->entry_actions) {
                 apply_action_sig(stored_env, entry_act);
             }
+            // Account for periodic do_activity_action on the state and its composite ancestors (0, 1, or N ticks)
+            std::vector<const ActionSignature*> active_do_acts;
+            std::unordered_set<std::string> visited_anc;
+            for (const StateNode* anc = curr_node; anc != nullptr && visited_anc.insert(anc->name).second;
+                 anc = anc->parent_state.empty() ? nullptr : ir_.find_state(anc->parent_state)) {
+                if (anc->do_activity_action.has_value() &&
+                    (!anc->do_activity_action->assignments.empty() || !anc->do_activity_action->instructions.empty())) {
+                    active_do_acts.push_back(&*anc->do_activity_action);
+                }
+            }
+            for (const auto* do_act : active_do_acts) {
+                auto step1_env = stored_env;
+                apply_action_sig(step1_env, *do_act);
+                auto joined_env = stored_env;
+                for (const auto& [k, iv] : step1_env) {
+                    auto it_j = joined_env.find(k);
+                    joined_env[k] = (it_j == joined_env.end()) ? iv : it_j->second.join_with(iv);
+                }
+                auto step2_env = joined_env;
+                apply_action_sig(step2_env, *do_act);
+                for (const auto& [k, iv2] : step2_env) {
+                    auto it_j = joined_env.find(k);
+                    if (it_j == joined_env.end()) {
+                        joined_env[k] = iv2;
+                    } else if (iv2 != it_j->second) {
+                        joined_env[k] = it_j->second.widen_with(iv2);
+                    }
+                }
+                stored_env = std::move(joined_env);
+            }
         }
         const auto curr_env = stored_env;
 
@@ -450,6 +480,36 @@ bool EFSMIntervalAnalyzer::is_guard_unsatisfiable(std::string_view guard_expr,
                                                   const std::unordered_map<std::string, Interval>& state_env) const {
     ScopedActiveIr active_ir_guard(&ir_);
     std::string g_str = ir_.resolve_guard_expression(guard_expr);
+    auto trim_sv = [](std::string_view sv) -> std::string_view {
+        while (!sv.empty() && std::isspace(static_cast<unsigned char>(sv.front())) != 0) {
+            sv.remove_prefix(1);
+        }
+        while (!sv.empty() && std::isspace(static_cast<unsigned char>(sv.back())) != 0) {
+            sv.remove_suffix(1);
+        }
+        return sv;
+    };
+    std::string_view trimmed = trim_sv(g_str);
+    while (trimmed.size() >= 2 && trimmed.front() == '(' && trimmed.back() == ')') {
+        int depth = 0;
+        bool wraps_all = true;
+        for (size_t i = 0; i + 1 < trimmed.size(); ++i) {
+            if (trimmed[i] == '(') {
+                ++depth;
+            } else if (trimmed[i] == ')') {
+                --depth;
+                if (depth == 0) {
+                    wraps_all = false;
+                    break;
+                }
+            }
+        }
+        if (!wraps_all) {
+            break;
+        }
+        trimmed = trim_sv(trimmed.substr(1, trimmed.size() - 2));
+    }
+    g_str = std::string(trimmed);
     if (g_str.empty() || g_str == "true" || g_str == "else" || g_str == "default" || g_str == "otherwise") {
         return false;
     }
@@ -457,6 +517,90 @@ bool EFSMIntervalAnalyzer::is_guard_unsatisfiable(std::string_view guard_expr,
         return true;
     }
     if (has_top_level_or(g_str)) {
+        return false;
+    }
+    // Split top-level conjunctions (`&&`): if any conjunct is unsatisfiable, the whole guard is unsatisfiable.
+    {
+        int depth = 0;
+        std::vector<std::string_view> parts;
+        size_t start = 0;
+        for (size_t i = 0; i < g_str.size(); ++i) {
+            if (g_str[i] == '(') {
+                ++depth;
+            } else if (g_str[i] == ')') {
+                if (depth > 0) {
+                    --depth;
+                }
+            } else if (depth == 0 && i + 1 < g_str.size() && g_str[i] == '&' && g_str[i + 1] == '&') {
+                parts.push_back(trim_sv(std::string_view(g_str).substr(start, i - start)));
+                start = i + 2;
+                ++i;
+            }
+        }
+        if (!parts.empty()) {
+            parts.push_back(trim_sv(std::string_view(g_str).substr(start)));
+            for (auto part : parts) {
+                if (is_guard_unsatisfiable(part, state_env)) {
+                    return true;
+                }
+            }
+        }
+    }
+    // Handle top-level negation `!(inner)` or `not (inner)`: unsatisfiable if `inner` is guaranteed true.
+    std::string_view neg_inner;
+    if (!g_str.empty() && g_str[0] == '!') {
+        neg_inner = trim_sv(std::string_view(g_str).substr(1));
+    } else if (g_str.rfind("not ", 0) == 0 || g_str.rfind("not(", 0) == 0) {
+        neg_inner = trim_sv(std::string_view(g_str).substr(3));
+    }
+    if (!neg_inner.empty()) {
+        while (neg_inner.size() >= 2 && neg_inner.front() == '(' && neg_inner.back() == ')') {
+            int depth = 0;
+            bool wraps_all = true;
+            for (size_t i = 0; i + 1 < neg_inner.size(); ++i) {
+                if (neg_inner[i] == '(') {
+                    ++depth;
+                } else if (neg_inner[i] == ')') {
+                    --depth;
+                    if (depth == 0) {
+                        wraps_all = false;
+                        break;
+                    }
+                }
+            }
+            if (!wraps_all) {
+                break;
+            }
+            neg_inner = trim_sv(neg_inner.substr(1, neg_inner.size() - 2));
+        }
+        std::string resolved_inner = ir_.resolve_guard_expression(neg_inner);
+        neg_inner = trim_sv(resolved_inner);
+        if (neg_inner == "true" || neg_inner == "1") {
+            return true;
+        }
+        if (!has_top_level_or(neg_inner) && neg_inner.find("&&") == std::string_view::npos &&
+            neg_inner.find('!') == std::string_view::npos) {
+            bool matched_any = false;
+            bool all_guaranteed = true;
+            for (const auto& [var_name, iv] : state_env) {
+                Interval effective_iv = iv;
+                if (const auto* in_p = ir_.find_port(var_name); in_p != nullptr && in_p->is_in()) {
+                    double lo = in_p->min_value.value_or(-std::numeric_limits<double>::infinity());
+                    double hi = in_p->max_value.value_or(std::numeric_limits<double>::infinity());
+                    effective_iv = Interval(lo, hi);
+                }
+                if (auto guard_iv = parse_guard_domain(std::string(neg_inner), var_name); guard_iv.has_value()) {
+                    matched_any = true;
+                    if (effective_iv.is_empty() || effective_iv.lo < guard_iv->lo || effective_iv.hi > guard_iv->hi) {
+                        all_guaranteed = false;
+                        break;
+                    }
+                }
+            }
+            if (matched_any && all_guaranteed) {
+                return true;
+            }
+        }
         return false;
     }
     for (const auto& [var_name, iv] : state_env) {

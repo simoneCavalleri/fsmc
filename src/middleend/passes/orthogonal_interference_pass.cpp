@@ -49,20 +49,32 @@ std::vector<RegionWrite> collect_region_writes(const FsmIr& ir, const Orthogonal
     const std::unordered_set<std::string> region_states = collect_region_states(ir, reg);
     std::vector<RegionWrite> writes;
 
+    auto collect_action = [&](const std::string& loc, const ActionSignature& act) {
+        std::unordered_set<std::string> seen_vars;
+        for (const auto& assign : act.assignments) {
+            if (!assign.target.name.empty() && seen_vars.insert(assign.target.name).second) {
+                writes.push_back({loc, assign.target.name});
+            }
+        }
+        for (const auto& inst : act.instructions) {
+            if (const auto* st_op = std::get_if<StoreOp>(&inst.op)) {
+                if (!st_op->target.name.empty() && seen_vars.insert(st_op->target.name).second) {
+                    writes.push_back({loc, st_op->target.name});
+                }
+            }
+        }
+    };
+
     for (const auto& t : ir.transitions) {
         if (region_states.count(t.source) == 0) {
             continue;
         }
         const std::string loc = "transition " + t.source + "->" + t.target;
         if (t.condition_action.has_value()) {
-            for (const auto& assign : t.condition_action->assignments) {
-                writes.push_back({loc, assign.target.name});
-            }
+            collect_action(loc, *t.condition_action);
         }
         if (t.transition_action.has_value()) {
-            for (const auto& assign : t.transition_action->assignments) {
-                writes.push_back({loc, assign.target.name});
-            }
+            collect_action(loc, *t.transition_action);
         }
     }
 
@@ -71,14 +83,13 @@ std::vector<RegionWrite> collect_region_writes(const FsmIr& ir, const Orthogonal
             continue;
         }
         for (const auto& act : st.entry_actions) {
-            for (const auto& assign : act.assignments) {
-                writes.push_back({"state " + st.name + " entry", assign.target.name});
-            }
+            collect_action("state " + st.name + " entry", act);
         }
         for (const auto& act : st.exit_actions) {
-            for (const auto& assign : act.assignments) {
-                writes.push_back({"state " + st.name + " exit", assign.target.name});
-            }
+            collect_action("state " + st.name + " exit", act);
+        }
+        if (st.do_activity_action.has_value()) {
+            collect_action("state " + st.name + " do", *st.do_activity_action);
         }
     }
 

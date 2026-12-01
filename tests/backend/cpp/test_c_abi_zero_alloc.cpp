@@ -542,3 +542,31 @@ TEST(CAbiZeroAlloc, CompositeHierarchy_CurrentStateReportsExactActiveLeafSubstat
     EXPECT_NE(c_bundle.source.find("sm->is_in_state<::comp_pkg::Sub1>()"), std::string::npos);
     EXPECT_EQ(c_bundle.source.find("sm->is_in<::comp_pkg::Outer>()"), std::string::npos);
 }
+
+/**
+ * @brief Regression (BUG-86 & BUG-87): C-ABI omits synthetic `TimeTrigger` dispatchers (`after_*`)
+ * and initializes `cpp_out` via `to_cpp_out(out_ports)` so untouched actuator ports are latched.
+ */
+TEST(CAbiZeroAlloc, TimeTriggerOmittedFromDispatchersAndOutPortsLatched) {
+    FsmIr ir;
+    ir.name = "TimedAbi";
+    ir.initial_state = "Waiting";
+    ir.package = "timed_pkg";
+    ir.add_port(PortDefinition("pwm", DataType::int32(), PortDirection::Out));
+    ir.add_state("Waiting");
+    ir.add_state("Done");
+    ir.add_signal(SignalDefinition("after_100ms"));
+    ir.add_signal(SignalDefinition("EvPing"));
+
+    TransitionEdge t("Waiting", "Done", "after_100ms");
+    t.trigger = TimeTrigger(TimeTriggerKind::After, 100, TimeUnit::Milliseconds);
+    ir.add_transition(t);
+
+    GeneratorOptions opts;
+    opts.standalone = true;
+    const auto c_bundle = CAbiGenerator::generate(ir, opts, "timed_abi.hpp", "timed_abi_c.h");
+
+    EXPECT_EQ(c_bundle.header.find("dispatch_after_100ms"), std::string::npos);
+    EXPECT_EQ(c_bundle.source.find("dispatch_after_100ms"), std::string::npos);
+    EXPECT_NE(c_bundle.source.find("to_cpp_out(out_ports)"), std::string::npos);
+}

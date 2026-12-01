@@ -11,6 +11,7 @@
 #include "fsm/ir/fsm_ir.hpp"
 #include "fsm/middleend/passes/boundary_action_fusion_pass.hpp"
 #include "fsm/middleend/passes/fork_join_lowering_pass.hpp"
+#include "fsm/middleend/passes/orthogonal_interference_pass.hpp"
 #include "fsm/middleend/passes/orthogonal_product_pass.hpp"
 
 using namespace fsm::diagnostic;
@@ -891,6 +892,61 @@ TEST(OrthogonalProduct, IntraRegionTimeTrigger_PreservedInProductTransitions) {
         }
     }
     EXPECT_TRUE(found_timed);
+}
+
+/**
+ * @brief Regression (BUG-85): OrthogonalProductPass merges `StateNode::do_activity_action` from active region states
+ * into Cartesian product states, and OrthogonalInterferencePass detects write-write races with `do_activity_action`.
+ */
+TEST(OrthogonalProduct, DoActivityAction_MergedIntoProductStatesAndCheckedForRaces) {
+    FsmIr model;
+    model.name = "OrthoDoMerge";
+    model.initial_state = "P";
+    model.add_variable(VariableDefinition("shared_v", DataType::int32(), "0"));
+
+    auto& par = model.add_state("P", "", StateKind::Parallel);
+    OrthogonalRegion r1{"R1", "R1", "R1A", {"R1A", "R1B"}, 0};
+    OrthogonalRegion r2{"R2", "R2", "R2A", {"R2A"}, 0};
+    par.orthogonal_regions = {r1, r2};
+
+    model.add_state("R1A", "R1");
+    model.add_state("R1B", "R1");
+    auto& r2a = model.add_state("R2A", "R2");
+    ActionSignature do_act("R2A_do");
+    do_act.assignments.emplace_back("shared_v", "shared_v + 10");
+    r2a.do_activity = "R2A_do";
+    r2a.do_activity_action = do_act;
+
+    TransitionEdge tr("R1A", "R1B", "EvGo");
+    ActionSignature tr_act("IncShared");
+    tr_act.assignments.emplace_back("shared_v", "shared_v + 1");
+    tr.transition_action = tr_act;
+    model.add_transition(tr);
+
+    DiagnosticEngine race_diag;
+    OrthogonalInterferencePass race_pass;
+    race_pass.run(model, race_diag);
+    bool found_race = false;
+    for (const auto& d : race_diag.get_diagnostics()) {
+        if (d.code == "W_CONCURRENT_DATA_RACE") {
+            found_race = true;
+            break;
+        }
+    }
+    EXPECT_TRUE(found_race);
+
+    DiagnosticEngine prod_diag;
+    OrthogonalProductPass prod_pass;
+    ASSERT_TRUE(prod_pass.run(model, prod_diag));
+
+    const StateNode* p_a = model.find_state("P_R1A_R2A");
+    const StateNode* p_b = model.find_state("P_R1B_R2A");
+    ASSERT_NE(p_a, nullptr);
+    ASSERT_NE(p_b, nullptr);
+    ASSERT_TRUE(p_a->do_activity_action.has_value());
+    ASSERT_TRUE(p_b->do_activity_action.has_value());
+    EXPECT_FALSE(p_a->do_activity_action->assignments.empty());
+    EXPECT_FALSE(p_b->do_activity_action->assignments.empty());
 }
 
 }  // namespace

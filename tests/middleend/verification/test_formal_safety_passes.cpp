@@ -622,3 +622,72 @@ TEST(FormalModelChecker, CounterexampleExporter_PopulatesEnumInPortWitness) {
     const std::string gtest_src = CounterexampleGTestExporter::export_gtest(ir, res, "enum_cex.hpp", "fsm_generated");
     EXPECT_NE(gtest_src.find("in.mode = Mode::Armed;"), std::string::npos) << gtest_src;
 }
+
+/**
+ * @brief Regression (BUG-83): EFSMIntervalAnalysis and ModelChecker account for periodic
+ * `StateNode::do_activity_action` mutations so reachable states guarded by `do`-incremented registers are not falsely
+ * certified unreachable.
+ */
+TEST(FormalModelChecker, DoActivityMutation_ReachableStateNotFalselyCertifiedSafe) {
+    FsmIr ir;
+    ir.name = "McDoSoundness";
+    ir.initial_state = "Active";
+    ir.add_variable(VariableDefinition("ticks", DataType::int32(), "0"));
+
+    auto& active = ir.add_state("Active");
+    ActionSignature do_act("Active_do");
+    do_act.assignments.emplace_back("ticks", "ticks + 1");
+    active.do_activity = "Active_do";
+    active.do_activity_action = do_act;
+
+    ir.add_state("Reached");
+    ir.add_signal(SignalDefinition("EvCheck"));
+    ir.add_signal(SignalDefinition("EvLoop"));
+
+    TransitionEdge t("Active", "Reached", "EvCheck");
+    t.set_guard("ticks >= 2");
+    ir.add_transition(t);
+    ir.add_transition(TransitionEdge("Reached", "Reached", "EvLoop"));
+
+    FormalProperty prop;
+    prop.name = "NeverReached";
+    prop.raw_formula = "G (state != Reached)";
+    prop.ast = PropertyAstNode::parse(prop.raw_formula);
+
+    ModelChecker mc(ir);
+    const auto res = mc.verify_property(prop);
+    EXPECT_FALSE(res.passed);
+}
+
+/**
+ * @brief Regression (BUG-84): Negated sibling guard on an inlined ChoiceNode `else` branch prevents
+ * ModelChecker from falsely visiting the unreachable `else` target when the guarded branch is tautological.
+ */
+TEST(FormalModelChecker, ChoiceElseNegatedGuard_UnreachableFallbackCertifiedSafe) {
+    FsmIr ir;
+    ir.name = "ChoiceNegatedElse";
+    ir.initial_state = "S0";
+    ir.add_variable(VariableDefinition("x", DataType::int32(), "10"));
+    ir.add_state("S0");
+    ir.add_state("AbortFallback");
+    ir.add_state("ZTargetOk");
+    ir.add_signal(SignalDefinition("EvGo"));
+    ir.add_guard("x_eq_10", "", "x == 10", "x == 10");
+
+    TransitionEdge t_ok("S0", "ZTargetOk", "EvGo");
+    t_ok.set_guard("x_eq_10");
+    ir.add_transition(t_ok);
+
+    TransitionEdge t_else("S0", "AbortFallback", "EvGo");
+    t_else.set_guard("!x_eq_10");
+    ir.add_transition(t_else);
+
+    FormalProperty prop;
+    prop.name = "NeverFallback";
+    prop.raw_formula = "G (state != AbortFallback)";
+    prop.ast = PropertyAstNode::parse(prop.raw_formula);
+
+    ModelChecker mc(ir);
+    const auto res = mc.verify_property(prop);
+    EXPECT_TRUE(res.passed);
+}

@@ -109,6 +109,15 @@ bool MermaidParser::parse_impl(std::string_view content, FsmIr& out_model, std::
                 if (eq != std::string::npos) {
                     out_model.name = sanitize_identifier(trim(body.substr(eq + 1)));
                     handled = true;
+                } else {
+                    auto sp = body.find_first_of(" \t");
+                    if (sp != std::string::npos) {
+                        std::string nm = sanitize_identifier(trim(body.substr(sp + 1)));
+                        if (!nm.empty()) {
+                            out_model.name = std::move(nm);
+                            handled = true;
+                        }
+                    }
                 }
             } else if (DirectiveParser::parse_model_directive(body, out_model)) {
                 handled = true;
@@ -256,17 +265,23 @@ bool MermaidParser::parse_impl(std::string_view content, FsmIr& out_model, std::
                     std::string_view seg = trim(segment);
                     if (seg.find("entry /") != std::string_view::npos) {
                         size_t ap = seg.find("entry /");
-                        std::string act = sanitize_identifier(trim(seg.substr(ap + 7)));
-                        if (!act.empty()) {
-                            out_model.add_action(act);
-                            st->entry_actions.push_back(ActionSignature{act});
+                        std::string raw_entry = std::string(trim(seg.substr(ap + 7)));
+                        if (!raw_entry.empty()) {
+                            auto act_sig = DiagramActionParser::parse_action_block(raw_entry, "entry_" + st->name);
+                            if (!act_sig.empty()) {
+                                out_model.add_action(act_sig.name);
+                                st->entry_actions.push_back(std::move(act_sig));
+                            }
                         }
                     } else if (seg.find("exit /") != std::string_view::npos) {
                         size_t ap = seg.find("exit /");
-                        std::string act = sanitize_identifier(trim(seg.substr(ap + 6)));
-                        if (!act.empty()) {
-                            out_model.add_action(act);
-                            st->exit_actions.push_back(ActionSignature{act});
+                        std::string raw_exit = std::string(trim(seg.substr(ap + 6)));
+                        if (!raw_exit.empty()) {
+                            auto act_sig = DiagramActionParser::parse_action_block(raw_exit, "exit_" + st->name);
+                            if (!act_sig.empty()) {
+                                out_model.add_action(act_sig.name);
+                                st->exit_actions.push_back(std::move(act_sig));
+                            }
                         }
                     } else if (seg.find("do /") != std::string_view::npos) {
                         size_t ap = seg.find("do /");

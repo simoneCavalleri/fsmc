@@ -51,6 +51,7 @@ struct C99Context {
     std::vector<std::string> internal_emitted_signals;
     std::unordered_map<std::string, const fsm::ir::SignalDefinition*> emitted_signals_map;
     std::size_t max_outbox = 0U;
+    bool has_composite_timers = false;
 };
 
 struct C99EmitPlan {

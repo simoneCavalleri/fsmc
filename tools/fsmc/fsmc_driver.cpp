@@ -229,7 +229,9 @@ bool load_and_parse_model(const FsmcOptions& opts, std::string& content, fsm::ir
     } else if (model.name.empty() || model.name == "MyStateMachine") {
         model.name = infer_fsm_name_from_file(opts.input_file);
     }
-    if (!opts.ns_name.empty()) {
+    if (opts.ns_explicit) {
+        model.package = opts.ns_name;
+    } else if (model.package.empty() && !opts.ns_name.empty()) {
         model.package = opts.ns_name;
     }
 

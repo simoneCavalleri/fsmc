@@ -8,6 +8,7 @@
 
 #include "fsm/diagnostic/diagnostic_engine.hpp"
 #include "fsm/ir/fsm_ir.hpp"
+#include "fsm/middleend/analysis/counterexample_exporter.hpp"
 #include "fsm/middleend/analysis/event_queue_bound_pass.hpp"
 #include "fsm/middleend/analysis/livelock_analysis_pass.hpp"
 #include "fsm/middleend/analysis/model_checker.hpp"
@@ -583,4 +584,41 @@ TEST(FormalModelChecker, ConstantEnumGuardUnsatisfiable_NoFalsePositiveViolation
     ModelChecker mc(ir);
     const auto res = mc.verify_property(prop);
     EXPECT_TRUE(res.passed);
+}
+
+/**
+ * @brief Regression (BUG-80): CounterexampleGTestExporter populates Enum InPort witness assignments
+ * (e.g. `in.mode = Mode::Armed;`) when the violating transition guard compares an Enum literal.
+ */
+TEST(FormalModelChecker, CounterexampleExporter_PopulatesEnumInPortWitness) {
+    FsmIr ir;
+    ir.name = "EnumCex";
+    ir.initial_state = "Safe";
+
+    TypeDefinition mode_td("Mode", TypeKind::Enum);
+    mode_td.literals.emplace_back("Off", 0);
+    mode_td.literals.emplace_back("Armed", 1);
+    ir.add_type(mode_td);
+
+    ir.add_port(PortDefinition("mode", DataType("Mode"), PortDirection::In));
+    ir.add_state("Safe");
+    ir.add_state("Boom");
+    ir.add_signal(SignalDefinition("EvFire"));
+    ir.add_guard("mode_eq_armed", "", "mode == Mode::Armed", "mode == Mode::Armed");
+
+    TransitionEdge t("Safe", "Boom", "EvFire");
+    t.set_guard("mode_eq_armed");
+    ir.add_transition(t);
+
+    FormalProperty prop;
+    prop.name = "NeverBoom";
+    prop.raw_formula = "G (state != Boom)";
+    prop.ast = PropertyAstNode::parse(prop.raw_formula);
+
+    ModelChecker mc(ir);
+    const auto res = mc.verify_property(prop);
+    ASSERT_FALSE(res.passed);
+
+    const std::string gtest_src = CounterexampleGTestExporter::export_gtest(ir, res, "enum_cex.hpp", "fsm_generated");
+    EXPECT_NE(gtest_src.find("in.mode = Mode::Armed;"), std::string::npos) << gtest_src;
 }

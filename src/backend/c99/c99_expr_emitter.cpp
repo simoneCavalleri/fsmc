@@ -573,6 +573,11 @@ void emit_transition_body_c(std::ostringstream& src, const TransitionEdge& tr, c
     // 1. Exit source hierarchy bottom-up to LCA
     for (std::size_t idx = src_chain.size(); idx > lca_len; --idx) {
         if (const auto* st = model.find_state(src_chain[idx - 1U])) {
+            if (ctx.has_composite_timers && st->is_composite) {
+                if (auto eit = ctx.state_enums.find(st->name); eit != ctx.state_enums.end()) {
+                    src << indent << "fsm->composite_elapsed_ms[" << eit->second << "] = 0ULL;\n";
+                }
+            }
             for (const auto& exit_act : st->exit_actions) {
                 if (!exit_act.name.empty() && skip_exit.count(exit_act.name) != 0U) {
                     continue;

@@ -742,4 +742,26 @@ state Outer {
     EXPECT_EQ(leaf4_count, 1U);
 }
 
+/**
+ * @brief Regression (BUG-77): PlantUML `Active : do / ticks = ticks + 1` populates `StateNode::do_activity_action`.
+ */
+TEST(PlantUmlParserTest, DoActivityAssignment_PopulatesDoActivityAction) {
+    const std::string puml = R"(
+@startuml
+' @fsm:var ticks : int32_t = 0
+[*] --> Active
+Active : do / ticks = ticks + 1
+@enduml
+)";
+    FsmIr ir;
+    fsm::diagnostic::DiagnosticEngine diag;
+    PlantUmlParser parser;
+    ASSERT_TRUE(parser.parse(puml, ir, diag)) << diag.render_to_string();
+    const StateNode* active = ir.find_state("Active");
+    ASSERT_NE(active, nullptr);
+    ASSERT_TRUE(active->do_activity_action.has_value());
+    ASSERT_EQ(active->do_activity_action->assignments.size(), 1U);
+    EXPECT_EQ(active->do_activity_action->assignments[0].target.name, "ticks");
+}
+
 }  // namespace

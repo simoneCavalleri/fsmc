@@ -429,8 +429,10 @@ int print_verification_report(const FsmcOptions& opts, const fsm::ir::FsmIr& mod
                 if (!opts.export_cex_gtest.empty() && !res.counterexample_trace.empty()) {
                     const std::string hdr_hint =
                         opts.output_file.empty() ? "" : std::filesystem::path(opts.output_file).filename().string();
+                    const std::string effective_ns =
+                        opts.ns_explicit ? opts.ns_name : (!model.package.empty() ? model.package : opts.ns_name);
                     std::string gtest_code =
-                        CounterexampleGTestExporter::export_gtest(model, res, hdr_hint, opts.ns_name);
+                        CounterexampleGTestExporter::export_gtest(model, res, hdr_hint, effective_ns);
                     std::string write_err;
                     if (!write_file_content(opts.export_cex_gtest, gtest_code, write_err)) {
                         std::cerr << "Error exporting counterexample GTest: " << write_err << "\n";

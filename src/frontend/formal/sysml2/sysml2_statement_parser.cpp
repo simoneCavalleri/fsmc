@@ -221,6 +221,22 @@ bool Sysml2Parser::process_statement(const std::string& raw_stmt, FsmIr& model, 
         return true;
     }
 
+    // 2a-inline-port. Inline composite port usage: `(in|out|inout) port <name> { attribute ... }`
+    static const std::regex inline_port_regex(R"(^(in|out|inout)\s+port\s+([A-Za-z_][A-Za-z0-9_]*)\s*$)",
+                                              std::regex::optimize);
+    if (is_block_open && std::regex_match(stmt, match, inline_port_regex)) {
+        const std::string dir_str = match[1].str();
+        const std::string port_name = sanitize_identifier(match[2].str());
+        const std::string struct_name = port_name + "_port_t";
+        StructDefinition struct_def(struct_name, false);
+        model.add_struct(std::move(struct_def));
+        PortDefinition port_def(port_name, DataType(struct_name), string_to_port_direction(dir_str));
+        model.add_port(std::move(port_def));
+        current_struct_def = struct_name;
+        out_kind = SysmlBlockKind::StructDef;
+        return true;
+    }
+
     // 2b. Directional parameter / port declaration:
     //     OMG SysML v2.0: (in|out|inout) [attribute|port] <name> : <Type> [ { assert constraint { <expr> } } ]
     static const std::regex port_regex(

@@ -529,6 +529,10 @@ void PlantUmlParser::parse_internal_transition(std::string_view line, FsmIr& mod
     if ((raw_event == "do" || event_name == "do" || event_name == "do_") && parsed_action) {
         if (auto* st = model.find_state_mut(state_name)) {
             st->do_activity = parsed_action->name;
+            if (!parsed_action->assignments.empty() || !parsed_action->instructions.empty()) {
+                model.add_action(parsed_action->name);
+                st->do_activity_action = *parsed_action;
+            }
         }
         return;
     }

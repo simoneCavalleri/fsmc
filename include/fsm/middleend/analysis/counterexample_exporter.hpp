@@ -94,7 +94,7 @@ class CounterexampleGTestExporter {
             }
             const std::string expr = resolve_guard_expr(raw_guard);
             static const std::regex cmp_re(
-                R"((?:(?:in|ev|event)\.)?([A-Za-z_][A-Za-z0-9_]*)\s*(>=|<=|==|!=|>|<)\s*(-?[0-9]+(?:\.[0-9]+)?|true|false))");
+                R"((?:(?:in|ev|event)\.)?([A-Za-z_][A-Za-z0-9_]*)\s*(>=|<=|==|!=|>|<)\s*(-?[0-9]+(?:\.[0-9]+)?|true|false|[A-Za-z_][A-Za-z0-9_]*::[A-Za-z_][A-Za-z0-9_]*))");
             auto begin = std::sregex_iterator(expr.begin(), expr.end(), cmp_re);
             auto end = std::sregex_iterator();
             for (auto it = begin; it != end; ++it) {
@@ -110,6 +110,22 @@ class CounterexampleGTestExporter {
                         val = !val;
                     }
                     dst << indent << lhs_prefix << lhs << " = " << (val ? "true" : "false") << ";\n";
+                } else if (rhs.find("::") != std::string::npos) {
+                    std::string chosen = rhs;
+                    if (op == "!=") {
+                        const auto sep = rhs.find("::");
+                        const std::string enum_name = rhs.substr(0, sep);
+                        const std::string lit_name = rhs.substr(sep + 2);
+                        if (const auto* ed = model.find_enum(enum_name); ed != nullptr) {
+                            for (const auto& lit : ed->literals) {
+                                if (lit.name != lit_name) {
+                                    chosen = enum_name + "::" + lit.name;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    dst << indent << lhs_prefix << lhs << " = " << chosen << ";\n";
                 } else {
                     const bool is_float = (rhs.find('.') != std::string::npos);
                     if (op == "==" || op == ">=" || op == "<=") {

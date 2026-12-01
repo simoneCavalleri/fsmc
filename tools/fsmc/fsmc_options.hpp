@@ -18,6 +18,7 @@ struct FsmcOptions {
     std::string rtm_format;
     std::string fsm_name;
     std::string ns_name = "fsm_generated";
+    bool ns_explicit = false;
     std::string target_lang = "cpp";
     std::string format = "auto";
     std::string sidecar_file;
@@ -231,12 +232,16 @@ inline FsmcOptions parse_cli_args(int argc, char* argv[]) {
                 return opts;
             }
             opts.ns_name = argv[++idx];
+            opts.ns_explicit = true;
         } else if (arg.rfind("--namespace=", 0) == 0) {
             opts.ns_name = arg.substr(12);
+            opts.ns_explicit = true;
         } else if (arg.rfind("--ns=", 0) == 0) {
             opts.ns_name = arg.substr(5);
+            opts.ns_explicit = true;
         } else if (arg.rfind("--package=", 0) == 0) {
             opts.ns_name = arg.substr(10);
+            opts.ns_explicit = true;
 
             // 5. Sidecar manifest options
         } else if (arg == "--sidecar" || arg == "-s") {

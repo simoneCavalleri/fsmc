@@ -389,6 +389,7 @@ GeneratedCAbiBundle CAbiGenerator::generate(const FsmIr& model, const GeneratorO
     hdr << prefix << "_state_t " << prefix << "_current_state(const " << prefix << "_fsm_t* fsm);\n";
     hdr << "const char* " << prefix << "_state_name(" << prefix << "_state_t state);\n";
     hdr << "const char* " << prefix << "_ir_sha256(void);\n";
+    hdr << "bool " << prefix << "_has_invariant_violation(const " << prefix << "_fsm_t* fsm);\n";
     hdr << prefix << "_status_t " << prefix << "_step(" << prefix << "_fsm_t* fsm, const " << prefix
         << "_in_ports_t* in_ports, " << prefix << "_out_ports_t* out_ports);\n";
     hdr << prefix << "_status_t " << prefix << "_tick(" << prefix << "_fsm_t* fsm, uint64_t delta_ms, const " << prefix
@@ -660,6 +661,13 @@ GeneratedCAbiBundle CAbiGenerator::generate(const FsmIr& model, const GeneratorO
 
     src << "const char* " << prefix << "_ir_sha256(void) {\n";
     src << "    return " << upper_prefix << "_IR_SHA256;\n";
+    src << "}\n\n";
+
+    src << "bool " << prefix << "_has_invariant_violation(const " << prefix << "_fsm_t* fsm) {\n";
+    src << "    if (fsm == nullptr) {\n";
+    src << "        return false;\n";
+    src << "    }\n";
+    src << "    return as_cpp(fsm)->has_invariant_violation();\n";
     src << "}\n\n";
 
     // current_state

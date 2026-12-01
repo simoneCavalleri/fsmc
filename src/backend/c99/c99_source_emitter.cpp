@@ -146,6 +146,10 @@ std::string emit_c99_source(const C99EmitPlan& plan) {
     src << "    return " << ctx.upper_prefix << "_IR_SHA256;\n";
     src << "}\n\n";
 
+    src << "bool " << ctx.prefix << "_has_invariant_violation(const " << ctx.prefix << "_fsm_t* fsm) {\n";
+    src << "    return fsm != NULL && fsm->invariant_violated;\n";
+    src << "}\n\n";
+
     // Snapshot size / save / restore
     // Layout: [4 magic] [4 version=1] [4 state] [8 elapsed_ms] [sizeof(regs)] ([4 deferred_count]
     // [sizeof(deferred_queue)] if deferred) [4 fnv1a_32]
@@ -381,11 +385,22 @@ std::string emit_c99_source(const C99EmitPlan& plan) {
     // Sampled step (anonymous non-timed transitions, inheriting composite ancestor transitions leaf-to-root)
     bool has_completion_drain = false;
     {
+        std::unordered_map<std::string, std::string> composite_final_child;
+        for (const auto& st : processed.states) {
+            if (!st.parent_state.empty() &&
+                (st.kind == StateKind::Final || st.name == "Final" || st.name == (st.parent_state + "_Final"))) {
+                composite_final_child[st.parent_state] = st.name;
+            }
+        }
         std::unordered_map<std::string, std::vector<const TransitionEdge*>> anon_direct;
         for (const auto& tr : processed.transitions) {
             if (!std::holds_alternative<TimeTrigger>(tr.trigger) &&
                 (tr.event.empty() || tr.event == "anonymous_event" || tr.event == "completion_event")) {
-                anon_direct[tr.source].push_back(&tr);
+                if (auto fit = composite_final_child.find(tr.source); fit != composite_final_child.end()) {
+                    anon_direct[fit->second].push_back(&tr);
+                } else {
+                    anon_direct[tr.source].push_back(&tr);
+                }
             }
         }
         std::unordered_map<std::string, std::vector<const TransitionEdge*>> anon_by_state;
@@ -588,6 +603,33 @@ std::string emit_c99_source(const C99EmitPlan& plan) {
         src << "    }\n";
         src << "    (void)in_val;\n";
         src << "    fsm->state_elapsed_ms += delta_ms;\n";
+        if (ctx.has_composite_timers) {
+            src << "    switch (fsm->state) {\n";
+            for (const auto& st : processed.states) {
+                const auto ancs = get_c99_ancestors(processed, st.name);
+                bool has_comp_anc = false;
+                for (const auto& anc : ancs) {
+                    if (const auto* ast = processed.find_state(anc); ast != nullptr && ast->is_composite) {
+                        has_comp_anc = true;
+                        break;
+                    }
+                }
+                if (!has_comp_anc) {
+                    continue;
+                }
+                src << "        case " << ctx.state_enums.at(st.name) << ":\n";
+                for (const auto& anc : ancs) {
+                    if (const auto* ast = processed.find_state(anc); ast != nullptr && ast->is_composite) {
+                        src << "            fsm->composite_elapsed_ms[" << ctx.state_enums.at(anc)
+                            << "] += delta_ms;\n";
+                    }
+                }
+                src << "            break;\n";
+            }
+            src << "        default:\n";
+            src << "            break;\n";
+            src << "    }\n";
+        }
         if (!timed_by_state.empty()) {
             const std::unordered_set<std::string> no_attrs;
             src << "    switch (fsm->state) {\n";
@@ -601,12 +643,21 @@ std::string emit_c99_source(const C99EmitPlan& plan) {
                     const auto& tt = std::get<TimeTrigger>(tr->trigger);
                     const uint64_t dur = tt.duration_in_ms();
                     const bool is_periodic = (tt.periodic || tt.kind == TimeTriggerKind::Every);
+                    const auto* tr_src_st = processed.find_state(tr->source);
+                    const bool use_comp_timer =
+                        ctx.has_composite_timers && tr_src_st != nullptr && tr_src_st->is_composite;
+                    const std::string elapsed_expr =
+                        use_comp_timer ? ("fsm->composite_elapsed_ms[" + ctx.state_enums.at(tr->source) + "]")
+                                       : "fsm->state_elapsed_ms";
                     const std::string g_expr = resolve_guard_expr_c(*tr, processed, ctx, no_attrs);
-                    src << "            if (fsm->state_elapsed_ms >= " << dur << "ULL";
+                    src << "            if (" << elapsed_expr << " >= " << dur << "ULL";
                     if (!g_expr.empty()) {
                         src << " && (" << g_expr << ")";
                     }
                     src << ") {\n";
+                    if (use_comp_timer && is_periodic) {
+                        src << "                " << elapsed_expr << " -= " << dur << "ULL;\n";
+                    }
                     emit_transition_body_c(src, *tr, processed, ctx, no_attrs, "                ", is_periodic, dur,
                                            st.name);
                     src << "                status = " << ctx.upper_prefix << "_STATUS_OK;\n";
@@ -618,6 +669,48 @@ std::string emit_c99_source(const C99EmitPlan& plan) {
             src << "        default:\n";
             src << "            break;\n";
             src << "    }\n";
+        }
+        // Check state time invariants (StateNode::time_invariant)
+        {
+            bool has_time_inv = false;
+            for (const auto& st : processed.states) {
+                if (st.time_invariant.has_value() && !st.time_invariant->empty()) {
+                    has_time_inv = true;
+                    break;
+                }
+            }
+            if (has_time_inv) {
+                src << "    switch (fsm->state) {\n";
+                for (const auto& st : processed.states) {
+                    const auto ancs = get_c99_ancestors(processed, st.name);
+                    std::vector<const StateNode*> inv_states;
+                    for (const auto& anc : ancs) {
+                        if (const auto* ast = processed.find_state(anc);
+                            ast != nullptr && ast->time_invariant.has_value() && !ast->time_invariant->empty()) {
+                            inv_states.push_back(ast);
+                        }
+                    }
+                    if (inv_states.empty()) {
+                        continue;
+                    }
+                    src << "        case " << ctx.state_enums.at(st.name) << ":\n";
+                    for (const auto* ist : inv_states) {
+                        const uint64_t lim = ist->time_invariant->duration_in_ms();
+                        const char* viol_op = (ist->time_invariant->op == TimeInvariantOp::LessThan) ? ">=" : ">";
+                        const std::string elapsed_expr =
+                            (ctx.has_composite_timers && ist->is_composite)
+                                ? ("fsm->composite_elapsed_ms[" + ctx.state_enums.at(ist->name) + "]")
+                                : "fsm->state_elapsed_ms";
+                        src << "            if (" << elapsed_expr << " " << viol_op << " " << lim << "ULL) {\n";
+                        src << "                fsm->invariant_violated = true;\n";
+                        src << "            }\n";
+                    }
+                    src << "            break;\n";
+                }
+                src << "        default:\n";
+                src << "            break;\n";
+                src << "    }\n";
+            }
         }
         src << "    if (status == " << ctx.upper_prefix << "_STATUS_OK) {\n";
         if (plan.has_deferred) {

@@ -69,6 +69,23 @@ struct StateTimeInvariant {
      */
     [[nodiscard]] bool empty() const noexcept { return raw_expression.empty() && duration == 0; }
 
+    /**
+     * @brief Converts the invariant duration into milliseconds.
+     */
+    [[nodiscard]] std::uint64_t duration_in_ms() const noexcept {
+        switch (unit) {
+            case TimeUnit::Microseconds:
+                return duration / 1000U;
+            case TimeUnit::Seconds:
+                return duration * 1000U;
+            case TimeUnit::Minutes:
+                return duration * 60000U;
+            case TimeUnit::Milliseconds:
+            default:
+                return duration;
+        }
+    }
+
     /* implicit */ operator std::string() const { return to_string(); }
 
     bool operator==(const StateTimeInvariant& other) const noexcept;

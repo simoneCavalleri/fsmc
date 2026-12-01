@@ -138,6 +138,7 @@ bool Sysml2Parser::parse_transition_statement(const std::string& raw_stmt, FsmIr
         return duration_ms == 0 ? 1 : duration_ms;
     };
 
+    std::string payload_binding;
     // 4. Trigger resolution: Time triggers (after, every, at) or Event triggers (accept, when)
     if (std::regex_search(stmt, match, after_regex)) {
         const uint64_t duration_ms = parse_duration_ms_match(match);
@@ -156,6 +157,9 @@ bool Sysml2Parser::parse_transition_statement(const std::string& raw_stmt, FsmIr
         change_trigger = ChangeTrigger(trim(match[1].str()), true);
         event.clear();
     } else if (std::regex_search(stmt, match, accept_regex)) {
+        if (match[1].matched) {
+            payload_binding = sanitize_identifier(match[1].str());
+        }
         event = sanitize_identifier(match[2].str());
     }
 
@@ -439,6 +443,8 @@ bool Sysml2Parser::parse_transition_statement(const std::string& raw_stmt, FsmIr
         trans.trigger = *time_trigger;
     } else if (change_trigger.has_value()) {
         trans.trigger = *change_trigger;
+    } else if (!event.empty()) {
+        trans.trigger = SignalTrigger(event, payload_binding);
     }
     if (!guard.empty()) {
         trans.set_guard(guard);

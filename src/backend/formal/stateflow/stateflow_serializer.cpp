@@ -102,7 +102,10 @@ static std::string build_state_label(const StateNode& state) {
         }
         label += "\nentry: " + entry_str;
     }
-    if (state.do_activity.has_value() && !state.do_activity->empty()) {
+    if (state.do_activity_action.has_value() &&
+        (!state.do_activity_action->assignments.empty() || !state.do_activity_action->instructions.empty())) {
+        label += "\nduring: " + format_action_for_stateflow(*state.do_activity_action);
+    } else if (state.do_activity.has_value() && !state.do_activity->empty()) {
         label += "\nduring: " + *state.do_activity;
     }
     if (!state.exit_actions.empty()) {

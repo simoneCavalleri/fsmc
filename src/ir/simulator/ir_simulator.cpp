@@ -368,19 +368,19 @@ SimulationReport IrSimulator::simulate_detailed(const FsmIr& model, const std::s
                 }
                 break;
             }
-            if (via_deep_history || (!via_history && st->has_deep_history)) {
+            if (via_deep_history) {
                 if (auto it = deep_history.find(st->name); it != deep_history.end()) {
                     return it->second;
                 }
             }
-            if (via_history || st->has_history) {
+            if (via_history) {
                 if (auto it = shallow_history.find(st->name); it != shallow_history.end()) {
                     target = it->second;
                     via_history = false;
                     via_deep_history = false;
                     continue;
                 }
-                if (via_history && !st->history_default_sub_state.empty()) {
+                if (!st->history_default_sub_state.empty()) {
                     target = st->history_default_sub_state;
                     via_history = false;
                     via_deep_history = false;
@@ -434,9 +434,18 @@ SimulationReport IrSimulator::simulate_detailed(const FsmIr& model, const std::s
         return false;
     };
 
+    std::unordered_map<std::string, std::string> composite_final_child;
+    for (const auto& st : model.states) {
+        if (!st.parent_state.empty() &&
+            (st.kind == StateKind::Final || st.name == "Final" || st.name == (st.parent_state + "_Final"))) {
+            composite_final_child[st.parent_state] = st.name;
+        }
+    }
+
     std::deque<SimulatedEvent> deferred_queue;
     std::size_t step_counter = 0;
-    std::uint64_t state_elapsed_ms = 0U;
+    std::unordered_map<std::string, std::uint64_t> state_elapsed_by_state;
+    std::unordered_map<std::string, bool> change_trigger_prev;
 
     auto process_event = [&](const SimulatedEvent& ev, bool is_recalled) -> bool {
         const std::size_t step = step_counter++;
@@ -446,20 +455,40 @@ SimulationReport IrSimulator::simulate_detailed(const FsmIr& model, const std::s
         trace_step.event = ev.name;
         trace_step.recalled = is_recalled;
 
-        const bool is_time_tick = (ev.name == "tick" || ev.name == "wait" || ev.name == "advance");
-        if (is_time_tick) {
-            auto dit = ev.numeric_payload.find("delta_ms");
-            if (dit != ev.numeric_payload.end() && dit->second > 0.0) {
-                state_elapsed_ms += static_cast<std::uint64_t>(dit->second);
-            }
-        }
-
         auto step_env = env;
         for (const auto& [k, v] : ev.numeric_payload) {
             step_env[k] = v;
             step_env["payload." + k] = v;
             step_env["cmd." + k] = v;
             step_env["event." + k] = v;
+        }
+
+        const bool is_time_tick = (ev.name == "tick" || ev.name == "wait" || ev.name == "advance");
+        if (is_time_tick) {
+            std::uint64_t delta_ms = 0U;
+            auto dit = ev.numeric_payload.find("delta_ms");
+            if (dit != ev.numeric_payload.end() && dit->second > 0.0) {
+                delta_ms = static_cast<std::uint64_t>(dit->second);
+            }
+            for (const auto& anc : get_ancestors(current_state)) {
+                state_elapsed_by_state[anc] += delta_ms;
+                if (const auto* st = model.find_state(anc)) {
+                    if (st->do_activity_action.has_value() && (!st->do_activity_action->assignments.empty() ||
+                                                               !st->do_activity_action->instructions.empty())) {
+                        apply_action_sig(*st->do_activity_action, step_env, &trace_step.executed_actions);
+                    }
+                    if (st->time_invariant.has_value() && !st->time_invariant->empty()) {
+                        const std::uint64_t lim = st->time_invariant->duration_in_ms();
+                        const std::uint64_t elapsed = state_elapsed_by_state[anc];
+                        const bool violated =
+                            (st->time_invariant->op == TimeInvariantOp::LessThan) ? (elapsed >= lim) : (elapsed > lim);
+                        if (violated) {
+                            out << "[INVARIANT VIOLATION] State '" << anc << "' exceeded time invariant ("
+                                << st->time_invariant->to_string() << ", elapsed=" << elapsed << "ms)\n";
+                        }
+                    }
+                }
+            }
         }
 
         // 1. Safe payload rejection check against SignalDefinition::validators
@@ -495,8 +524,22 @@ SimulationReport IrSimulator::simulate_detailed(const FsmIr& model, const std::s
                     continue;
                 }
                 if (is_time_tick) {
-                    const auto* tt = std::get_if<TimeTrigger>(&tr.trigger);
-                    if (tt == nullptr || state_elapsed_ms < tt->duration_in_ms()) {
+                    if (const auto* tt = std::get_if<TimeTrigger>(&tr.trigger)) {
+                        if (state_elapsed_by_state[probe] < tt->duration_in_ms()) {
+                            continue;
+                        }
+                    } else if (const auto* ct = std::get_if<ChangeTrigger>(&tr.trigger)) {
+                        bool ct_sym = false;
+                        const bool cur_val = simulator_detail::eval_numeric_predicate(
+                            ct->raw_expression, step_env, ct_sym, &model, /*strict_fail_closed=*/true);
+                        const std::string ct_key = probe + ":" + ct->raw_expression;
+                        const bool prev_val = change_trigger_prev[ct_key];
+                        change_trigger_prev[ct_key] = cur_val;
+                        const bool edge_fired = ct->active_on_true ? (!prev_val && cur_val) : (prev_val && !cur_val);
+                        if (!edge_fired) {
+                            continue;
+                        }
+                    } else {
                         continue;
                     }
                 } else if (ev.name == "anonymous_event") {
@@ -504,6 +547,10 @@ SimulationReport IrSimulator::simulate_detailed(const FsmIr& model, const std::s
                         (tr.event.empty() && std::holds_alternative<AnonymousTrigger>(tr.trigger)) ||
                         tr.get_trigger_name() == "anonymous_event";
                     if (!is_anon_edge) {
+                        continue;
+                    }
+                    if (auto fit = composite_final_child.find(tr.source);
+                        fit != composite_final_child.end() && current_state != fit->second) {
                         continue;
                     }
                 } else if (tr.get_trigger_name() != ev.name) {
@@ -594,15 +641,13 @@ SimulationReport IrSimulator::simulate_detailed(const FsmIr& model, const std::s
         const bool via_deep = matched->target_is_deep_history;
         std::string next_state =
             is_internal ? current_state : resolve_entry_target(matched->target, via_hist, via_deep);
+        bool periodic_timer_rearmed = false;
         if (const auto* tt = std::get_if<TimeTrigger>(&matched->trigger)) {
             if ((tt->periodic || tt->kind == TimeTriggerKind::Every) && tt->duration_in_ms() > 0U &&
-                state_elapsed_ms >= tt->duration_in_ms()) {
-                state_elapsed_ms -= tt->duration_in_ms();
-            } else if (!is_internal) {
-                state_elapsed_ms = 0U;
+                state_elapsed_by_state[matched->source] >= tt->duration_in_ms()) {
+                state_elapsed_by_state[matched->source] -= tt->duration_in_ms();
+                periodic_timer_rearmed = true;
             }
-        } else if (!is_internal) {
-            state_elapsed_ms = 0U;
         }
 
         if (is_internal) {
@@ -644,9 +689,12 @@ SimulationReport IrSimulator::simulate_detailed(const FsmIr& model, const std::s
             const std::unordered_set<std::string> skip_entry(matched->skip_entry_actions.begin(),
                                                              matched->skip_entry_actions.end());
 
-            // Record shallow and deep history for exited composite ancestors
+            // Record shallow and deep history and reset residence timers for exited states only
             for (std::size_t idx = src_chain.size(); idx > lca_len; --idx) {
                 const std::string& exiting = src_chain[idx - 1];
+                if (!(periodic_timer_rearmed && exiting == matched->source)) {
+                    state_elapsed_by_state[exiting] = 0U;
+                }
                 if (idx >= 2) {
                     shallow_history[src_chain[idx - 2]] = exiting;
                 }
@@ -730,6 +778,10 @@ SimulationReport IrSimulator::simulate_detailed(const FsmIr& model, const std::s
         while (!probe.empty() && depth++ < 64) {
             for (const auto& tr : model.transitions) {
                 if (tr.source == probe && tr.event.empty() && std::holds_alternative<AnonymousTrigger>(tr.trigger)) {
+                    if (auto fit = composite_final_child.find(tr.source);
+                        fit != composite_final_child.end() && current_state != fit->second) {
+                        continue;
+                    }
                     return true;
                 }
             }

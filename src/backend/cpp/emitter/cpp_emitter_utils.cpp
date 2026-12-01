@@ -345,7 +345,11 @@ std::string qualify_expression(std::string expr, const FsmIr& model) {
                 if (followed_by_dot &&
                     (tok == "cmd" || tok == "event" || tok == "payload" || tok == "sig" || tok == "ev" || tok == "f" ||
                      std::any_of(model.signals.begin(), model.signals.end(),
-                                 [&](const SignalDefinition& sig) { return sig.name == tok; }))) {
+                                 [&](const SignalDefinition& sig) { return sig.name == tok; }) ||
+                     std::any_of(model.transitions.begin(), model.transitions.end(), [&](const TransitionEdge& tr) {
+                         const auto* st = std::get_if<SignalTrigger>(&tr.trigger);
+                         return st != nullptr && !st->payload_binding.empty() && st->payload_binding == tok;
+                     }))) {
                     out += "cmd";
                     continue;
                 }

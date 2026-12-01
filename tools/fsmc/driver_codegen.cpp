@@ -176,8 +176,10 @@ std::optional<int> handle_auxiliary_modes(const FsmcOptions& opts, const fsm::ir
             opts.target_lang != "c99" && opts.target_lang != "c") {
             fsm_hdr_inc = fs::path(opts.output_file).filename().string();
         }
+        const std::string effective_ns =
+            opts.ns_explicit ? opts.ns_name : (!model.package.empty() ? model.package : opts.ns_name);
         std::string harness =
-            fsm::backend::verification::McdcHarnessGenerator::generate_gtest_harness(model, fsm_hdr_inc, opts.ns_name);
+            fsm::backend::verification::McdcHarnessGenerator::generate_gtest_harness(model, fsm_hdr_inc, effective_ns);
         std::string write_err;
         if (!write_file_content(opts.emit_test_harness, harness, write_err)) {
             std::cerr << "Error writing MC/DC test harness to '" << opts.emit_test_harness << "': " << write_err
@@ -328,7 +330,8 @@ int emit_cpp_target(const FsmcOptions& opts, const std::string& content, fsm::ir
     gen_opts.include_stubs = opts.include_stubs;
     gen_opts.thread_safe = opts.thread_safe;
     gen_opts.freestanding = opts.freestanding;
-    gen_opts.target_namespace = opts.ns_name;
+    gen_opts.target_namespace =
+        opts.ns_explicit ? opts.ns_name : (!model.package.empty() ? model.package : opts.ns_name);
     gen_opts.runtime_header = opts.runtime_header;
 
     if (!opts.output_file.empty() && !is_stdout_path(opts.output_file)) {

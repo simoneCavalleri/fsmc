@@ -217,7 +217,8 @@ dispatch_result execute_transition_from_ports(CurrentSrc& src_state, const Event
                 Action act{};
                 call_action(act, event, src_state, dst_state, in, out, registers_, srv);
 
-                fsm_inst.set_current_state_variant(std::move(dst_state));
+                fsm_inst.template set_current_state_variant_from<CurrentSrc, TransSrc, RowType::is_local>(
+                    std::move(dst_state));
                 if constexpr (!RowType::is_fused) {
                     call_hierarchical_on_enter<CurrentSrc, TransDst, TransSrc, RowType::is_local>(
                         std::get<TransDst>(fsm_inst.get_current_state_variant()), event, in, out, registers_, srv);

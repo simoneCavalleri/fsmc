@@ -8,6 +8,7 @@
 
 #include <string>
 
+#include "fsm/backend/cpp/cpp_generator.hpp"
 #include "fsm/backend/formal/sysml2_serializer.hpp"
 #include "fsm/frontend/formal/sysml2/sysml2_parser.hpp"
 #include "fsm/ir/fsm_ir.hpp"
@@ -385,6 +386,57 @@ package SeqPkg {
     ASSERT_TRUE(active_j->do_activity_action.has_value());
     ASSERT_EQ(active_j->do_activity_action->assignments.size(), 1u);
     EXPECT_EQ(active_j->do_activity_action->assignments[0].target.name, "x");
+}
+
+/**
+ * @brief Regression (BUG-76, BUG-79, BUG-81): Verify SysML v2 single-segment package, inline composite port usage
+ * (`in port sens { attribute x : Integer; }`), and named signal payload bindings (`accept w : EvWork if w.job_id > 10`)
+ * parse and emit valid C++17 without ECPP011.
+ */
+TEST(Sysml2AdvancedConstructs, InlineCompositePortAndNamedSignalPayloadBinding_EmitValidCpp) {
+    const std::string sysml_src = R"(
+package CustomPkg {
+    item def EvWork {
+        attribute job_id : Integer;
+    }
+    state def WorkerFsm {
+        in port sens {
+            attribute x : Integer;
+        }
+        attribute ran_job : Integer = 0;
+        entry; then Idle;
+        state Idle;
+        state Working;
+        transition first Idle accept w : EvWork
+            if w.job_id > 10 and sens.x > 0
+            do action { assign ran_job := w.job_id; }
+            then Working;
+    }
+}
+)";
+
+    Sysml2Parser parser;
+    FsmIr model;
+    fsm::diagnostic::DiagnosticEngine err;
+    ASSERT_TRUE(parser.parse(sysml_src, model, err)) << err.render_to_string();
+
+    EXPECT_EQ(model.package, "CustomPkg");
+    const auto* p_sens = model.find_port("sens");
+    ASSERT_NE(p_sens, nullptr);
+    EXPECT_TRUE(p_sens->is_in());
+    const auto* st_sens = model.find_struct("sens_port_t");
+    ASSERT_NE(st_sens, nullptr);
+    ASSERT_EQ(st_sens->fields.size(), 1u);
+    EXPECT_EQ(st_sens->fields[0].name, "x");
+
+    fsm::backend::cpp::GeneratorOptions opts;
+    opts.standalone = false;
+    opts.include_stubs = true;
+    const std::string cpp = fsm::backend::cpp::CppGenerator::generate_header(model, opts);
+    EXPECT_NE(cpp.find("namespace CustomPkg"), std::string::npos);
+    EXPECT_NE(cpp.find("cmd.job_id > 10"), std::string::npos);
+    EXPECT_NE(cpp.find("in.sens.x > 0"), std::string::npos);
+    EXPECT_NE(cpp.find("reg.ran_job = cmd.job_id;"), std::string::npos);
 }
 
 }  // namespace

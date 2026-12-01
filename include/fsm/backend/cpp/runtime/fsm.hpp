@@ -565,6 +565,15 @@ class fsm {
         refresh_timers_for_current_state();
     }
 
+    template <typename CurrentSrc, typename TransSrc, bool IsLocal, typename StateType>
+    void set_current_state_variant_from(StateType&& new_state) {
+        using TransDst = std::decay_t<StateType>;
+        current_state_ = std::forward<StateType>(new_state);
+        invariant_mgr_.reset();
+        refresh_timers_for_transition<CurrentSrc, TransSrc, TransDst, IsLocal>(
+            std::make_index_sequence<std::tuple_size_v<decltype(Table::rows)>>{});
+    }
+
     [[nodiscard]] std::string_view current_state_name() const {
         return std::visit([](const auto& state) -> std::string_view { return ::fsm::get_state_name(state); },
                           current_state_);
@@ -1012,6 +1021,35 @@ class fsm {
                     std::make_index_sequence<std::tuple_size_v<decltype(Table::rows)>>{});
             },
             current_state_);
+    }
+
+    template <typename CurrentSrc, typename TransSrc, typename TransDst, bool IsLocal, std::size_t Index>
+    void update_timer_for_transition_row() {
+        using row_type = std::tuple_element_t<Index, decltype(Table::rows)>;
+        using event_type = typename row_type::event;
+        using row_src = typename row_type::source;
+        if constexpr (is_timed_event_v<event_type> && static_timed_event_traits<event_type>::supported) {
+            constexpr std::uint32_t tid = static_cast<std::uint32_t>(Index + 1);
+            constexpr bool active_in_dst = std::is_same_v<TransDst, row_src> || is_substate_of_v<TransDst, row_src>;
+            constexpr bool preserved_ancestor =
+                active_in_dst && detail::is_lca_or_above_v<row_src, TransSrc, TransDst, IsLocal>;
+            if constexpr (!active_in_dst) {
+                timer_mgr_.cancel_timer(tid);
+            } else if constexpr (!preserved_ancestor) {
+                timer_mgr_.start_timer(tid, static_timed_event_traits<event_type>::duration_ms,
+                                       static_timed_event_traits<event_type>::periodic);
+            } else {
+                if (!timer_mgr_.is_active(tid)) {
+                    timer_mgr_.start_timer(tid, static_timed_event_traits<event_type>::duration_ms,
+                                           static_timed_event_traits<event_type>::periodic);
+                }
+            }
+        }
+    }
+
+    template <typename CurrentSrc, typename TransSrc, typename TransDst, bool IsLocal, std::size_t... Indices>
+    void refresh_timers_for_transition(std::index_sequence<Indices...>) {
+        (update_timer_for_transition_row<CurrentSrc, TransSrc, TransDst, IsLocal, Indices>(), ...);
     }
 
     template <std::size_t Index>

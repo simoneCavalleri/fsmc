@@ -270,9 +270,16 @@ bool MermaidParser::parse_impl(std::string_view content, FsmIr& out_model, std::
                         }
                     } else if (seg.find("do /") != std::string_view::npos) {
                         size_t ap = seg.find("do /");
-                        std::string act = sanitize_identifier(trim(seg.substr(ap + 4)));
-                        if (!act.empty()) {
-                            st->do_activity = act;
+                        std::string raw_do = std::string(trim(seg.substr(ap + 4)));
+                        if (!raw_do.empty()) {
+                            auto act_sig = DiagramActionParser::parse_action_block(raw_do, "do_" + st->name);
+                            if (!act_sig.empty()) {
+                                st->do_activity = act_sig.name;
+                                if (!act_sig.assignments.empty() || !act_sig.instructions.empty()) {
+                                    out_model.add_action(act_sig.name);
+                                    st->do_activity_action = std::move(act_sig);
+                                }
+                            }
                         }
                     } else if (seg.find("defer ") != std::string_view::npos) {
                         size_t ap = seg.find("defer ");
@@ -473,10 +480,17 @@ void MermaidParser::parse_state_definition(std::string_view line, FsmIr& model,
                 } else if (item.find("do /") != std::string::npos) {
                     size_t p = item.find("do /");
                     size_t end_p = item.find(')', p);
-                    std::string act = item.substr(p + 4, (end_p != std::string::npos ? end_p : item.size()) - (p + 4));
-                    act = sanitize_identifier(trim(act));
-                    if (!act.empty()) {
-                        state->do_activity = act;
+                    std::string raw_do = std::string(
+                        trim(item.substr(p + 4, (end_p != std::string::npos ? end_p : item.size()) - (p + 4))));
+                    if (!raw_do.empty()) {
+                        auto act_sig = DiagramActionParser::parse_action_block(raw_do, "do_" + name);
+                        if (!act_sig.empty()) {
+                            state->do_activity = act_sig.name;
+                            if (!act_sig.assignments.empty() || !act_sig.instructions.empty()) {
+                                model.add_action(act_sig.name);
+                                state->do_activity_action = std::move(act_sig);
+                            }
+                        }
                     }
                 } else if (item.find("defer ") != std::string::npos) {
                     size_t p = item.find("defer ");
@@ -609,6 +623,16 @@ void MermaidParser::parse_internal_transition(std::string_view line, FsmIr& mode
         model.add_action(parsed_action->name);
         if (auto* st = model.find_state_mut(state_name)) {
             st->exit_actions.push_back(*parsed_action);
+        }
+        return;
+    }
+    if ((event_name == "do" || event_name == "do_") && parsed_action) {
+        if (auto* st = model.find_state_mut(state_name)) {
+            st->do_activity = parsed_action->name;
+            if (!parsed_action->assignments.empty() || !parsed_action->instructions.empty()) {
+                model.add_action(parsed_action->name);
+                st->do_activity_action = *parsed_action;
+            }
         }
         return;
     }

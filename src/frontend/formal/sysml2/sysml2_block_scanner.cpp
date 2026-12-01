@@ -59,6 +59,10 @@ bool Sysml2BlockScanner::is_container_block_head(std::string_view head) {
         h.rfind("calc def ", 0) == 0 || h.rfind("calc def\t", 0) == 0) {
         return true;
     }
+    if ((h.rfind("in port ", 0) == 0 || h.rfind("out port ", 0) == 0 || h.rfind("inout port ", 0) == 0) &&
+        h.find(':') == std::string::npos) {
+        return true;
+    }
     return false;
 }
 

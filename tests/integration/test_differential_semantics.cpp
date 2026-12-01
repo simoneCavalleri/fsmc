@@ -194,7 +194,9 @@ TEST(DifferentialSemantics, HfsmLcaEntryExitAndHistory_IrSimulator) {
 
     model.transitions.emplace_back("SubA", "SubB", "Next");
     model.transitions.emplace_back("Active", "Standby", "Pause");
-    model.transitions.emplace_back("Standby", "Active", "Resume");
+    TransitionEdge resume_tr("Standby", "Active", "Resume");
+    resume_tr.target_is_history = true;
+    model.transitions.push_back(resume_tr);
 
     std::ostringstream log;
     auto report = fsm::tools::IrSimulator::simulate_detailed(model, "Next\nPause\nResume\n", log);
@@ -1343,6 +1345,158 @@ int main(void) {
         fs::remove_all(temp_dir);
     }
 #endif
+}
+
+/**
+ * @brief Regression (BUG-73, BUG-74, BUG-77, BUG-78, BUG-82): Verify UML 2.5.1 non-history composite reset,
+ * ancestor watchdog timer preservation across child transitions, IrSimulator do_activity_action + ChangeTrigger +
+ * time_invariant reporting, and Pure-C99 / C-ABI invariant violation queries.
+ */
+TEST(DifferentialSemantics, NonHistoryResetAncestorTimersDoActivityChangeTriggerAndTimeInvariants) {
+    using namespace fsm::ir;
+
+    // 1. BUG-73: Non-history transition to composite with history enters initial_sub_state (IrSim + C++17 + C99)
+    {
+        FsmIr ir;
+        ir.name = "HistReset";
+        ir.initial_state = "Outer";
+        StateNode outer("Outer");
+        outer.is_composite = true;
+        outer.has_history = true;
+        outer.initial_sub_state = "Sub1";
+        ir.add_state(outer);
+        ir.add_state("Sub1", "Outer");
+        ir.add_state("Sub2", "Outer");
+        ir.add_state("Paused");
+        ir.add_signal(SignalDefinition("EvNext"));
+        ir.add_signal(SignalDefinition("EvPause"));
+        ir.add_signal(SignalDefinition("EvHist"));
+        ir.add_signal(SignalDefinition("EvFresh"));
+        ir.add_transition(TransitionEdge("Sub1", "Sub2", "EvNext"));
+        ir.add_transition(TransitionEdge("Outer", "Paused", "EvPause"));
+        TransitionEdge t_h("Paused", "Outer", "EvHist");
+        t_h.target_is_history = true;
+        ir.add_transition(t_h);
+        ir.add_transition(TransitionEdge("Paused", "Outer", "EvFresh"));  // target_is_history == false!
+
+        std::ostringstream log;
+        auto rep = IrSimulator::simulate_detailed(ir, "EvNext\nEvPause\nEvHist\nEvPause\nEvFresh\n", log);
+        ASSERT_EQ(rep.steps.size(), 5U);
+        EXPECT_EQ(rep.steps[2].to_state, "Sub2");
+        EXPECT_EQ(rep.steps[4].to_state, "Sub1");
+
+        const std::string cpp = fsm::backend::cpp::CppGenerator::generate_header(ir);
+        EXPECT_NE(cpp.find("::fsm::row<Paused, EvFresh, Sub1>"), std::string::npos);
+    }
+
+    // 2. BUG-74: Composite ancestor watchdog timer survives internal child transition (IrSim + C++17 + C99)
+    {
+        FsmIr ir;
+        ir.name = "WatchdogComp";
+        ir.initial_state = "Active";
+        StateNode active("Active");
+        active.is_composite = true;
+        active.initial_sub_state = "S1";
+        ir.add_state(active);
+        ir.add_state("S1", "Active");
+        ir.add_state("S2", "Active");
+        ir.add_state("TimedOut");
+        ir.add_signal(SignalDefinition("EvSub"));
+        ir.add_transition(TransitionEdge("S1", "S2", "EvSub"));
+        TransitionEdge t_wd("Active", "TimedOut", "");
+        t_wd.trigger = TimeTrigger(100U);
+        ir.add_transition(t_wd);
+
+        std::ostringstream log;
+        auto rep = IrSimulator::simulate_detailed(ir, "tick 60\nEvSub\ntick 50\n", log);
+        EXPECT_EQ(rep.final_state, "TimedOut");
+
+#if !defined(_WIN32)
+        const fs::path temp_dir = fs::temp_directory_path() / "fsmc_diff_watchdog_comp";
+        fs::create_directories(temp_dir);
+        fsm::backend::cpp::GeneratorOptions opts;
+        opts.standalone = true;
+        opts.include_stubs = false;
+        std::ofstream(temp_dir / "wd.hpp") << fsm::backend::cpp::CppGenerator::generate_header(ir, opts);
+        std::ofstream(temp_dir / "main_cpp.cpp") << R"cpp(
+#include <cassert>
+#include "wd.hpp"
+            int main() {
+                using namespace fsm_generated;
+                WatchdogComp sm;
+                sm.step(60);
+                sm.dispatch(EvSub{});
+                sm.step(50);
+                assert(sm.is_in<TimedOut>());
+                return 0;
+            }
+        )cpp";
+        const std::string cxx_cmd = "c++ -std=c++17 -O2 -Wall -Wextra -Werror -I\"" + temp_dir.string() + "\" \"" +
+                                    (temp_dir / "main_cpp.cpp").string() + "\" -o \"" +
+                                    (temp_dir / "cpp_bin").string() + "\"";
+        ASSERT_EQ(std::system(cxx_cmd.c_str()), 0);
+        ASSERT_EQ(std::system(("\"" + (temp_dir / "cpp_bin").string() + "\"").c_str()), 0);
+
+        const auto c99 = fsm::backend::c99::C99Generator::generate(ir);
+        std::ofstream(temp_dir / "watchdog_comp.h") << c99.header;
+        std::ofstream(temp_dir / "watchdog_comp.c") << c99.source;
+        std::ofstream(temp_dir / "main_c.c") << R"c(
+#include <assert.h>
+#include <string.h>
+#include "watchdog_comp.h"
+int main(void) {
+    watchdog_comp_fsm_t sm;
+    watchdog_comp_in_ports_t inp;
+    watchdog_comp_out_ports_t outp;
+    memset(&inp, 0, sizeof(inp));
+    memset(&outp, 0, sizeof(outp));
+    watchdog_comp_init(&sm);
+    watchdog_comp_tick(&sm, 60, &inp, &outp);
+    watchdog_comp_dispatch_ev_sub(&sm, &inp, &outp);
+    watchdog_comp_tick(&sm, 50, &inp, &outp);
+    assert(watchdog_comp_current_state(&sm) == WATCHDOG_COMP_STATE_TIMED_OUT);
+    return 0;
+}
+)c";
+        const std::string c99_cmd = "cc -std=c99 -O2 -Wall -Wextra -Werror -pedantic -I\"" + temp_dir.string() +
+                                    "\" \"" + (temp_dir / "watchdog_comp.c").string() + "\" \"" +
+                                    (temp_dir / "main_c.c").string() + "\" -o \"" + (temp_dir / "c99_bin").string() +
+                                    "\"";
+        ASSERT_EQ(std::system(c99_cmd.c_str()), 0);
+        ASSERT_EQ(std::system(("\"" + (temp_dir / "c99_bin").string() + "\"").c_str()), 0);
+        fs::remove_all(temp_dir);
+#endif
+    }
+
+    // 3. BUG-77, BUG-78, BUG-82: IrSimulator do_activity_action + ChangeTrigger + time_invariant & C99 invariant query
+    {
+        FsmIr ir;
+        ir.name = "ContEfsm";
+        ir.initial_state = "Monitoring";
+        ir.add_port(PortDefinition("temp", DataType::int32(), PortDirection::In));
+        ir.add_variable(VariableDefinition("ticks", DataType::int32(), "0"));
+        StateNode mon("Monitoring");
+        ActionSignature do_act("Monitoring_do");
+        do_act.assignments.emplace_back(LValueTarget("ticks", LValueScope::Register), "ticks + 1");
+        mon.do_activity = "Monitoring_do";
+        mon.do_activity_action = do_act;
+        mon.time_invariant = StateTimeInvariant("stay", TimeInvariantOp::LessEqual, 15U, TimeUnit::Milliseconds);
+        ir.add_state(mon);
+        ir.add_state("Alarm");
+        TransitionEdge t_chg("Monitoring", "Alarm", "");
+        t_chg.trigger = ChangeTrigger("temp > 100", true);
+        ir.add_transition(t_chg);
+
+        std::ostringstream log;
+        auto rep = IrSimulator::simulate_detailed(ir, "tick 10 temp=50\ntick 10 temp=120\n", log);
+        EXPECT_EQ(rep.final_state, "Alarm");
+        EXPECT_EQ(static_cast<int>(rep.final_registers.at("ticks")), 2);
+        EXPECT_NE(log.str().find("[INVARIANT VIOLATION]"), std::string::npos);
+
+        const auto c99 = fsm::backend::c99::C99Generator::generate(ir);
+        EXPECT_NE(c99.header.find("cont_efsm_has_invariant_violation"), std::string::npos);
+        EXPECT_NE(c99.source.find("fsm->invariant_violated = true;"), std::string::npos);
+    }
 }
 
 }  // namespace

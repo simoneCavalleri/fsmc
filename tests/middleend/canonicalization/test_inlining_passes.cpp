@@ -613,4 +613,52 @@ TEST(ChoiceInlining, ChainedChoiceElseBranch_NegatesSiblingGuard) {
     EXPECT_NE(to_low->guard->find("!(v > 100)"), std::string::npos);
 }
 
+/**
+ * @brief Regression (BUG-75): SubmachineInliningPass pins parent_state on cloned substates, sets parent_scope on
+ * cloned transitions (preserving hierarchy across normalize_hierarchy), and retargets eventless parent completion
+ * transitions to the inlined Final substate.
+ */
+TEST(SubmachineInlining, ClonedSubstatesPinnedAndCompletionRetargetedToFinal) {
+    FsmIr sub;
+    sub.name = "WorkerSub";
+    sub.initial_state = "StepA";
+    sub.add_state("StepA");
+    sub.add_state("StepB");
+    sub.add_state("Final", "", StateKind::Final);
+    sub.add_transition(TransitionEdge("StepA", "StepB", "EvStep"));
+    sub.add_transition(TransitionEdge("StepB", "Final", "EvFinishSub"));
+
+    FsmIr host;
+    host.name = "ParentAuto";
+    host.initial_state = "Idle";
+    host.add_state("Idle");
+    auto& stage1 = host.add_or_get_state("Stage1", "", StateKind::Composite);
+    stage1.submachine = SubmachineRef("WorkerSub");
+    host.add_state("Done");
+    host.add_transition(TransitionEdge("Idle", "Stage1", "EvEnter"));
+    TransitionEdge comp("Stage1", "Done", "");
+    comp.trigger = AnonymousTrigger{};
+    host.add_transition(comp);
+
+    SubmachineInliningPass pass(
+        [&](const std::string& n) -> const FsmIr* { return n == "WorkerSub" ? &sub : nullptr; });
+    DiagnosticEngine diag;
+    ASSERT_TRUE(pass.run(host, diag));
+    host.normalize_hierarchy();
+
+    const StateNode* step_b = host.find_state("Stage1_StepB");
+    ASSERT_NE(step_b, nullptr);
+    EXPECT_TRUE(step_b->pinned_parent);
+    EXPECT_EQ(step_b->parent_state, "Stage1");
+
+    bool comp_retargeted_to_final = false;
+    for (const auto& t : host.transitions) {
+        if (t.target == "Done" && t.event.empty()) {
+            EXPECT_EQ(t.source, "Stage1_Final");
+            comp_retargeted_to_final = (t.source == "Stage1_Final");
+        }
+    }
+    EXPECT_TRUE(comp_retargeted_to_final);
+}
+
 }  // namespace

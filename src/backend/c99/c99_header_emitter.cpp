@@ -246,6 +246,10 @@ std::string emit_c99_header(const C99EmitPlan& plan) {
     hdr << "    " << ctx.prefix << "_state_t state;\n";
     hdr << "    " << ctx.prefix << "_registers_t regs;\n";
     hdr << "    uint64_t state_elapsed_ms;\n";
+    if (ctx.has_composite_timers) {
+        hdr << "    uint64_t composite_elapsed_ms[" << ctx.upper_prefix << "_STATE_COUNT];\n";
+    }
+    hdr << "    bool invariant_violated;\n";
     if (has_typed_services) {
         hdr << "    " << ctx.prefix << "_services_t services;\n";
     }
@@ -269,6 +273,7 @@ std::string emit_c99_header(const C99EmitPlan& plan) {
     hdr << ctx.prefix << "_state_t " << ctx.prefix << "_current_state(const " << ctx.prefix << "_fsm_t* fsm);\n";
     hdr << "const char* " << ctx.prefix << "_state_name(" << ctx.prefix << "_state_t state);\n";
     hdr << "const char* " << ctx.prefix << "_ir_sha256(void);\n";
+    hdr << "bool " << ctx.prefix << "_has_invariant_violation(const " << ctx.prefix << "_fsm_t* fsm);\n";
     hdr << ctx.prefix << "_status_t " << ctx.prefix << "_step(" << ctx.prefix << "_fsm_t* fsm, const " << ctx.prefix
         << "_in_ports_t* in_ports, " << ctx.prefix << "_out_ports_t* out_ports);\n";
     hdr << ctx.prefix << "_status_t " << ctx.prefix << "_tick(" << ctx.prefix

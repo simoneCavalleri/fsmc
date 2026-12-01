@@ -309,6 +309,15 @@ GeneratedC99Bundle C99Generator::generate(const FsmIr& model, const C99Generator
         }
     }
 
+    for (const auto& tr : processed.transitions) {
+        if (std::holds_alternative<TimeTrigger>(tr.trigger)) {
+            if (const auto* src_st = processed.find_state(tr.source); src_st != nullptr && src_st->is_composite) {
+                ctx.has_composite_timers = true;
+                break;
+            }
+        }
+    }
+
     const bool has_typed_services = !processed.services.empty() || !ctx.guard_callbacks_ordered.empty();
 
     const C99EmitPlan plan{

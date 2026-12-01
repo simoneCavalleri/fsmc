@@ -273,6 +273,7 @@ bool SubmachineInliningPass::run(FsmIr& ir, DiagnosticEngine& diag) {
             cloned.name = inlined_name;
             cloned.fqn = st.fqn + "." + sub_st.name;
             cloned.id = name_to_id_map[inlined_name];
+            cloned.pinned_parent = true;
             if (sub_st.parent_state.empty()) {
                 cloned.parent_state = st.name;
                 cloned.parent_id = st.id;
@@ -422,8 +423,34 @@ bool SubmachineInliningPass::run(FsmIr& ir, DiagnosticEngine& diag) {
                 rewrite_action(*cloned_t.condition_action, var_map);
             }
 
+            cloned_t.parent_scope = sub_t.parent_scope.empty()
+                                        ? st.name
+                                        : (name_map.count(sub_t.parent_scope) ? name_map[sub_t.parent_scope]
+                                                                              : (st.name + "_" + sub_t.parent_scope));
             cloned_t.id = compute_deterministic_id(cloned_t.source + "->" + cloned_t.target + ":" + cloned_t.event);
             inlined_transitions.push_back(std::move(cloned_t));
+        }
+
+        // Retarget eventless completion transitions leaving st (e.g. Stage1 --> Done) to st's inlined Final substate
+        // so completion fires only when the submachine reaches its final state (OMG UML 2.5.1 §14.2.3.8.3).
+        std::string inlined_final_name;
+        for (const auto& sub_st : sub_model->states) {
+            if (sub_st.kind == StateKind::Final || sub_st.name == "Final") {
+                inlined_final_name = name_map[sub_st.name];
+                break;
+            }
+        }
+        if (!inlined_final_name.empty()) {
+            const std::string final_id = name_to_id_map[inlined_final_name];
+            for (auto& host_t : ir.transitions) {
+                if (host_t.source == st.name && host_t.event.empty() &&
+                    std::holds_alternative<AnonymousTrigger>(host_t.trigger)) {
+                    host_t.source = inlined_final_name;
+                    host_t.source_id = final_id;
+                    host_t.source_ids = {inlined_final_name};
+                    host_t.multi_source_ids = {final_id};
+                }
+            }
         }
 
         // Remap Entry and Exit Port Mappings

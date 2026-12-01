@@ -69,24 +69,57 @@ std::string replace_whole_word(const std::string& expr, const std::string& var_n
     return out;
 }
 
-std::vector<ActionAssignment> collect_incoming_assignments(const TransitionEdge& in) {
+std::vector<ActionAssignment> collect_incoming_assignments(const FsmIr& ir, const TransitionEdge& in,
+                                                           const std::string& choice_name) {
     std::vector<ActionAssignment> assigns;
-    auto append_from = [&](const std::optional<ActionSignature>& sig) {
-        if (!sig.has_value()) {
-            return;
-        }
-        if (!sig->assignments.empty()) {
-            for (const auto& a : sig->assignments) {
+    auto append_from_sig = [&](const ActionSignature& sig) {
+        if (!sig.assignments.empty()) {
+            for (const auto& a : sig.assignments) {
                 assigns.push_back(a);
             }
         } else {
-            for (const auto& inst : sig->instructions) {
+            for (const auto& inst : sig.instructions) {
                 if (const auto* st = std::get_if<StoreOp>(&inst.op)) {
                     assigns.emplace_back(st->target, st->expression, st->op);
                 }
             }
         }
     };
+    auto append_from = [&](const std::optional<ActionSignature>& sig) {
+        if (sig.has_value()) {
+            append_from_sig(*sig);
+        }
+    };
+
+    // OMG UML 2.5.1 §14.2.3.8 / §14.2.3.5.3: Exiting the source state (and any exited ancestors up to LCA with
+    // the Choice pseudostate) executes exit_actions BEFORE the incoming transition effect and BEFORE evaluating
+    // outgoing dynamic Choice guards.
+    if (in.kind != TransitionEdgeKind::Internal && in.kind != TransitionEdgeKind::Local) {
+        std::vector<std::string> choice_ancestors;
+        if (const StateNode* cst = ir.find_state(choice_name); cst != nullptr) {
+            std::string p = cst->parent_state;
+            for (int d = 0; d < 32 && !p.empty(); ++d) {
+                choice_ancestors.push_back(p);
+                const StateNode* pst = ir.find_state(p);
+                p = (pst != nullptr) ? pst->parent_state : "";
+            }
+        }
+        std::string cur = in.source;
+        for (int d = 0; d < 32 && !cur.empty(); ++d) {
+            if (std::find(choice_ancestors.begin(), choice_ancestors.end(), cur) != choice_ancestors.end()) {
+                break;
+            }
+            const StateNode* st = ir.find_state(cur);
+            if (st == nullptr) {
+                break;
+            }
+            for (const auto& ex_act : st->exit_actions) {
+                append_from_sig(ex_act);
+            }
+            cur = st->parent_state;
+        }
+    }
+
     append_from(in.condition_action);
     append_from(in.transition_action);
     return assigns;
@@ -239,7 +272,7 @@ bool ChoiceInliningPass::run(FsmIr& ir, DiagnosticEngine& /*diag*/) {
             std::size_t wp_counter = 0;
             std::vector<TransitionEdge> inlined_edges;
             for (const auto& in : incoming) {
-                const auto in_assigns = collect_incoming_assignments(in);
+                const auto in_assigns = collect_incoming_assignments(ir, in, choice_name);
                 for (const auto& out : outgoing) {
                     TransitionEdge composite;
                     composite.source = in.source;

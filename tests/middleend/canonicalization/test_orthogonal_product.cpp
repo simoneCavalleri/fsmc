@@ -949,4 +949,47 @@ TEST(OrthogonalProduct, DoActivityAction_MergedIntoProductStatesAndCheckedForRac
     EXPECT_FALSE(p_b->do_activity_action->assignments.empty());
 }
 
+/**
+ * @brief Regression (BUG-103 & BUG-104): OrthogonalProductPass records active regional state names in
+ * `orthogonal_components` and propagates regional `StateNode::time_invariant` constraints onto product states.
+ */
+TEST(OrthogonalProductPassTest, ProductStates_RecordOrthogonalComponentsAndPropagateTimeInvariant) {
+    FsmIr model;
+    model.name = "OrthoCompInv";
+    model.initial_state = "Working";
+
+    StateNode working("Working");
+    working.kind = StateKind::Parallel;
+    working.is_composite = true;
+    working.orthogonal_regions.emplace_back("R1", "R1A");
+    working.orthogonal_regions.back().state_ids = {"R1A", "R1B"};
+    working.orthogonal_regions.emplace_back("R2", "R2A");
+    working.orthogonal_regions.back().state_ids = {"R2A", "R2B"};
+    model.add_state(std::move(working));
+
+    StateNode r1a("R1A", "", "Working");
+    r1a.time_invariant = StateTimeInvariant("stay", TimeInvariantOp::LessEqual, 50U, TimeUnit::Milliseconds);
+    model.add_state(std::move(r1a));
+    model.add_state(StateNode("R1B", "", "Working"));
+    model.add_state(StateNode("R2A", "", "Working"));
+    model.add_state(StateNode("R2B", "", "Working"));
+    model.add_transition(TransitionEdge("R1A", "R1B", "Ev1"));
+    model.add_transition(TransitionEdge("R2A", "R2B", "Ev2"));
+
+    DiagnosticEngine diag;
+    OrthogonalProductPass pass;
+    ASSERT_TRUE(pass.run(model, diag));
+
+    const StateNode* p_aa = model.find_state("Working_R1A_R2A");
+    const StateNode* p_bb = model.find_state("Working_R1B_R2B");
+    ASSERT_NE(p_aa, nullptr);
+    ASSERT_NE(p_bb, nullptr);
+    ASSERT_TRUE(p_aa->time_invariant.has_value());
+    EXPECT_EQ(p_aa->time_invariant->duration_in_ms(), 50U);
+    EXPECT_NE(std::find(p_bb->orthogonal_components.begin(), p_bb->orthogonal_components.end(), "R1B"),
+              p_bb->orthogonal_components.end());
+    EXPECT_NE(std::find(p_bb->orthogonal_components.begin(), p_bb->orthogonal_components.end(), "R2B"),
+              p_bb->orthogonal_components.end());
+}
+
 }  // namespace

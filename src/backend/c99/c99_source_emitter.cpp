@@ -595,10 +595,21 @@ std::string emit_c99_source(const C99EmitPlan& plan) {
                 src << "    if (status != " << ctx.upper_prefix << "_STATUS_OK) {\n";
                 src << "        switch (fsm->state) {\n";
                 for (const auto& st : processed.states) {
-                    if (st.do_activity_action.has_value() &&
-                        (!st.do_activity_action->assignments.empty() || !st.do_activity_action->instructions.empty())) {
+                    // Collect active do_activity_actions along ancestor chain (outer-to-inner)
+                    std::vector<const ActionSignature*> do_chain;
+                    const StateNode* cur = &st;
+                    for (int depth = 0; depth < 32 && cur != nullptr; ++depth) {
+                        if (cur->do_activity_action.has_value() && (!cur->do_activity_action->assignments.empty() ||
+                                                                    !cur->do_activity_action->instructions.empty())) {
+                            do_chain.push_back(&(*cur->do_activity_action));
+                        }
+                        cur = cur->parent_state.empty() ? nullptr : processed.find_state(cur->parent_state);
+                    }
+                    if (!do_chain.empty()) {
                         src << "            case " << ctx.state_enums.at(st.name) << ":\n";
-                        emit_action_c(src, *st.do_activity_action, ctx, no_attrs, "                ");
+                        for (auto it = do_chain.rbegin(); it != do_chain.rend(); ++it) {
+                            emit_action_c(src, **it, ctx, no_attrs, "                ");
+                        }
                         src << "                break;\n";
                     }
                 }

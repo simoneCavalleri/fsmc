@@ -796,3 +796,77 @@ TEST(FormalModelChecker, CounterexampleExporter_EmitsBareBooleanInPortWitness) {
     EXPECT_NE(gtest_src.find("in.disarmed = false;"), std::string::npos) << gtest_src;
     EXPECT_NE(gtest_src.find("ev.code = 42;"), std::string::npos) << gtest_src;
 }
+
+/**
+ * @brief Regression (BUG-104): ModelChecker recognizes orthogonal regional component states stored in
+ * `StateNode::orthogonal_components` so `G !(state == R1B and state == R2B)` detects reachable joint hazards.
+ */
+TEST(FormalModelChecker, OrthogonalProductComponents_DetectsJointRegionalHazard) {
+    FsmIr ir;
+    ir.name = "OrthoMc";
+    ir.initial_state = "Working_R1A_R2A";
+
+    StateNode working("Working");
+    working.is_composite = true;
+    working.initial_sub_state = "Working_R1A_R2A";
+    ir.add_state(std::move(working));
+
+    auto add_prod = [&](const std::string& name, const std::string& c1, const std::string& c2) {
+        StateNode st(name, "", "Working");
+        st.orthogonal_components = {c1, "R1", c2, "R2"};
+        ir.add_state(std::move(st));
+    };
+    add_prod("Working_R1A_R2A", "R1A", "R2A");
+    add_prod("Working_R1B_R2A", "R1B", "R2A");
+    add_prod("Working_R1A_R2B", "R1A", "R2B");
+    add_prod("Working_R1B_R2B", "R1B", "R2B");
+
+    ir.add_signal(SignalDefinition("Ev1"));
+    ir.add_signal(SignalDefinition("Ev2"));
+    ir.add_transition(TransitionEdge("Working_R1A_R2A", "Working_R1B_R2A", "Ev1"));
+    ir.add_transition(TransitionEdge("Working_R1B_R2A", "Working_R1B_R2B", "Ev2"));
+
+    FormalProperty prop;
+    prop.name = "NeverJointHazard";
+    prop.raw_formula = "G !(state == R1B and state == R2B)";
+    prop.ast = PropertyAstNode::parse(prop.raw_formula);
+
+    ModelChecker mc(ir);
+    const auto res = mc.verify_property(prop);
+    EXPECT_FALSE(res.passed);
+}
+
+/**
+ * @brief Regression (BUG-110): CounterexampleGTestExporter emits witness assignments for struct `in` port fields
+ * (e.g. `if sens.temp > 100` -> `in.sens.temp = 100 + 1;`).
+ */
+TEST(FormalModelChecker, CounterexampleExporter_EmitsStructInPortFieldWitness) {
+    FsmIr ir;
+    ir.name = "StructCex";
+    ir.initial_state = "Safe";
+
+    TypeDefinition sens_td("Sensor", TypeKind::Struct);
+    sens_td.fields.emplace_back("temp", DataType::int32());
+    ir.add_type(sens_td);
+
+    ir.add_port(PortDefinition("sens", DataType("Sensor"), PortDirection::In));
+    ir.add_state("Safe");
+    ir.add_state("Overheat");
+    ir.add_signal(SignalDefinition("EvCheck"));
+
+    TransitionEdge t("Safe", "Overheat", "EvCheck");
+    t.set_guard("sens.temp > 100");
+    ir.add_transition(std::move(t));
+
+    FormalProperty prop;
+    prop.name = "NeverOverheat";
+    prop.raw_formula = "G (state != Overheat)";
+    prop.ast = PropertyAstNode::parse(prop.raw_formula);
+
+    ModelChecker mc(ir);
+    const auto res = mc.verify_property(prop);
+    ASSERT_FALSE(res.passed);
+
+    const std::string gtest_src = CounterexampleGTestExporter::export_gtest(ir, res, "struct_cex.hpp", "fsm_generated");
+    EXPECT_NE(gtest_src.find("in.sens.temp = 100 + 1;"), std::string::npos) << gtest_src;
+}

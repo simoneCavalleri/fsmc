@@ -5,7 +5,7 @@
 
 **Total Documented Subsystems**: 12  
 **Total Test Suites & Binaries**: 92  
-**Total Documented Test Cases**: 870  
+**Total Documented Test Cases**: 880  
 
 ---
 
@@ -31,7 +31,7 @@
 | [`test_spsc_queue.cpp`](../../tests/backend/cpp/runtime/test_spsc_queue.cpp) | `tests/backend/cpp/runtime/test_spsc_queue.cpp` | 5 | Unit test suite for lock-free SPSC ring buffer memory management and lifecycles. |
 | [`test_state_serialization.cpp`](../../tests/backend/cpp/runtime/test_state_serialization.cpp) | `tests/backend/cpp/runtime/test_state_serialization.cpp` | 1 | Unit tests for C++ runtime state snapshot binary serialization and deserialization. |
 | [`test_thread_safe_stress.cpp`](../../tests/backend/cpp/runtime/test_thread_safe_stress.cpp) | `tests/backend/cpp/runtime/test_thread_safe_stress.cpp` | 5 | Unit test suite for high-concurrency stress testing of thread_safe_fsm. |
-| [`test_timed_transitions.cpp`](../../tests/backend/cpp/runtime/test_timed_transitions.cpp) | `tests/backend/cpp/runtime/test_timed_transitions.cpp` | 16 | Unit test suite for timed transitions, timer cancellation, and discrete tick stepping. |
+| [`test_timed_transitions.cpp`](../../tests/backend/cpp/runtime/test_timed_transitions.cpp) | `tests/backend/cpp/runtime/test_timed_transitions.cpp` | 19 | Unit test suite for timed transitions, timer cancellation, and discrete tick stepping. |
 | [`test_traits_and_hooks.cpp`](../../tests/backend/cpp/runtime/test_traits_and_hooks.cpp) | `tests/backend/cpp/runtime/test_traits_and_hooks.cpp` | 13 | Unit test suite for type-list traits, metaprogramming algorithms, and reflection hooks. |
 | [`test_zero_alloc_runtime.cpp`](../../tests/backend/cpp/runtime/test_zero_alloc_runtime.cpp) | `tests/backend/cpp/runtime/test_zero_alloc_runtime.cpp` | 8 | Unit test suite for zero-allocation runtime, static ring buffers, and embedded static vectors. |
 
@@ -53,7 +53,7 @@
 | Suite File | Source Path | Test Cases | Scope Summary |
 | :--- | :--- | :---: | :--- |
 | [`test_companion_manifest_emitter.cpp`](../../tests/backend/diagram/test_companion_manifest_emitter.cpp) | `tests/backend/diagram/test_companion_manifest_emitter.cpp` | 5 | Unit test suite for companion manifest emission (YAML/JSON sidecar contracts). |
-| [`test_diagram_export.cpp`](../../tests/backend/diagram/test_diagram_export.cpp) | `tests/backend/diagram/test_diagram_export.cpp` | 12 | Unit test suite for cross-format diagram and formal model serializers. |
+| [`test_diagram_export.cpp`](../../tests/backend/diagram/test_diagram_export.cpp) | `tests/backend/diagram/test_diagram_export.cpp` | 13 | Unit test suite for cross-format diagram and formal model serializers. |
 
 ## Multi-Format Emitter & Factory Subsystem
 
@@ -72,7 +72,7 @@
 
 | Suite File | Source Path | Test Cases | Scope Summary |
 | :--- | :--- | :---: | :--- |
-| [`test_formal_roundtrip.cpp`](../../tests/backend/formal/test_formal_roundtrip.cpp) | `tests/backend/formal/test_formal_roundtrip.cpp` | 27 | Unit test suite verifying lossless roundtrip transpilation across all supported formats. |
+| [`test_formal_roundtrip.cpp`](../../tests/backend/formal/test_formal_roundtrip.cpp) | `tests/backend/formal/test_formal_roundtrip.cpp` | 28 | Unit test suite verifying lossless roundtrip transpilation across all supported formats. |
 
 ## Requirements Traceability (RTM) Subsystem
 
@@ -127,8 +127,8 @@
 
 | Suite File | Source Path | Test Cases | Scope Summary |
 | :--- | :--- | :---: | :--- |
-| [`test_inlining_passes.cpp`](../../tests/middleend/canonicalization/test_inlining_passes.cpp) | `tests/middleend/canonicalization/test_inlining_passes.cpp` | 12 | Unit tests for submachine and choice pseudo-state inlining canonicalization passes. |
-| [`test_orthogonal_product.cpp`](../../tests/middleend/canonicalization/test_orthogonal_product.cpp) | `tests/middleend/canonicalization/test_orthogonal_product.cpp` | 18 | Unit tests for OrthogonalProductPass Cartesian product canonicalization. |
+| [`test_inlining_passes.cpp`](../../tests/middleend/canonicalization/test_inlining_passes.cpp) | `tests/middleend/canonicalization/test_inlining_passes.cpp` | 14 | Unit tests for submachine and choice pseudo-state inlining canonicalization passes. |
+| [`test_orthogonal_product.cpp`](../../tests/middleend/canonicalization/test_orthogonal_product.cpp) | `tests/middleend/canonicalization/test_orthogonal_product.cpp` | 19 | Unit tests for OrthogonalProductPass Cartesian product canonicalization. |
 | [`test_pass_manager.cpp`](../../tests/middleend/canonicalization/test_pass_manager.cpp) | `tests/middleend/canonicalization/test_pass_manager.cpp` | 9 | Unit tests for PassManager execution pipeline, pass chaining, and statistical profiling. |
 | [`test_structural_lowering.cpp`](../../tests/middleend/canonicalization/test_structural_lowering.cpp) | `tests/middleend/canonicalization/test_structural_lowering.cpp` | 25 | Unit tests for Category A Structural Lowering Suite: HistoryLoweringPass, DeferredEventLoweringPass, BoundaryActionFusionPass, ForkJoinLoweringPass. |
 | [`test_common_action_factoring.cpp`](../../tests/middleend/optimization/test_common_action_factoring.cpp) | `tests/middleend/optimization/test_common_action_factoring.cpp` | 6 | Unit tests for CommonActionFactoringPass redundant action hoist and sink optimizations. |
@@ -139,7 +139,7 @@
 | [`test_adversarial_qa.cpp`](../../tests/middleend/verification/test_adversarial_qa.cpp) | `tests/middleend/verification/test_adversarial_qa.cpp` | 0 | Adversarial, Chaos & Edge-Case QA Test Suite for fsmc. |
 | [`test_concurrency_verification.cpp`](../../tests/middleend/verification/test_concurrency_verification.cpp) | `tests/middleend/verification/test_concurrency_verification.cpp` | 5 | Unit tests for concurrency safety, data race detection, and determinism verification passes. |
 | [`test_efsm_interval_analysis.cpp`](../../tests/middleend/verification/test_efsm_interval_analysis.cpp) | `tests/middleend/verification/test_efsm_interval_analysis.cpp` | 10 | Unit tests for EFSMIntervalAnalyzer abstract interpretation and port interval contracts. |
-| [`test_formal_safety_passes.cpp`](../../tests/middleend/verification/test_formal_safety_passes.cpp) | `tests/middleend/verification/test_formal_safety_passes.cpp` | 19 | Unit tests for Category D Formal Safety & Analysis Passes: LivelockAnalysisPass, PriorityConflictPass, TimedInvariantsVerifierPass, EventQueueBoundPass. |
+| [`test_formal_safety_passes.cpp`](../../tests/middleend/verification/test_formal_safety_passes.cpp) | `tests/middleend/verification/test_formal_safety_passes.cpp` | 21 | Unit tests for Category D Formal Safety & Analysis Passes: LivelockAnalysisPass, PriorityConflictPass, TimedInvariantsVerifierPass, EventQueueBoundPass. |
 | [`test_guard_satisfiability.cpp`](../../tests/middleend/verification/test_guard_satisfiability.cpp) | `tests/middleend/verification/test_guard_satisfiability.cpp` | 9 | Unit tests for GuardSatisfiabilityPass interval analysis, dead guards, and mutual exclusivity. |
 | [`test_ltl_model_checker_extended.cpp`](../../tests/middleend/verification/test_ltl_model_checker_extended.cpp) | `tests/middleend/verification/test_ltl_model_checker_extended.cpp` | 0 | Unit tests for extended LTL model checking operators and EFSM interval integration. |
 | [`test_model_checker_reachability.cpp`](../../tests/middleend/verification/test_model_checker_reachability.cpp) | `tests/middleend/verification/test_model_checker_reachability.cpp` | 11 | Unit tests for FSM formal validator, graph reachability, livelock cycles, and EFSM interval analysis. |

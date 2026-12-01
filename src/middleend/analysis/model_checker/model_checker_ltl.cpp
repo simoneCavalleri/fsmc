@@ -85,7 +85,15 @@ bool eval_atom_predicate(
         std::unordered_set<std::string> visited;
         while (!curr.empty() && visited.insert(curr).second) {
             const auto* st = ir.find_state(curr);
-            if (st == nullptr || st->parent_state.empty()) {
+            if (st == nullptr) {
+                break;
+            }
+            for (const auto& comp : st->orthogonal_components) {
+                if (comp == target) {
+                    return true;
+                }
+            }
+            if (st->parent_state.empty()) {
                 break;
             }
             if (st->parent_state == target) {
@@ -96,8 +104,8 @@ bool eval_atom_predicate(
         return false;
     };
 
-    // Check direct state match (including composite ancestor membership): Atom == State
-    if (ir.find_state(atom) != nullptr && state_is_in(state, atom)) {
+    // Check direct state match (including composite ancestor and orthogonal component membership): Atom == State
+    if (state_is_in(state, atom)) {
         return true;
     }
 

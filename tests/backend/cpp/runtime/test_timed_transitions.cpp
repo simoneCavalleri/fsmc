@@ -642,4 +642,107 @@ TEST(TimedTransitions, CompositeAncestorTimeInvariant_AccumulatesAndSerializes) 
     EXPECT_TRUE(restored.has_invariant_violation());
 }
 
+// ============================================================================
+// BUG-103, BUG-105, BUG-108, BUG-109: Orthogonal timers, hierarchical do,
+// empty transition_table<>, and ancestor invariant elapsed serialization
+// ============================================================================
+
+struct DoRegs {
+    int outer_ticks{0};
+    int sub_ticks{0};
+};
+struct DoOuter {
+    static constexpr std::string_view name = "DoOuter";
+    void do_activity(const fsm::no_ports&, fsm::no_ports&, DoRegs& reg, fsm::no_services&) const {
+        reg.outer_ticks += 10;
+    }
+};
+struct DoSub1 {
+    using parent_type = DoOuter;
+    static constexpr std::string_view name = "DoSub1";
+    void do_activity(const fsm::no_ports&, fsm::no_ports&, DoRegs& reg, fsm::no_services&) const { reg.sub_ticks += 1; }
+};
+
+/**
+ * @brief Regression (BUG-105 & BUG-108): An empty transition_table<> compiles cleanly with with_initial_state
+ * and step() executes do_activity along the full active composite ancestor chain (outer-to-inner).
+ */
+TEST(TimedTransitions, EmptyTransitionTableAndHierarchicalDoActivity_ExecutesParentAndLeaf) {
+    using EmptyMachine =
+        fsm::fsm<fsm::config<fsm::transition_table<>, fsm::with_initial_state<DoSub1>, fsm::with_registers<DoRegs>>>;
+    EmptyMachine sm;
+    EXPECT_TRUE(sm.is_in_state<DoSub1>());
+    EXPECT_TRUE(sm.is_in<DoOuter>());
+    sm.step(10);
+    sm.step(10);
+    EXPECT_EQ(sm.registers().outer_ticks, 20);
+    EXPECT_EQ(sm.registers().sub_ticks, 2);
+}
+
+/**
+ * @brief Regression (BUG-109): serialize()/deserialize() preserves in-progress composite ancestor residence
+ * times in invariant_manager so post-restore step() still detects ancestor time_invariant violations.
+ */
+TEST(TimedTransitions, CompositeAncestorTimeInvariant_PersistsElapsedAcrossSerializeDeserialize) {
+    using Machine = fsm::fsm<fsm::config<Bug96Table, fsm::with_initial_state<InvSub1>>>;
+    Machine sm;
+    sm.step(50);
+    ASSERT_TRUE(sm.dispatch(EvInvSub{}).is_success());  // InvOuter elapsed = 50ms, InvSub2 = 0ms
+    EXPECT_FALSE(sm.has_invariant_violation());
+
+    std::uint8_t buf[512]{};
+    std::size_t written = 0;
+    ASSERT_TRUE(sm.serialize(buf, sizeof(buf), written));
+
+    Machine restored;
+    std::size_t read = 0;
+    ASSERT_TRUE(restored.deserialize(buf, written, read));
+    EXPECT_EQ(read, written);
+    EXPECT_FALSE(restored.has_invariant_violation());
+
+    restored.step(40);  // 50 + 40 = 90ms > 80ms continuously in InvOuter
+    EXPECT_TRUE(restored.has_invariant_violation());
+}
+
+struct OrthoParent {
+    static constexpr std::string_view name = "OrthoParent";
+};
+struct OrthoW1W2 {
+    using parent_type = OrthoParent;
+    static constexpr std::string_view name = "OrthoW1W2";
+    static constexpr bool is_orthogonal_product = true;
+};
+struct OrthoD1W2 {
+    using parent_type = OrthoParent;
+    static constexpr std::string_view name = "OrthoD1W2";
+    static constexpr bool is_orthogonal_product = true;
+};
+struct OrthoW1D2 {
+    using parent_type = OrthoParent;
+    static constexpr std::string_view name = "OrthoW1D2";
+    static constexpr bool is_orthogonal_product = true;
+};
+struct OrthoD1D2 {
+    using parent_type = OrthoParent;
+    static constexpr std::string_view name = "OrthoD1D2";
+    static constexpr bool is_orthogonal_product = true;
+};
+
+using OrthoTimerTable = fsm::transition_table<
+    fsm::row<OrthoW1W2, fsm::after_ms<50>, OrthoD1W2>, fsm::row<OrthoW1W2, fsm::after_ms<100>, OrthoW1D2>,
+    fsm::row<OrthoD1W2, fsm::after_ms<100>, OrthoD1D2>, fsm::row<OrthoW1D2, fsm::after_ms<50>, OrthoD1D2>>;
+
+/**
+ * @brief Regression (BUG-103): Orthogonal product transitions preserve in-flight sibling region timers
+ * instead of resetting them when another region transitions.
+ */
+TEST(TimedTransitions, OrthogonalProductTimers_PreserveSiblingRegionElapsedTime) {
+    using Machine = fsm::fsm<fsm::config<OrthoTimerTable, fsm::with_initial_state<OrthoW1W2>>>;
+    Machine sm;
+    sm.step(60);
+    EXPECT_TRUE(sm.is_in_state<OrthoD1W2>());
+    sm.step(50);  // 60 + 50 = 110ms >= 100ms in Region 2
+    EXPECT_TRUE(sm.is_in_state<OrthoD1D2>());
+}
+
 }  // namespace

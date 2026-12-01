@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <cstring>
 #if !defined(FSMC_FREESTANDING)
 #include <functional>
 #endif
@@ -186,6 +187,94 @@ class invariant_manager<Table, true> {
             state_var);
     }
 
+    [[nodiscard]] bool has_ancestor_entries() const noexcept { return ancestor_count_ > 0U; }
+
+    [[nodiscard]] std::size_t serialized_ancestors_size() const noexcept {
+        if (ancestor_count_ == 0U) {
+            return 0U;
+        }
+        std::size_t sz = sizeof(std::uint16_t);
+        for (std::size_t i = 0; i < ancestor_count_; ++i) {
+            sz += sizeof(std::uint16_t) + ancestor_entries_[i].name.size() + sizeof(std::uint64_t);
+        }
+        return sz;
+    }
+
+    std::size_t serialize_ancestors(std::uint8_t* dest) const noexcept {
+        if (ancestor_count_ == 0U) {
+            return 0U;
+        }
+        std::uint8_t* curr = dest;
+        const auto cnt = static_cast<std::uint16_t>(ancestor_count_);
+        std::memcpy(curr, &cnt, sizeof(cnt));
+        curr += sizeof(cnt);
+        for (std::size_t i = 0; i < ancestor_count_; ++i) {
+            const auto& e = ancestor_entries_[i];
+            const auto nlen = static_cast<std::uint16_t>(e.name.size());
+            std::memcpy(curr, &nlen, sizeof(nlen));
+            curr += sizeof(nlen);
+            if (nlen > 0U) {
+                std::memcpy(curr, e.name.data(), nlen);
+                curr += nlen;
+            }
+            std::memcpy(curr, &e.elapsed_ms, sizeof(e.elapsed_ms));
+            curr += sizeof(e.elapsed_ms);
+        }
+        return static_cast<std::size_t>(curr - dest);
+    }
+
+    template <typename Resolver>
+    bool validate_ancestors(const std::uint8_t*& curr, const std::uint8_t* end,
+                            Resolver&& resolve_name) const noexcept {
+        if (static_cast<std::size_t>(end - curr) < sizeof(std::uint16_t)) {
+            return false;
+        }
+        std::uint16_t cnt = 0;
+        std::memcpy(&cnt, curr, sizeof(cnt));
+        curr += sizeof(cnt);
+        if (cnt > kMaxTrackedAncestors) {
+            return false;
+        }
+        for (std::uint16_t i = 0; i < cnt; ++i) {
+            if (static_cast<std::size_t>(end - curr) < sizeof(std::uint16_t)) {
+                return false;
+            }
+            std::uint16_t nlen = 0;
+            std::memcpy(&nlen, curr, sizeof(nlen));
+            curr += sizeof(nlen);
+            if (static_cast<std::size_t>(end - curr) < static_cast<std::size_t>(nlen) + sizeof(std::uint64_t)) {
+                return false;
+            }
+            std::string_view sv(static_cast<const char*>(static_cast<const void*>(curr)), nlen);
+            if (!resolve_name(sv).has_value()) {
+                return false;
+            }
+            curr += nlen + sizeof(std::uint64_t);
+        }
+        return true;
+    }
+
+    template <typename Resolver>
+    void deserialize_ancestors(const std::uint8_t*& curr, Resolver&& resolve_name) noexcept {
+        std::uint16_t cnt = 0;
+        std::memcpy(&cnt, curr, sizeof(cnt));
+        curr += sizeof(cnt);
+        ancestor_count_ = 0U;
+        for (std::uint16_t i = 0; i < cnt; ++i) {
+            std::uint16_t nlen = 0;
+            std::memcpy(&nlen, curr, sizeof(nlen));
+            curr += sizeof(nlen);
+            std::string_view sv(static_cast<const char*>(static_cast<const void*>(curr)), nlen);
+            curr += nlen;
+            std::uint64_t elapsed = 0;
+            std::memcpy(&elapsed, curr, sizeof(elapsed));
+            curr += sizeof(elapsed);
+            if (auto static_sv = resolve_name(sv); static_sv.has_value() && ancestor_count_ < kMaxTrackedAncestors) {
+                ancestor_entries_[ancestor_count_++] = ancestor_residence{*static_sv, elapsed};
+            }
+        }
+    }
+
   private:
     struct ancestor_residence {
         std::string_view name{};
@@ -358,6 +447,17 @@ class invariant_manager<Table, false> {
     constexpr bool check_invariants(const CurrentStateVariant& /*state_var*/) const noexcept {
         return true;
     }
+
+    [[nodiscard]] constexpr bool has_ancestor_entries() const noexcept { return false; }
+    [[nodiscard]] constexpr std::size_t serialized_ancestors_size() const noexcept { return 0U; }
+    constexpr std::size_t serialize_ancestors(std::uint8_t* /*dest*/) const noexcept { return 0U; }
+    template <typename Resolver>
+    constexpr bool validate_ancestors(const std::uint8_t*& /*curr*/, const std::uint8_t* /*end*/,
+                                      Resolver&& /*resolve_name*/) const noexcept {
+        return true;
+    }
+    template <typename Resolver>
+    constexpr void deserialize_ancestors(const std::uint8_t*& /*curr*/, Resolver&& /*resolve_name*/) noexcept {}
 };
 
 }  // namespace detail

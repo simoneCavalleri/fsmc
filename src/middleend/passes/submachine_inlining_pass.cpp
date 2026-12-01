@@ -90,9 +90,13 @@ void rewrite_guard_ast(GuardAstNode& gnode, const std::map<std::string, std::str
     }
 }
 
-void rewrite_action(ActionSignature& act, const std::map<std::string, std::string>& var_map) {
+void rewrite_action(ActionSignature& act, const std::map<std::string, std::string>& var_map,
+                    const std::string& instance_prefix = "") {
     if (var_map.empty()) {
         return;
+    }
+    if (!instance_prefix.empty() && !act.name.empty() && act.name.rfind(instance_prefix, 0) != 0) {
+        act.name = instance_prefix + act.name;
     }
     if (!act.invocation.empty()) {
         act.invocation = rewrite_identifiers(act.invocation, var_map);
@@ -229,8 +233,14 @@ bool SubmachineInliningPass::run(FsmIr& ir, DiagnosticEngine& diag) {
                 ir.add_type(ct);
             }
         }
+        const std::string instance_prefix = st.name + "_";
+        std::map<std::string, std::string> guard_var_map = var_map;
         for (const auto& grd : sub_model->guards) {
-            std::string g_name = rewrite_identifiers(grd.name, var_map);
+            std::string g_name =
+                var_map.empty() ? grd.name : (instance_prefix + rewrite_identifiers(grd.name, var_map));
+            if (g_name != grd.name) {
+                guard_var_map[grd.name] = g_name;
+            }
             std::optional<std::string> raw_expr = grd.raw_expression;
             if (raw_expr.has_value()) {
                 raw_expr = rewrite_identifiers(*raw_expr, var_map);
@@ -300,13 +310,19 @@ bool SubmachineInliningPass::run(FsmIr& ir, DiagnosticEngine& diag) {
             }
 
             for (auto& act : cloned.entry_actions) {
-                rewrite_action(act, var_map);
+                rewrite_action(act, var_map, instance_prefix);
             }
             for (auto& act : cloned.exit_actions) {
-                rewrite_action(act, var_map);
+                rewrite_action(act, var_map, instance_prefix);
+            }
+            if (cloned.do_activity_action.has_value()) {
+                rewrite_action(*cloned.do_activity_action, var_map, instance_prefix);
+                if (cloned.do_activity.has_value() && !var_map.empty()) {
+                    cloned.do_activity = cloned.do_activity_action->name;
+                }
             }
             for (auto& inv : cloned.invariants) {
-                rewrite_guard_ast(inv, var_map);
+                rewrite_guard_ast(inv, guard_var_map);
             }
 
             inlined_states.push_back(std::move(cloned));
@@ -350,13 +366,13 @@ bool SubmachineInliningPass::run(FsmIr& ir, DiagnosticEngine& diag) {
                 }
                 branch.target_id = compute_deterministic_id(branch.target);
                 if (branch.guard.has_value() && !branch.guard->empty() && *branch.guard != "else") {
-                    branch.set_guard(rewrite_identifiers(*branch.guard, var_map));
+                    branch.set_guard(rewrite_identifiers(*branch.guard, guard_var_map));
                 }
                 if (branch.transition_action.has_value()) {
-                    rewrite_action(*branch.transition_action, var_map);
+                    rewrite_action(*branch.transition_action, var_map, instance_prefix);
                 }
                 if (branch.condition_action.has_value()) {
-                    rewrite_action(*branch.condition_action, var_map);
+                    rewrite_action(*branch.condition_action, var_map, instance_prefix);
                 }
             }
             ir.choice_nodes.push_back(std::move(cloned_cn));
@@ -412,15 +428,15 @@ bool SubmachineInliningPass::run(FsmIr& ir, DiagnosticEngine& diag) {
             }
 
             if (cloned_t.guard.has_value() && !cloned_t.guard->empty() && *cloned_t.guard != "else") {
-                cloned_t.set_guard(rewrite_identifiers(*cloned_t.guard, var_map));
+                cloned_t.set_guard(rewrite_identifiers(*cloned_t.guard, guard_var_map));
             } else if (cloned_t.guard_ast.has_value()) {
-                rewrite_guard_ast(*cloned_t.guard_ast, var_map);
+                rewrite_guard_ast(*cloned_t.guard_ast, guard_var_map);
             }
             if (cloned_t.transition_action.has_value()) {
-                rewrite_action(*cloned_t.transition_action, var_map);
+                rewrite_action(*cloned_t.transition_action, var_map, instance_prefix);
             }
             if (cloned_t.condition_action.has_value()) {
-                rewrite_action(*cloned_t.condition_action, var_map);
+                rewrite_action(*cloned_t.condition_action, var_map, instance_prefix);
             }
 
             cloned_t.parent_scope = sub_t.parent_scope.empty()

@@ -712,4 +712,87 @@ TEST(InliningPasses, ChoiceInlining_SubstitutesIncomingAssignmentsIntoDynamicCho
     EXPECT_TRUE(found_retry);
 }
 
+/**
+ * @brief Regression (BUG-106): ChoiceInliningPass includes exited source state exit_actions in the
+ * weakest-precondition substitution of dynamic Choice outgoing guards.
+ */
+TEST(InliningPasses, ChoiceInlining_IncludesSourceExitActionsInWeakestPrecondition) {
+    FsmIr ir;
+    ir.name = "ExitChoice";
+    ir.initial_state = "Outer";
+
+    StateNode outer("Outer");
+    ActionSignature ex_act("Outer_exit");
+    ex_act.assignments.emplace_back(LValueTarget("score", LValueScope::Register), "score + 100");
+    outer.exit_actions.push_back(std::move(ex_act));
+    ir.add_state(std::move(outer));
+    ir.add_state("Win");
+    ir.add_state("Lose");
+    ir.choice_nodes.emplace_back("Check");
+
+    ActionSignature tr_act("add_10");
+    tr_act.assignments.emplace_back(LValueTarget("score", LValueScope::Register), "score + 10");
+    ir.add_transition(TransitionEdge("Outer", "Check", "EvFinish", std::nullopt, tr_act));
+    ir.add_transition(TransitionEdge("Check", "Win", "", "score >= 111"));
+    ir.add_transition(TransitionEdge("Check", "Lose", "", "else"));
+
+    ChoiceInliningPass pass;
+    DiagnosticEngine diag;
+    ASSERT_TRUE(pass.run(ir, diag));
+
+    bool found_win = false;
+    for (const auto& t : ir.transitions) {
+        if (t.source == "Outer" && t.target == "Win") {
+            found_win = true;
+            ASSERT_TRUE(t.guard.has_value());
+            EXPECT_NE(t.guard->find("(score + 100)"), std::string::npos) << *t.guard;
+            EXPECT_NE(t.guard->find("+ 10"), std::string::npos) << *t.guard;
+        }
+    }
+    EXPECT_TRUE(found_win);
+}
+
+/**
+ * @brief Regression (BUG-107): SubmachineInliningPass prefixes ActionSignature::name per submachine instance
+ * so multiple instances of the same submachine do not collide and corrupt each other's registers.
+ */
+TEST(InliningPasses, SubmachineInlining_PrefixesActionNamesAcrossMultipleInstances) {
+    FsmIr sub;
+    sub.name = "AuthSub";
+    sub.initial_state = "WaitPin";
+    sub.add_variable(VariableDefinition("local_v", DataType::int32(), "0"));
+    sub.add_state("WaitPin");
+    sub.add_state("Verified");
+    ActionSignature inc("inc_local");
+    inc.assignments.emplace_back(LValueTarget("local_v", LValueScope::Register), "local_v + 1");
+    sub.add_transition(TransitionEdge("WaitPin", "Verified", "EvPin", std::nullopt, inc));
+
+    FsmIr host;
+    host.name = "MultiHost";
+    host.initial_state = "Stage1";
+    StateNode st1("Stage1");
+    st1.submachine = SubmachineRef("AuthSub", "AuthSub.puml");
+    host.add_state(std::move(st1));
+    StateNode st2("Stage2");
+    st2.submachine = SubmachineRef("AuthSub", "AuthSub.puml");
+    host.add_state(std::move(st2));
+
+    SubmachineInliningPass pass([&](const std::string& n) -> const FsmIr* { return n == "AuthSub" ? &sub : nullptr; });
+    DiagnosticEngine diag;
+    ASSERT_TRUE(pass.run(host, diag));
+
+    std::string act1;
+    std::string act2;
+    for (const auto& t : host.transitions) {
+        if (t.source == "Stage1_WaitPin" && t.transition_action.has_value()) {
+            act1 = t.transition_action->name;
+        }
+        if (t.source == "Stage2_WaitPin" && t.transition_action.has_value()) {
+            act2 = t.transition_action->name;
+        }
+    }
+    EXPECT_EQ(act1, "Stage1_inc_local");
+    EXPECT_EQ(act2, "Stage2_inc_local");
+}
+
 }  // namespace

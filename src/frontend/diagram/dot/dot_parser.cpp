@@ -229,10 +229,19 @@ bool DotParser::parse_impl(std::string_view content, FsmIr& model, std::string& 
                 } else if (std::string raw_exit = extract_slash_clause(clean_item, "exit"); !raw_exit.empty()) {
                     add_lifecycle_action(raw_exit, "_exit", false);
                 } else if (std::string raw_do = extract_slash_clause(clean_item, "do"); !raw_do.empty()) {
-                    std::string act = sanitize_identifier(raw_do);
-                    if (!act.empty()) {
-                        if (auto* st = model.find_state_mut(target_state))
-                            st->do_activity = act;
+                    auto assign_sig = ::fsm::ir::try_parse_assignment_action(raw_do, target_state + "_do");
+                    if (assign_sig.has_value()) {
+                        model.add_action(assign_sig->name);
+                        if (auto* st = model.find_state_mut(target_state)) {
+                            st->do_activity = assign_sig->name;
+                            st->do_activity_action = std::move(*assign_sig);
+                        }
+                    } else {
+                        std::string act = sanitize_identifier(raw_do);
+                        if (!act.empty()) {
+                            if (auto* st = model.find_state_mut(target_state))
+                                st->do_activity = act;
+                        }
                     }
                 } else if (clean_item.find("(defer ") != std::string::npos || clean_item.rfind("defer ", 0) == 0) {
                     std::string evt;

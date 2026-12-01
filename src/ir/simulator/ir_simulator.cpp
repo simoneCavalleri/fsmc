@@ -493,6 +493,9 @@ SimulationReport IrSimulator::simulate_detailed(const FsmIr& model, const std::s
             for (const auto& anc : get_ancestors(current_state)) {
                 state_elapsed_by_state[anc] += delta_ms;
                 if (const auto* st = model.find_state(anc)) {
+                    for (const auto& comp : st->orthogonal_components) {
+                        state_elapsed_by_state["__ortho:" + comp] += delta_ms;
+                    }
                     if (st->do_activity_action.has_value() && (!st->do_activity_action->assignments.empty() ||
                                                                !st->do_activity_action->instructions.empty())) {
                         apply_action_sig(*st->do_activity_action, step_env, &trace_step.executed_actions);
@@ -546,7 +549,22 @@ SimulationReport IrSimulator::simulate_detailed(const FsmIr& model, const std::s
                 }
                 if (is_time_tick) {
                     if (const auto* tt = std::get_if<TimeTrigger>(&tr.trigger)) {
-                        if (state_elapsed_by_state[probe] < tt->duration_in_ms()) {
+                        std::uint64_t eff_elapsed = state_elapsed_by_state[probe];
+                        if (const auto* src_st = model.find_state(tr.source);
+                            src_st != nullptr && !src_st->orthogonal_components.empty()) {
+                            const auto* dst_st = model.find_state(tr.target);
+                            for (const auto& comp : src_st->orthogonal_components) {
+                                const bool still_in_dst =
+                                    dst_st != nullptr && std::find(dst_st->orthogonal_components.begin(),
+                                                                   dst_st->orthogonal_components.end(),
+                                                                   comp) != dst_st->orthogonal_components.end();
+                                if (!still_in_dst) {
+                                    eff_elapsed = state_elapsed_by_state["__ortho:" + comp];
+                                    break;
+                                }
+                            }
+                        }
+                        if (eff_elapsed < tt->duration_in_ms()) {
                             continue;
                         }
                     } else if (const auto* ct = std::get_if<ChangeTrigger>(&tr.trigger)) {
@@ -741,6 +759,18 @@ SimulationReport IrSimulator::simulate_detailed(const FsmIr& model, const std::s
                 }
                 trace_step.exited_states.push_back(exiting);
                 if (const auto* st = model.find_state(exiting)) {
+                    if (!st->orthogonal_components.empty()) {
+                        const auto* dst_leaf = model.find_state(next_state);
+                        for (const auto& comp : st->orthogonal_components) {
+                            const bool still_in_dst =
+                                dst_leaf != nullptr && std::find(dst_leaf->orthogonal_components.begin(),
+                                                                 dst_leaf->orthogonal_components.end(),
+                                                                 comp) != dst_leaf->orthogonal_components.end();
+                            if (!still_in_dst) {
+                                state_elapsed_by_state["__ortho:" + comp] = 0U;
+                            }
+                        }
+                    }
                     for (const auto& act : st->exit_actions) {
                         if (!act.name.empty() && skip_exit.count(act.name) != 0U) {
                             continue;

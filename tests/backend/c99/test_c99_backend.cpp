@@ -818,3 +818,42 @@ int main(void) {
     ASSERT_EQ(std::system(("\"" + bin.string() + "\"").c_str()), 0);
     fs::remove_all(tmp_dir);
 }
+
+/**
+ * @brief Regression (BUG-105): Pure-C99 executes do_activity_action along the full active composite
+ * ancestor chain (outer-to-inner) on tick/step, not only the leaf state.
+ */
+TEST(C99BackendTest, HierarchicalDoActivity_ExecutesCompositeAncestorAndSubstate) {
+    FsmIr ir;
+    ir.name = "HierDoC99";
+    ir.initial_state = "Outer";
+    ir.add_variable(VariableDefinition("outer_ticks", DataType::int32(), "0"));
+    ir.add_variable(VariableDefinition("sub_ticks", DataType::int32(), "0"));
+
+    StateNode outer("Outer");
+    outer.is_composite = true;
+    outer.initial_sub_state = "Sub1";
+    ActionSignature outer_do("Outer_do");
+    outer_do.assignments.emplace_back(LValueTarget("outer_ticks", LValueScope::Register), "outer_ticks + 10");
+    outer.do_activity = "Outer_do";
+    outer.do_activity_action = std::move(outer_do);
+    ir.add_state(std::move(outer));
+
+    StateNode sub1("Sub1", "", "Outer");
+    ActionSignature sub_do("Sub1_do");
+    sub_do.assignments.emplace_back(LValueTarget("sub_ticks", LValueScope::Register), "sub_ticks + 1");
+    sub1.do_activity = "Sub1_do";
+    sub1.do_activity_action = std::move(sub_do);
+    ir.add_state(std::move(sub1));
+
+    const auto out = C99Generator::generate(ir);
+    const auto step_pos = out.source.find("hier_do_c99_step(");
+    ASSERT_NE(step_pos, std::string::npos);
+    const auto case_pos = out.source.find("case HIER_DO_C99_STATE_SUB1:", step_pos);
+    ASSERT_NE(case_pos, std::string::npos) << out.source.substr(step_pos);
+    const auto break_pos = out.source.find("break;", case_pos);
+    ASSERT_NE(break_pos, std::string::npos);
+    const std::string sub1_case = out.source.substr(case_pos, break_pos - case_pos);
+    EXPECT_NE(sub1_case.find("outer_ticks"), std::string::npos) << sub1_case;
+    EXPECT_NE(sub1_case.find("sub_ticks"), std::string::npos) << sub1_case;
+}

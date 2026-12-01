@@ -1491,4 +1491,39 @@ TEST(FormalRoundtrip, SmvSerializer_StripsCppEnumScopeQualifiers) {
     EXPECT_EQ(smv.find("init(col) := Color::Red;"), std::string::npos) << smv;
 }
 
+/**
+ * @brief Regression (BUG-112): SmvSerializer flattens struct-typed ports (`v.x`, `v.y` -> `v_x`, `v_y`)
+ * into legal scalar SMV variables without emitting spurious field booleans or illegal `.` member syntax.
+ */
+TEST(FormalRoundtripTest, SmvSerializer_FlattensStructPortsIntoScalarFields) {
+    FsmIr ir;
+    ir.name = "SmvStruct";
+    ir.initial_state = "Idle";
+
+    TypeDefinition vec_td("Vec", TypeKind::Struct);
+    vec_td.fields.emplace_back("x", DataType::int32());
+    vec_td.fields.emplace_back("y", DataType::int32());
+    ir.add_type(vec_td);
+
+    ir.add_port(PortDefinition("v", DataType("Vec"), PortDirection::In));
+    ir.add_variable(VariableDefinition("offset", DataType::int32(), "-5"));
+    ir.add_state("Idle");
+    ir.add_state("Active");
+    ir.add_signal(SignalDefinition("EvGo"));
+
+    TransitionEdge t("Idle", "Active", "EvGo");
+    t.set_guard("v.x > 0 && offset == -5");
+    ActionSignature act("UpdateOff");
+    act.assignments.emplace_back("offset", "v.x + offset");
+    t.transition_action = act;
+    ir.add_transition(std::move(t));
+
+    const std::string smv = fsm::backend::formal::SmvSerializer::serialize(ir);
+    EXPECT_NE(smv.find("v_x :"), std::string::npos) << smv;
+    EXPECT_NE(smv.find("v_y :"), std::string::npos) << smv;
+    EXPECT_NE(smv.find("v_x > 0"), std::string::npos) << smv;
+    EXPECT_NE(smv.find(": v_x + offset;"), std::string::npos) << smv;
+    EXPECT_EQ(smv.find("  x : boolean;"), std::string::npos) << smv;
+}
+
 }  // namespace

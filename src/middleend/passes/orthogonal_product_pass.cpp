@@ -191,10 +191,30 @@ bool OrthogonalProductPass::expand_parallel_state(FsmIr& ir, const std::string& 
         // is required for the runtime is_substate_of check.
         node.pinned_parent = true;
 
+        // Record active orthogonal component states & region names for ModelChecker/runtime membership queries
+        for (std::size_t r_idx = 0; r_idx < tup.size(); ++r_idx) {
+            const std::string& member = tup[r_idx];
+            if (std::find(node.orthogonal_components.begin(), node.orthogonal_components.end(), member) ==
+                node.orthogonal_components.end()) {
+                node.orthogonal_components.push_back(member);
+            }
+            if (r_idx < regions.size() && !regions[r_idx].region_id.empty() &&
+                std::find(node.orthogonal_components.begin(), node.orthogonal_components.end(),
+                          regions[r_idx].region_id) == node.orthogonal_components.end()) {
+                node.orthogonal_components.push_back(regions[r_idx].region_id);
+            }
+        }
+
         // Combine entry and exit actions from active member states (deduplicated by full signature)
         for (const auto& member : tup) {
             const auto* m_node = ir.find_state(member);
             if (m_node != nullptr) {
+                if (m_node->time_invariant.has_value() && !m_node->time_invariant->empty()) {
+                    if (!node.time_invariant.has_value() || node.time_invariant->empty() ||
+                        m_node->time_invariant->duration_in_ms() < node.time_invariant->duration_in_ms()) {
+                        node.time_invariant = m_node->time_invariant;
+                    }
+                }
                 for (const auto& act : m_node->entry_actions) {
                     if (std::none_of(node.entry_actions.begin(), node.entry_actions.end(),
                                      [&](const auto& existing) { return existing == act; })) {

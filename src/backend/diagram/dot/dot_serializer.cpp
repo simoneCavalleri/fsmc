@@ -196,7 +196,9 @@ std::string DotSerializer::serialize(const FsmIr& model) {
             for (const auto& act : state.entry_actions) {
                 comp_label += "\\n(entry / " + format_action_expression(act) + ")";
             }
-            if (state.do_activity.has_value() && !state.do_activity->empty()) {
+            if (state.do_activity_action.has_value()) {
+                comp_label += "\\n(do / " + format_action_expression(*state.do_activity_action) + ")";
+            } else if (state.do_activity.has_value() && !state.do_activity->empty()) {
                 comp_label += "\\n(do / " + *state.do_activity + ")";
             }
             for (const auto& act : state.exit_actions) {
@@ -324,7 +326,9 @@ std::string DotSerializer::serialize(const FsmIr& model) {
             for (const auto& act : state.entry_actions) {
                 label += "\\n(entry / " + format_action_expression(act) + ")";
             }
-            if (state.do_activity.has_value() && !state.do_activity->empty()) {
+            if (state.do_activity_action.has_value()) {
+                label += "\\n(do / " + format_action_expression(*state.do_activity_action) + ")";
+            } else if (state.do_activity.has_value() && !state.do_activity->empty()) {
                 label += "\\n(do / " + *state.do_activity + ")";
             }
             for (const auto& act : state.exit_actions) {

@@ -94,15 +94,33 @@ class CounterexampleGTestExporter {
             }
             const std::string expr = resolve_guard_expr(raw_guard);
             static const std::regex cmp_re(
-                R"((?:(?:in|ev|event)\.)?([A-Za-z_][A-Za-z0-9_]*)\s*(>=|<=|==|!=|>|<)\s*(-?[0-9]+(?:\.[0-9]+)?|true|false|[A-Za-z_][A-Za-z0-9_]*::[A-Za-z_][A-Za-z0-9_]*))");
+                R"((?:(?:in|ev|event)\.)?([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)\s*(>=|<=|==|!=|>|<)\s*(-?[0-9]+(?:\.[0-9]+)?|true|false|[A-Za-z_][A-Za-z0-9_]*::[A-Za-z_][A-Za-z0-9_]*))");
             std::unordered_set<std::string> assigned_lhs;
+            auto resolve_allowed_lhs = [&](const std::string& raw_lhs) -> std::string {
+                if (allowed_names.count(raw_lhs) != 0U) {
+                    return raw_lhs;
+                }
+                const auto dot = raw_lhs.find('.');
+                if (dot != std::string::npos) {
+                    const std::string root = raw_lhs.substr(0, dot);
+                    const std::string rest = raw_lhs.substr(dot + 1);
+                    if (allowed_names.count(root) != 0U) {
+                        return raw_lhs;  // Struct in-port field path, e.g. `sens.temp` -> `in.sens.temp`
+                    }
+                    if (allowed_names.count(rest) != 0U) {
+                        return rest;  // Named signal payload binding, e.g. `s.code` -> `ev.code`
+                    }
+                }
+                return "";
+            };
             auto begin = std::sregex_iterator(expr.begin(), expr.end(), cmp_re);
             auto end = std::sregex_iterator();
             for (auto it = begin; it != end; ++it) {
-                const std::string lhs = (*it)[1].str();
+                const std::string raw_lhs = (*it)[1].str();
                 const std::string op = (*it)[2].str();
                 const std::string rhs = (*it)[3].str();
-                if (allowed_names.count(lhs) == 0U) {
+                const std::string lhs = resolve_allowed_lhs(raw_lhs);
+                if (lhs.empty()) {
                     continue;
                 }
                 assigned_lhs.insert(lhs);

@@ -336,6 +336,9 @@ void CppModelEmitter::emit_states(std::ostream& out, const FsmIr& model, const G
                 to_milliseconds(state_item.time_invariant->duration, state_item.time_invariant->unit);
             out << "    static constexpr std::uint64_t max_stay_duration_ms = " << max_ms << "ULL;\n";
         }
+        if (!state_item.orthogonal_components.empty()) {
+            out << "    static constexpr bool is_orthogonal_product = true;\n";
+        }
 
         if (!state_item.description.empty()) {
             out << "    // Description: " << sanitize_cpp_comment(state_item.description) << "\n";

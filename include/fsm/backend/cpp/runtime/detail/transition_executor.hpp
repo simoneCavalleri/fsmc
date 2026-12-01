@@ -241,6 +241,7 @@ dispatch_result execute_transition_from_ports(CurrentSrc& src_state, const Event
         return false;
     };
 
+    (void)try_row;
     bool executed = (try_row(row_type_tag<RowTypes>{}) || ...);
     if (executed) {
         return dispatch_result{dispatch_status::success, executed_trace};

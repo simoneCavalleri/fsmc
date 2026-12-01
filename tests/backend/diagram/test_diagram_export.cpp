@@ -632,4 +632,28 @@ TEST(DiagramExport, AssignmentActionsAndReadableGuards_EmittedAcrossDotPlantUmlM
     }
 }
 
+/**
+ * @brief Regression (BUG-111): PlantUML, Mermaid, and DOT serializers expand StateNode::do_activity_action
+ * EFSM assignments instead of emitting only the symbolic do_activity name.
+ */
+TEST(DiagramExportTest, DoActivityAction_PreservesEfsmExpressionAcrossDiagramFormats) {
+    FsmIr model;
+    model.name = "DiagDo";
+    model.initial_state = "Active";
+    model.add_variable(VariableDefinition("x", DataType::int32(), "0"));
+    auto& active = model.add_state("Active");
+    ActionSignature do_act("Active_do");
+    do_act.assignments.emplace_back(LValueTarget("x", LValueScope::Register), "x + 1000");
+    active.do_activity = "Active_do";
+    active.do_activity_action = std::move(do_act);
+
+    const std::string dot = DotSerializer::serialize(model);
+    const std::string puml = PlantUmlSerializer::serialize(model);
+    const std::string mmd = MermaidSerializer::serialize(model);
+
+    for (const auto& text : {dot, puml, mmd}) {
+        EXPECT_NE(text.find("do / x = x + 1000"), std::string::npos) << text;
+    }
+}
+
 }  // namespace

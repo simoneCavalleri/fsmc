@@ -167,6 +167,13 @@ std::string to_smv_predicate(std::string_view expr) {
                                            std::regex::optimize);
     s = std::regex_replace(s, scoped_enum_re, "$1");
 
+    // Flatten struct member access (`v.x` -> `v_x`) since SMV `.` is reserved for MODULE instance access
+    static const std::regex struct_field_re(R"(\b([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)\b)",
+                                            std::regex::optimize);
+    while (std::regex_search(s, struct_field_re)) {
+        s = std::regex_replace(s, struct_field_re, "$1_$2");
+    }
+
     return s;
 }
 
@@ -528,6 +535,16 @@ std::string SmvSerializer::serialize(const FsmIr& model) {
     for (const auto& port : model.ports) {
         std::string pname = sanitize_smv_ident(port.name);
         known_idents.insert(pname);
+        if (const auto* sd = port.type.custom_name().empty() ? nullptr : model.find_struct(port.type.custom_name());
+            sd != nullptr && !sd->fields.empty()) {
+            for (const auto& fld : sd->fields) {
+                std::string flat_name = pname + "_" + sanitize_smv_ident(fld.name);
+                known_idents.insert(flat_name);
+                out << "  " << flat_name << " : " << resolve_smv_type(fld.type, std::nullopt, std::nullopt) << ";";
+                out << " -- port (" << port_direction_to_string(port.direction) << ") struct field\n";
+            }
+            continue;
+        }
         std::optional<int64_t> min_int =
             port.min_value.has_value() ? std::make_optional(static_cast<int64_t>(*port.min_value)) : std::nullopt;
         std::optional<int64_t> max_int =

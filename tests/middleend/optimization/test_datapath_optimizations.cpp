@@ -528,13 +528,11 @@ TEST(TransitionFusion, TransientIntermediateState_FusesTransitionsAndBypassesSta
     t1.guard_ast = GuardAstNode("x > 0");
     ir.add_transition(t1);
 
-    // Transition 2: s_trans -> s_end immediate (AnonymousTrigger) with guard G2 and action A2
+    // Transition 2: s_trans -> s_end immediate (AnonymousTrigger) unguarded with action A2
     TransitionEdge t2;
     t2.source_id = "s_trans";
     t2.target_id = "s_end";
     t2.trigger = AnonymousTrigger{};
-    t2.guard = "y < 10";
-    t2.guard_ast = GuardAstNode("y < 10");
     ActionSignature a2("act2");
     StoreOp op2;
     op2.target = LValueTarget("y");
@@ -561,14 +559,41 @@ TEST(TransitionFusion, TransientIntermediateState_FusesTransitionsAndBypassesSta
     ASSERT_TRUE(std::holds_alternative<SignalTrigger>(fused.trigger));
     EXPECT_EQ(std::get<SignalTrigger>(fused.trigger).signal_name, "EV1");
 
-    // Guard must be conjunction
+    // Guard from incoming transition is preserved
     ASSERT_TRUE(fused.guard.has_value());
     EXPECT_TRUE(fused.guard->find("x > 0") != std::string::npos);
-    EXPECT_TRUE(fused.guard->find("y < 10") != std::string::npos);
 
     // Action must chain both act1 and act2 instructions
     ASSERT_TRUE(fused.transition_action.has_value());
     EXPECT_EQ(fused.transition_action->instructions.size(), 2);
+}
+
+/**
+ * @brief Regression (BUG-66): TransitionFusionPass must NOT fuse or delete an intermediate state whose
+ * outgoing completion transition is guarded, because when the guard is false the machine must remain in Mid.
+ */
+TEST(TransitionFusion, GuardedCompletionTransition_PreservesIntermediateState) {
+    FsmIr ir;
+    ir.name = "GuardedCompModel";
+    ir.initial_state_id = "A";
+    ir.initial_state = "A";
+    ir.states.emplace_back("A", "A");
+    ir.states.emplace_back("Mid", "Mid");
+    ir.states.emplace_back("B", "B");
+
+    TransitionEdge t1("A", "Mid", "EvGo");
+    ir.add_transition(t1);
+
+    TransitionEdge t2("Mid", "B", "");
+    t2.trigger = AnonymousTrigger{};
+    t2.set_guard("x > 50");
+    ir.add_transition(t2);
+
+    DiagnosticEngine diag;
+    TransitionFusionPass pass;
+    EXPECT_TRUE(pass.run(ir, diag));
+    EXPECT_NE(ir.find_state("Mid"), nullptr);
+    EXPECT_EQ(ir.transitions.size(), 2U);
 }
 
 /**
@@ -943,4 +968,97 @@ TEST(TransitionFusion, PreservesTraceabilityReqsAndEdgeMetadata) {
         }
     }
     EXPECT_TRUE(found_fused);
+}
+
+/**
+ * @brief Regression (BUG-125): DeadActionEliminationPass preserves stores read inside `do_activity_action`,
+ * and RegisterLivenessPass assigns distinct register indices to variables simultaneously live in `do_activity_action`.
+ */
+TEST(DeadActionElimination, DoActivityActionReads_PreservedAndLivenessDistinct) {
+    FsmIr ir;
+    ir.name = "DoActivityLive";
+    ir.initial_state = "Idle";
+    ir.initial_state_id = "Idle";
+    ir.variables.emplace_back("a", DataType::int32(), "0");
+    ir.variables.emplace_back("b", DataType::int32(), "0");
+    ir.ports.emplace_back("out_sum", DataType::int32(), PortDirection::Out);
+
+    StateNode idle("Idle", "Idle");
+    ActionSignature init_ab("InitAB");
+    init_ab.assignments.emplace_back(LValueTarget("a"), "10");
+    init_ab.assignments.emplace_back(LValueTarget("b"), "32");
+    idle.entry_actions.push_back(init_ab);
+    ir.states.push_back(idle);
+
+    StateNode run("Run", "Run");
+    ActionSignature do_sum("DoSum");
+    PortWriteOp pw;
+    pw.port_name = "out_sum";
+    pw.expression = "a + b";
+    do_sum.instructions.emplace_back(pw);
+    run.do_activity = "DoSum";
+    run.do_activity_action = do_sum;
+    ir.states.push_back(run);
+
+    TransitionEdge t("Idle", "Run", "EvGo");
+    t.source_id = "Idle";
+    t.target_id = "Run";
+    ir.add_transition(t);
+
+    DiagnosticEngine diag;
+    DeadActionEliminationPass dae;
+    EXPECT_TRUE(dae.run(ir, diag));
+    const auto* idle_after = ir.find_state("Idle");
+    ASSERT_NE(idle_after, nullptr);
+    ASSERT_FALSE(idle_after->entry_actions.empty());
+    EXPECT_EQ(idle_after->entry_actions[0].assignments.size(), 2U);
+
+    RegisterLivenessPass liveness;
+    EXPECT_TRUE(liveness.run(ir, diag));
+    const auto* va = ir.find_variable("a");
+    const auto* vb = ir.find_variable("b");
+    ASSERT_NE(va, nullptr);
+    ASSERT_NE(vb, nullptr);
+    ASSERT_TRUE(va->register_index.has_value());
+    ASSERT_TRUE(vb->register_index.has_value());
+    EXPECT_NE(*va->register_index, *vb->register_index);
+}
+
+/**
+ * @brief Regression (BUG-126): TransitionFusionPass does not fuse a transient substate across a composite
+ * ancestor carrying `entry_actions` or `exit_actions`, preserving hierarchical boundary semantics.
+ */
+TEST(TransitionFusion, CrossCompositeStatefulBoundary_PreservedWithoutFusion) {
+    FsmIr ir;
+    ir.name = "BoundaryFusionGuard";
+    ir.initial_state = "Idle";
+    ir.initial_state_id = "Idle";
+
+    StateNode idle("Idle", "Idle");
+    StateNode comp("Comp", "Comp");
+    comp.is_composite = true;
+    comp.initial_sub_state = "Start";
+    ActionSignature comp_ent("CompEnter");
+    comp_ent.assignments.emplace_back(LValueTarget("log_val"), "log_val + 10");
+    comp.entry_actions.push_back(comp_ent);
+    StateNode start("Start", "Start", "Comp");
+    StateNode mid("Mid", "Mid", "Comp");
+    StateNode done("Done", "Done");
+    ir.states = {idle, comp, start, mid, done};
+
+    TransitionEdge t1("Idle", "Mid", "EvGo");
+    t1.source_id = "Idle";
+    t1.target_id = "Mid";
+    ir.add_transition(t1);
+
+    TransitionEdge t2("Mid", "Done", "");
+    t2.source_id = "Mid";
+    t2.target_id = "Done";
+    t2.trigger = AnonymousTrigger{};
+    ir.add_transition(t2);
+
+    DiagnosticEngine diag;
+    TransitionFusionPass pass;
+    EXPECT_TRUE(pass.run(ir, diag));
+    EXPECT_NE(ir.find_state("Mid"), nullptr);
 }

@@ -8,9 +8,12 @@
 
 #include "fsm/diagnostic/diagnostic_engine.hpp"
 #include "fsm/ir/fsm_ir.hpp"
+#include "fsm/middleend/analysis/counterexample_exporter.hpp"
 #include "fsm/middleend/analysis/event_queue_bound_pass.hpp"
 #include "fsm/middleend/analysis/livelock_analysis_pass.hpp"
+#include "fsm/middleend/analysis/model_checker.hpp"
 #include "fsm/middleend/analysis/priority_conflict_pass.hpp"
+#include "fsm/middleend/analysis/semantic_analyzer.hpp"
 #include "fsm/middleend/analysis/timed_invariants_verifier_pass.hpp"
 #include "fsm/middleend/pass_manager.hpp"
 
@@ -371,6 +374,29 @@ TEST(PriorityConflict, EquivalentSymbolicGuardMetadata_EmitsW0402) {
 }
 
 /**
+ * @brief Regression (BUG-50): PriorityConflictPass skips `StateKind::Fork` pseudostates
+ * because parallel fork outflows are concurrent branches, not competing priority conflicts.
+ */
+TEST(PriorityConflict, ForkPseudostateMultipleOutflows_DoesNotEmitW0402) {
+    FsmIr ir;
+    ir.name = "ForkNoConflict";
+    ir.initial_state = "Idle";
+    ir.add_state("Idle");
+    ir.add_state("ForkNode", "", StateKind::Fork);
+    ir.add_state("BranchA");
+    ir.add_state("BranchB");
+
+    ir.add_transition(TransitionEdge("Idle", "ForkNode", "EvGo"));
+    ir.add_transition(TransitionEdge("ForkNode", "BranchA", ""));
+    ir.add_transition(TransitionEdge("ForkNode", "BranchB", ""));
+
+    DiagnosticEngine diag;
+    PriorityConflictPass pass;
+    EXPECT_TRUE(pass.run(ir, diag));
+    EXPECT_FALSE(diag.has_warnings());
+}
+
+/**
  * @brief Verify FsmValidator correctly accepts initial_state_id without const_cast mutation or false warnings.
  */
 TEST(ValidationPipeline, InitialStateSpecifiedViaId_ValidatesCleanlyWithoutConstCastMutation) {
@@ -525,4 +551,389 @@ TEST(EventQueueBound, DeferredEventsAndSignalEmits_CalculatesSafeCapacityPowerOf
     // max_deferred = 3, max_emits = 2 -> bound = 3 + 2 + 2 = 7 -> rounded up to power of two: 8
     ASSERT_TRUE(ir.attributes.count("static_event_queue_capacity"));
     EXPECT_EQ(ir.attributes["static_event_queue_capacity"], "8");
+}
+
+/**
+ * @brief Regression (BUG-68): EFSMIntervalAnalyzer and ModelChecker resolve Enum literal values and prune
+ * provably unsatisfiable enum-guarded transitions instead of reporting false-positive LTL violations.
+ */
+TEST(FormalModelChecker, ConstantEnumGuardUnsatisfiable_NoFalsePositiveViolation) {
+    FsmIr ir;
+    ir.name = "VerifyEnum";
+    ir.initial_state = "Safe";
+
+    TypeDefinition mode_td("Mode", TypeKind::Enum);
+    mode_td.literals.emplace_back("Off", 0);
+    mode_td.literals.emplace_back("Armed", 1);
+    mode_td.literals.emplace_back("Active", 2);
+    ir.add_type(mode_td);
+
+    ir.add_variable(VariableDefinition("mode", DataType("Mode"), "Mode::Off"));
+    ir.add_state("Safe");
+    ir.add_state("PrematureFire");
+    ir.add_signal(SignalDefinition("EvTryFire"));
+
+    TransitionEdge t("Safe", "PrematureFire", "EvTryFire");
+    t.set_guard("mode == Mode::Armed");
+    ir.add_transition(t);
+
+    FormalProperty prop;
+    prop.name = "NeverPremature";
+    prop.raw_formula = "G (state != PrematureFire)";
+    prop.ast = PropertyAstNode::parse(prop.raw_formula);
+
+    ModelChecker mc(ir);
+    const auto res = mc.verify_property(prop);
+    EXPECT_TRUE(res.passed);
+}
+
+/**
+ * @brief Regression (BUG-80): CounterexampleGTestExporter populates Enum InPort witness assignments
+ * (e.g. `in.mode = Mode::Armed;`) when the violating transition guard compares an Enum literal.
+ */
+TEST(FormalModelChecker, CounterexampleExporter_PopulatesEnumInPortWitness) {
+    FsmIr ir;
+    ir.name = "EnumCex";
+    ir.initial_state = "Safe";
+
+    TypeDefinition mode_td("Mode", TypeKind::Enum);
+    mode_td.literals.emplace_back("Off", 0);
+    mode_td.literals.emplace_back("Armed", 1);
+    ir.add_type(mode_td);
+
+    ir.add_port(PortDefinition("mode", DataType("Mode"), PortDirection::In));
+    ir.add_state("Safe");
+    ir.add_state("Boom");
+    ir.add_signal(SignalDefinition("EvFire"));
+    ir.add_guard("mode_eq_armed", "", "mode == Mode::Armed", "mode == Mode::Armed");
+
+    TransitionEdge t("Safe", "Boom", "EvFire");
+    t.set_guard("mode_eq_armed");
+    ir.add_transition(t);
+
+    FormalProperty prop;
+    prop.name = "NeverBoom";
+    prop.raw_formula = "G (state != Boom)";
+    prop.ast = PropertyAstNode::parse(prop.raw_formula);
+
+    ModelChecker mc(ir);
+    const auto res = mc.verify_property(prop);
+    ASSERT_FALSE(res.passed);
+
+    const std::string gtest_src = CounterexampleGTestExporter::export_gtest(ir, res, "enum_cex.hpp", "fsm_generated");
+    EXPECT_NE(gtest_src.find("in.mode = Mode::Armed;"), std::string::npos) << gtest_src;
+}
+
+/**
+ * @brief Regression (BUG-83): EFSMIntervalAnalysis and ModelChecker account for periodic
+ * `StateNode::do_activity_action` mutations so reachable states guarded by `do`-incremented registers are not falsely
+ * certified unreachable.
+ */
+TEST(FormalModelChecker, DoActivityMutation_ReachableStateNotFalselyCertifiedSafe) {
+    FsmIr ir;
+    ir.name = "McDoSoundness";
+    ir.initial_state = "Active";
+    ir.add_variable(VariableDefinition("ticks", DataType::int32(), "0"));
+
+    auto& active = ir.add_state("Active");
+    ActionSignature do_act("Active_do");
+    do_act.assignments.emplace_back("ticks", "ticks + 1");
+    active.do_activity = "Active_do";
+    active.do_activity_action = do_act;
+
+    ir.add_state("Reached");
+    ir.add_signal(SignalDefinition("EvCheck"));
+    ir.add_signal(SignalDefinition("EvLoop"));
+
+    TransitionEdge t("Active", "Reached", "EvCheck");
+    t.set_guard("ticks >= 2");
+    ir.add_transition(t);
+    ir.add_transition(TransitionEdge("Reached", "Reached", "EvLoop"));
+
+    FormalProperty prop;
+    prop.name = "NeverReached";
+    prop.raw_formula = "G (state != Reached)";
+    prop.ast = PropertyAstNode::parse(prop.raw_formula);
+
+    ModelChecker mc(ir);
+    const auto res = mc.verify_property(prop);
+    EXPECT_FALSE(res.passed);
+}
+
+/**
+ * @brief Regression (BUG-84): Negated sibling guard on an inlined ChoiceNode `else` branch prevents
+ * ModelChecker from falsely visiting the unreachable `else` target when the guarded branch is tautological.
+ */
+TEST(FormalModelChecker, ChoiceElseNegatedGuard_UnreachableFallbackCertifiedSafe) {
+    FsmIr ir;
+    ir.name = "ChoiceNegatedElse";
+    ir.initial_state = "S0";
+    ir.add_variable(VariableDefinition("x", DataType::int32(), "10"));
+    ir.add_state("S0");
+    ir.add_state("AbortFallback");
+    ir.add_state("ZTargetOk");
+    ir.add_signal(SignalDefinition("EvGo"));
+    ir.add_guard("x_eq_10", "", "x == 10", "x == 10");
+
+    TransitionEdge t_ok("S0", "ZTargetOk", "EvGo");
+    t_ok.set_guard("x_eq_10");
+    ir.add_transition(t_ok);
+
+    TransitionEdge t_else("S0", "AbortFallback", "EvGo");
+    t_else.set_guard("!x_eq_10");
+    ir.add_transition(t_else);
+
+    FormalProperty prop;
+    prop.name = "NeverFallback";
+    prop.raw_formula = "G (state != AbortFallback)";
+    prop.ast = PropertyAstNode::parse(prop.raw_formula);
+
+    ModelChecker mc(ir);
+    const auto res = mc.verify_property(prop);
+    EXPECT_TRUE(res.passed);
+}
+
+/**
+ * @brief Regression (BUG-99): ModelChecker evaluates state predicates (`state == Parent` / `state != Parent`)
+ * with composite ancestry awareness so substates of `Active` satisfy `state == Active` and substates of
+ * `HazardZone` violate `state != HazardZone`.
+ */
+TEST(FormalModelChecker, HierarchicalStatePredicates_RespectCompositeAncestry) {
+    {
+        FsmIr ir;
+        ir.name = "HierActive";
+        ir.initial_state = "Active";
+
+        StateNode active("Active");
+        active.is_composite = true;
+        active.initial_sub_state = "S1";
+        ir.add_state(std::move(active));
+
+        StateNode s1("S1");
+        s1.parent_state = "Active";
+        ir.add_state(std::move(s1));
+
+        StateNode s2("S2");
+        s2.parent_state = "Active";
+        ir.add_state(std::move(s2));
+
+        ir.add_signal(SignalDefinition("EvSwap"));
+        ir.add_transition(TransitionEdge("S1", "S2", "EvSwap"));
+        ir.add_transition(TransitionEdge("S2", "S1", "EvSwap"));
+
+        FormalProperty prop;
+        prop.name = "AlwaysInActive";
+        prop.raw_formula = "G (state == Active)";
+        prop.ast = PropertyAstNode::parse(prop.raw_formula);
+
+        ModelChecker mc(ir);
+        const auto res = mc.verify_property(prop);
+        EXPECT_TRUE(res.passed);
+    }
+
+    {
+        FsmIr ir;
+        ir.name = "HierHazard";
+        ir.initial_state = "Safe";
+        ir.add_state("Safe");
+
+        StateNode hazard("HazardZone");
+        hazard.is_composite = true;
+        hazard.initial_sub_state = "SubHazard";
+        ir.add_state(std::move(hazard));
+
+        StateNode sub("SubHazard");
+        sub.parent_state = "HazardZone";
+        ir.add_state(std::move(sub));
+
+        ir.add_signal(SignalDefinition("EvFail"));
+        ir.add_transition(TransitionEdge("Safe", "HazardZone", "EvFail"));
+
+        FormalProperty prop;
+        prop.name = "NeverInHazardZone";
+        prop.raw_formula = "G (state != HazardZone)";
+        prop.ast = PropertyAstNode::parse(prop.raw_formula);
+
+        ModelChecker mc(ir);
+        const auto res = mc.verify_property(prop);
+        EXPECT_FALSE(res.passed);
+    }
+}
+
+/**
+ * @brief Regression (BUG-100): CounterexampleExporter emits witness assignments for bare boolean `in` ports
+ * (`if armed` -> `in.armed = true;`, `if !disarmed` -> `in.disarmed = false;`).
+ */
+TEST(FormalModelChecker, CounterexampleExporter_EmitsBareBooleanInPortWitness) {
+    FsmIr ir;
+    ir.name = "BoolWitness";
+    ir.initial_state = "Safe";
+    ir.add_port(PortDefinition("armed", DataType::boolean(), PortDirection::In));
+    ir.add_port(PortDefinition("disarmed", DataType::boolean(), PortDirection::In));
+    ir.add_state("Safe");
+    ir.add_state("Boom");
+
+    SignalDefinition sig("EvFire");
+    sig.attributes.emplace_back("code", DataType::int32());
+    ir.add_signal(sig);
+
+    TransitionEdge t("Safe", "Boom", "EvFire");
+    t.trigger = SignalTrigger("EvFire", "s");
+    t.set_guard("armed && !disarmed && s.code == 42");
+    ir.add_transition(std::move(t));
+
+    FormalProperty prop;
+    prop.name = "NeverBoom";
+    prop.raw_formula = "G (state != Boom)";
+    prop.ast = PropertyAstNode::parse(prop.raw_formula);
+
+    ModelChecker mc(ir);
+    const auto res = mc.verify_property(prop);
+    ASSERT_FALSE(res.passed);
+
+    const std::string gtest_src =
+        CounterexampleGTestExporter::export_gtest(ir, res, "bool_witness.hpp", "fsm_generated");
+    EXPECT_NE(gtest_src.find("in.armed = true;"), std::string::npos) << gtest_src;
+    EXPECT_NE(gtest_src.find("in.disarmed = false;"), std::string::npos) << gtest_src;
+    EXPECT_NE(gtest_src.find("ev.code = 42;"), std::string::npos) << gtest_src;
+}
+
+/**
+ * @brief Regression (BUG-104): ModelChecker recognizes orthogonal regional component states stored in
+ * `StateNode::orthogonal_components` so `G !(state == R1B and state == R2B)` detects reachable joint hazards.
+ */
+TEST(FormalModelChecker, OrthogonalProductComponents_DetectsJointRegionalHazard) {
+    FsmIr ir;
+    ir.name = "OrthoMc";
+    ir.initial_state = "Working_R1A_R2A";
+
+    StateNode working("Working");
+    working.is_composite = true;
+    working.initial_sub_state = "Working_R1A_R2A";
+    ir.add_state(std::move(working));
+
+    auto add_prod = [&](const std::string& name, const std::string& c1, const std::string& c2) {
+        StateNode st(name, "", "Working");
+        st.orthogonal_components = {c1, "R1", c2, "R2"};
+        ir.add_state(std::move(st));
+    };
+    add_prod("Working_R1A_R2A", "R1A", "R2A");
+    add_prod("Working_R1B_R2A", "R1B", "R2A");
+    add_prod("Working_R1A_R2B", "R1A", "R2B");
+    add_prod("Working_R1B_R2B", "R1B", "R2B");
+
+    ir.add_signal(SignalDefinition("Ev1"));
+    ir.add_signal(SignalDefinition("Ev2"));
+    ir.add_transition(TransitionEdge("Working_R1A_R2A", "Working_R1B_R2A", "Ev1"));
+    ir.add_transition(TransitionEdge("Working_R1B_R2A", "Working_R1B_R2B", "Ev2"));
+
+    FormalProperty prop;
+    prop.name = "NeverJointHazard";
+    prop.raw_formula = "G !(state == R1B and state == R2B)";
+    prop.ast = PropertyAstNode::parse(prop.raw_formula);
+
+    ModelChecker mc(ir);
+    const auto res = mc.verify_property(prop);
+    EXPECT_FALSE(res.passed);
+}
+
+/**
+ * @brief Regression (BUG-110): CounterexampleGTestExporter emits witness assignments for struct `in` port fields
+ * (e.g. `if sens.temp > 100` -> `in.sens.temp = 100 + 1;`).
+ */
+TEST(FormalModelChecker, CounterexampleExporter_EmitsStructInPortFieldWitness) {
+    FsmIr ir;
+    ir.name = "StructCex";
+    ir.initial_state = "Safe";
+
+    TypeDefinition sens_td("Sensor", TypeKind::Struct);
+    sens_td.fields.emplace_back("temp", DataType::int32());
+    ir.add_type(sens_td);
+
+    ir.add_port(PortDefinition("sens", DataType("Sensor"), PortDirection::In));
+    ir.add_state("Safe");
+    ir.add_state("Overheat");
+    ir.add_signal(SignalDefinition("EvCheck"));
+
+    TransitionEdge t("Safe", "Overheat", "EvCheck");
+    t.set_guard("sens.temp > 100");
+    ir.add_transition(std::move(t));
+
+    FormalProperty prop;
+    prop.name = "NeverOverheat";
+    prop.raw_formula = "G (state != Overheat)";
+    prop.ast = PropertyAstNode::parse(prop.raw_formula);
+
+    ModelChecker mc(ir);
+    const auto res = mc.verify_property(prop);
+    ASSERT_FALSE(res.passed);
+
+    const std::string gtest_src = CounterexampleGTestExporter::export_gtest(ir, res, "struct_cex.hpp", "fsm_generated");
+    EXPECT_NE(gtest_src.find("in.sens.temp = 100 + 1;"), std::string::npos) << gtest_src;
+}
+
+/**
+ * @brief Regression (BUG-135): SemanticAnalyzer validates `StateNode::do_activity_action` so
+ * illegal writes to read-only `in` ports and undeclared variables inside `do action { ... }` are rejected.
+ */
+TEST(FormalModelChecker, SemanticAnalyzer_RejectsReadOnlyInPortAndUndeclaredVarInDoActivity) {
+    FsmIr ir;
+    ir.name = "DoSemCheck";
+    ir.initial_state = "S0";
+    ir.add_port(PortDefinition("sensor", DataType::int32(), PortDirection::In));
+    auto& s0 = ir.add_state("S0");
+    ActionSignature do_act("S0_do");
+    do_act.assignments.emplace_back(LValueTarget("sensor"), "99");
+    do_act.assignments.emplace_back(LValueTarget("undeclared_xyz", LValueScope::Register), "42");
+    s0.do_activity_action = std::move(do_act);
+
+    DiagnosticEngine diag;
+    EXPECT_FALSE(SemanticAnalyzer::validate(ir, diag));
+    EXPECT_TRUE(diag.has_errors());
+}
+
+/**
+ * @brief Regression (BUG-140): CounterexampleGTestExporter sanitizes hyphenated model names into valid
+ * C++ identifiers, emits snake_case `_fsm.hpp` default include headers, and appends `Fsm` when the model
+ * name collides with a state name.
+ */
+TEST(FormalModelChecker, CounterexampleExporter_SanitizesHyphenAndStateNameCollision) {
+    FsmIr ir;
+    ir.name = "Idle";
+    ir.initial_state = "Idle";
+    ir.add_state("Idle");
+    ir.add_state("Boom");
+    ir.add_signal(SignalDefinition("EvGo"));
+    ir.add_transition(TransitionEdge("Idle", "Boom", "EvGo"));
+
+    FormalProperty prop;
+    prop.name = "NeverBoom";
+    prop.raw_formula = "G (state != Boom)";
+    prop.ast = PropertyAstNode::parse(prop.raw_formula);
+
+    ModelChecker mc(ir);
+    const auto res = mc.verify_property(prop);
+    ASSERT_FALSE(res.passed);
+
+    const std::string gtest_src = CounterexampleGTestExporter::export_gtest(ir, res);
+    EXPECT_NE(gtest_src.find("#include \"idle_fsm.hpp\""), std::string::npos) << gtest_src;
+    EXPECT_NE(gtest_src.find("IdleFsm sm;"), std::string::npos) << gtest_src;
+
+    FsmIr ir_h;
+    ir_h.name = "my-hyphen-model";
+    ir_h.initial_state = "S0";
+    ir_h.add_state("S0");
+    ir_h.add_state("Err");
+    ir_h.add_signal(SignalDefinition("EvFail"));
+    ir_h.add_transition(TransitionEdge("S0", "Err", "EvFail"));
+    FormalProperty prop_h("NeverErr", PropertyKind::Safety, "G (state != Err)");
+    prop_h.ast = PropertyAstNode::parse(prop_h.raw_formula);
+    ModelChecker mc_h(ir_h);
+    const auto res_h = mc_h.verify_property(prop_h);
+    ASSERT_FALSE(res_h.passed);
+
+    const std::string gtest_h = CounterexampleGTestExporter::export_gtest(ir_h, res_h);
+    EXPECT_NE(gtest_h.find("#include \"my_hyphen_model_fsm.hpp\""), std::string::npos) << gtest_h;
+    EXPECT_NE(gtest_h.find("TEST(my_hyphen_modelCounterexampleTest,"), std::string::npos) << gtest_h;
+    EXPECT_NE(gtest_h.find("my_hyphen_model sm;"), std::string::npos) << gtest_h;
 }

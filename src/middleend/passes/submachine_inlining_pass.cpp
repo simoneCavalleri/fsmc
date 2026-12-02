@@ -90,9 +90,13 @@ void rewrite_guard_ast(GuardAstNode& gnode, const std::map<std::string, std::str
     }
 }
 
-void rewrite_action(ActionSignature& act, const std::map<std::string, std::string>& var_map) {
+void rewrite_action(ActionSignature& act, const std::map<std::string, std::string>& var_map,
+                    const std::string& instance_prefix = "") {
     if (var_map.empty()) {
         return;
+    }
+    if (!instance_prefix.empty() && !act.name.empty() && act.name.rfind(instance_prefix, 0) != 0) {
+        act.name = instance_prefix + act.name;
     }
     if (!act.invocation.empty()) {
         act.invocation = rewrite_identifiers(act.invocation, var_map);
@@ -229,8 +233,14 @@ bool SubmachineInliningPass::run(FsmIr& ir, DiagnosticEngine& diag) {
                 ir.add_type(ct);
             }
         }
+        const std::string instance_prefix = st.name + "_";
+        std::map<std::string, std::string> guard_var_map = var_map;
         for (const auto& grd : sub_model->guards) {
-            std::string g_name = rewrite_identifiers(grd.name, var_map);
+            std::string g_name =
+                var_map.empty() ? grd.name : (instance_prefix + rewrite_identifiers(grd.name, var_map));
+            if (g_name != grd.name) {
+                guard_var_map[grd.name] = g_name;
+            }
             std::optional<std::string> raw_expr = grd.raw_expression;
             if (raw_expr.has_value()) {
                 raw_expr = rewrite_identifiers(*raw_expr, var_map);
@@ -248,6 +258,25 @@ bool SubmachineInliningPass::run(FsmIr& ir, DiagnosticEngine& diag) {
             }
             if (!exists) {
                 ir.add_guard(g_name, grd.description, std::move(raw_expr), std::move(norm_expr));
+            }
+        }
+
+        // Import submachine clocks with per-instance prefixing so multiple instances stay isolated
+        std::map<std::string, std::string> clock_map;
+        for (const auto& clk : sub_model->clocks) {
+            const std::string prefixed_clk = instance_prefix + clk.name;
+            clock_map[clk.name] = prefixed_clk;
+            var_map[clk.name] = prefixed_clk;
+            guard_var_map[clk.name] = prefixed_clk;
+            bool exists = false;
+            for (const auto& existing : ir.clocks) {
+                if (existing.name == prefixed_clk) {
+                    exists = true;
+                    break;
+                }
+            }
+            if (!exists) {
+                ir.clocks.emplace_back(prefixed_clk, clk.resolution, clk.description);
             }
         }
 
@@ -273,6 +302,7 @@ bool SubmachineInliningPass::run(FsmIr& ir, DiagnosticEngine& diag) {
             cloned.name = inlined_name;
             cloned.fqn = st.fqn + "." + sub_st.name;
             cloned.id = name_to_id_map[inlined_name];
+            cloned.pinned_parent = true;
             if (sub_st.parent_state.empty()) {
                 cloned.parent_state = st.name;
                 cloned.parent_id = st.id;
@@ -299,13 +329,28 @@ bool SubmachineInliningPass::run(FsmIr& ir, DiagnosticEngine& diag) {
             }
 
             for (auto& act : cloned.entry_actions) {
-                rewrite_action(act, var_map);
+                rewrite_action(act, var_map, instance_prefix);
             }
             for (auto& act : cloned.exit_actions) {
-                rewrite_action(act, var_map);
+                rewrite_action(act, var_map, instance_prefix);
+            }
+            if (cloned.do_activity_action.has_value()) {
+                rewrite_action(*cloned.do_activity_action, var_map, instance_prefix);
+                if (cloned.do_activity.has_value() && !var_map.empty()) {
+                    cloned.do_activity = cloned.do_activity_action->name;
+                }
             }
             for (auto& inv : cloned.invariants) {
-                rewrite_guard_ast(inv, var_map);
+                rewrite_guard_ast(inv, guard_var_map);
+            }
+            if (cloned.time_invariant.has_value() && !clock_map.empty()) {
+                if (auto cit = clock_map.find(cloned.time_invariant->clock); cit != clock_map.end()) {
+                    cloned.time_invariant->clock = cit->second;
+                }
+                if (!cloned.time_invariant->raw_expression.empty()) {
+                    cloned.time_invariant->raw_expression =
+                        rewrite_identifiers(cloned.time_invariant->raw_expression, clock_map);
+                }
             }
 
             inlined_states.push_back(std::move(cloned));
@@ -349,13 +394,13 @@ bool SubmachineInliningPass::run(FsmIr& ir, DiagnosticEngine& diag) {
                 }
                 branch.target_id = compute_deterministic_id(branch.target);
                 if (branch.guard.has_value() && !branch.guard->empty() && *branch.guard != "else") {
-                    branch.set_guard(rewrite_identifiers(*branch.guard, var_map));
+                    branch.set_guard(rewrite_identifiers(*branch.guard, guard_var_map));
                 }
                 if (branch.transition_action.has_value()) {
-                    rewrite_action(*branch.transition_action, var_map);
+                    rewrite_action(*branch.transition_action, var_map, instance_prefix);
                 }
                 if (branch.condition_action.has_value()) {
-                    rewrite_action(*branch.condition_action, var_map);
+                    rewrite_action(*branch.condition_action, var_map, instance_prefix);
                 }
             }
             ir.choice_nodes.push_back(std::move(cloned_cn));
@@ -411,19 +456,52 @@ bool SubmachineInliningPass::run(FsmIr& ir, DiagnosticEngine& diag) {
             }
 
             if (cloned_t.guard.has_value() && !cloned_t.guard->empty() && *cloned_t.guard != "else") {
-                cloned_t.set_guard(rewrite_identifiers(*cloned_t.guard, var_map));
+                cloned_t.set_guard(rewrite_identifiers(*cloned_t.guard, guard_var_map));
             } else if (cloned_t.guard_ast.has_value()) {
-                rewrite_guard_ast(*cloned_t.guard_ast, var_map);
+                rewrite_guard_ast(*cloned_t.guard_ast, guard_var_map);
             }
             if (cloned_t.transition_action.has_value()) {
-                rewrite_action(*cloned_t.transition_action, var_map);
+                rewrite_action(*cloned_t.transition_action, var_map, instance_prefix);
             }
             if (cloned_t.condition_action.has_value()) {
-                rewrite_action(*cloned_t.condition_action, var_map);
+                rewrite_action(*cloned_t.condition_action, var_map, instance_prefix);
+            }
+            if (!clock_map.empty()) {
+                for (auto& cr : cloned_t.clock_resets) {
+                    if (auto cit = clock_map.find(cr); cit != clock_map.end()) {
+                        cr = cit->second;
+                    }
+                }
             }
 
+            cloned_t.parent_scope = sub_t.parent_scope.empty()
+                                        ? st.name
+                                        : (name_map.count(sub_t.parent_scope) ? name_map[sub_t.parent_scope]
+                                                                              : (st.name + "_" + sub_t.parent_scope));
             cloned_t.id = compute_deterministic_id(cloned_t.source + "->" + cloned_t.target + ":" + cloned_t.event);
             inlined_transitions.push_back(std::move(cloned_t));
+        }
+
+        // Retarget eventless completion transitions leaving st (e.g. Stage1 --> Done) to st's inlined Final substate
+        // so completion fires only when the submachine reaches its final state (OMG UML 2.5.1 §14.2.3.8.3).
+        std::string inlined_final_name;
+        for (const auto& sub_st : sub_model->states) {
+            if (sub_st.kind == StateKind::Final || sub_st.name == "Final") {
+                inlined_final_name = name_map[sub_st.name];
+                break;
+            }
+        }
+        if (!inlined_final_name.empty()) {
+            const std::string final_id = name_to_id_map[inlined_final_name];
+            for (auto& host_t : ir.transitions) {
+                if (host_t.source == st.name && host_t.event.empty() &&
+                    std::holds_alternative<AnonymousTrigger>(host_t.trigger)) {
+                    host_t.source = inlined_final_name;
+                    host_t.source_id = final_id;
+                    host_t.source_ids = {inlined_final_name};
+                    host_t.multi_source_ids = {final_id};
+                }
+            }
         }
 
         // Remap Entry and Exit Port Mappings
@@ -443,8 +521,10 @@ bool SubmachineInliningPass::run(FsmIr& ir, DiagnosticEngine& diag) {
                 const std::string& mapped_exit = name_map[port.exit_point];
                 const std::string& mapped_exit_id = name_to_id_map[mapped_exit];
                 for (auto& host_t : ir.transitions) {
+                    const bool is_completion =
+                        host_t.event.empty() && std::holds_alternative<AnonymousTrigger>(host_t.trigger);
                     if (host_t.source == port.exit_point || host_t.source == (st.name + "." + port.exit_point) ||
-                        host_t.source == st.name) {
+                        (host_t.source == st.name && is_completion)) {
                         host_t.source = mapped_exit;
                         host_t.source_id = mapped_exit_id;
                         host_t.source_ids = {mapped_exit};
@@ -465,9 +545,13 @@ bool SubmachineInliningPass::run(FsmIr& ir, DiagnosticEngine& diag) {
         st.submachine = std::nullopt;
     }
 
-    // Append inlined entities
+    // Append or replace placeholder inlined states (e.g. host references to Sub.entryPoint / Sub.exitPoint)
     for (auto& s : inlined_states) {
-        ir.states.push_back(std::move(s));
+        if (auto* existing = ir.find_state_mut(s.name)) {
+            *existing = std::move(s);
+        } else {
+            ir.states.push_back(std::move(s));
+        }
     }
     for (auto& t : inlined_transitions) {
         ir.transitions.push_back(std::move(t));

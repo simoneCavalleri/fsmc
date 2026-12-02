@@ -81,6 +81,18 @@ class deterministic_timer_manager {
     }
 
     /**
+     * @brief Returns true if a timer with @p timer_id is currently active.
+     */
+    [[nodiscard]] constexpr bool is_active(std::uint32_t timer_id) const noexcept {
+        for (const auto& entry : timers_) {
+            if (entry.active && entry.timer_id == timer_id) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * @brief Cancels an active timer by ID (including timers already queued for dispatch in the current tick).
      */
     constexpr bool cancel_timer(std::uint32_t timer_id) noexcept {
@@ -246,6 +258,7 @@ class deterministic_timer_manager<0> {
         return false;
     }
 
+    [[nodiscard]] constexpr bool is_active(std::uint32_t /*timer_id*/) const noexcept { return false; }
     constexpr bool cancel_timer(std::uint32_t /*timer_id*/) noexcept { return false; }
 
     constexpr void reset() noexcept {}

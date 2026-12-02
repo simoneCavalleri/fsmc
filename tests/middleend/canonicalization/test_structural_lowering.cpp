@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include "fsm/diagnostic/diagnostic_engine.hpp"
+#include "fsm/ir/fsm_graph_ops.hpp"
 #include "fsm/ir/fsm_ir.hpp"
 #include "fsm/middleend/passes/boundary_action_fusion_pass.hpp"
 #include "fsm/middleend/passes/choice_inlining_pass.hpp"
@@ -60,10 +61,10 @@ TEST(HistoryLowering, ShallowHistoryTarget_LowersToShadowRegisterAndDispatchGuar
     // 1. History pseudostate pruned
     EXPECT_EQ(ir.find_state("[H]"), nullptr);
 
-    // 2. Shadow history register synthesized
+    // 2. Shadow history register synthesized (zero-alloc int32 index)
     const auto* hvar = ir.find_variable("__history_state_Operating");
     ASSERT_NE(hvar, nullptr);
-    EXPECT_EQ(hvar->type, "string");
+    EXPECT_EQ(hvar->type, "int32");
 
     // 3. Substates have exit actions recording history
     const auto* subA_after = ir.find_state("ModeA");
@@ -675,9 +676,12 @@ TEST(SampledChangeTrigger, RisingEdgeTrigger_LowersToShadowRegisterAndEdgeGuard)
     bool res = pass.run(ir, diag);
     EXPECT_TRUE(res);
 
-    // 1. Trigger lowered to AnonymousTrigger
-    ASSERT_EQ(ir.transitions.size(), 1U);
+    // 1. Trigger lowered to AnonymousTrigger + internal shadow-reset edge (BUG-124)
+    ASSERT_EQ(ir.transitions.size(), 2U);
     EXPECT_TRUE(std::holds_alternative<AnonymousTrigger>(ir.transitions[0].trigger));
+    EXPECT_EQ(ir.transitions[1].kind, TransitionEdgeKind::Internal);
+    EXPECT_EQ(ir.transitions[1].source, "Monitoring");
+    EXPECT_EQ(ir.transitions[1].target, "Monitoring");
 
     // 2. Guard references registered edge-detection GuardModel
     ASSERT_TRUE(ir.transitions[0].guard.has_value());
@@ -1286,4 +1290,214 @@ TEST(StructuralLowering, HistoryLowering_SkipsOrphanRestoreChoiceWhenNoTransitio
 
     EXPECT_EQ(ir.find_state("Work_HistoryRestore"), nullptr);
     EXPECT_TRUE(ir.choice_nodes.empty());
+}
+
+/**
+ * @brief Regression (BUG-43): HistoryLoweringPass supports both shallow [H] and deep [H*] transitions
+ * targeting the same 3-level composite state independently.
+ * @scenario Composite 'Outer' contains 'Mid1' ('Leaf1', 'Leaf2') and 'Mid2' ('Leaf3', 'Leaf4');
+ *           'Paused -> Outer' via shallow [H] and 'Paused -> Outer' via deep [H*].
+ * @expected Both '__history_state_Outer' (shallow) and '__deep_history_state_Outer' (deep) are synthesized
+ *           with distinct restore choices ('Outer_HistoryRestore' targeting 'Leaf3' for Mid2,
+ *           'Outer_DeepHistoryRestore' targeting 'Leaf4').
+ */
+TEST(StructuralLowering, HistoryLowering_MixedShallowAndDeepHistoryOnSameComposite_LowersIndependently) {
+    FsmIr ir;
+    ir.name = "MixedHist";
+    ir.initial_state = "Outer";
+
+    StateNode outer("Outer");
+    outer.is_composite = true;
+    outer.has_history = true;
+    outer.has_deep_history = true;
+    outer.initial_sub_state = "Mid1";
+
+    StateNode mid1("Mid1", "", "Outer");
+    mid1.is_composite = true;
+    mid1.initial_sub_state = "Leaf1";
+    StateNode leaf1("Leaf1", "", "Mid1");
+    StateNode leaf2("Leaf2", "", "Mid1");
+
+    StateNode mid2("Mid2", "", "Outer");
+    mid2.is_composite = true;
+    mid2.initial_sub_state = "Leaf3";
+    StateNode leaf3("Leaf3", "", "Mid2");
+    StateNode leaf4("Leaf4", "", "Mid2");
+
+    StateNode paused("Paused");
+    ir.states = {outer, mid1, leaf1, leaf2, mid2, leaf3, leaf4, paused};
+
+    ir.transitions.emplace_back("Outer", "Paused", "EvPause");
+    TransitionEdge t_shallow("Paused", "Outer", "EvResumeShallow");
+    t_shallow.target_is_history = true;
+    ir.transitions.push_back(t_shallow);
+
+    TransitionEdge t_deep("Paused", "Outer", "EvResumeDeep");
+    t_deep.target_is_history = true;
+    t_deep.target_is_deep_history = true;
+    ir.transitions.push_back(t_deep);
+
+    DiagnosticEngine diag;
+    ASSERT_TRUE(HistoryLoweringPass{}.run(ir, diag));
+
+    EXPECT_NE(ir.find_variable("__history_state_Outer"), nullptr);
+    EXPECT_NE(ir.find_variable("__deep_history_state_Outer"), nullptr);
+    EXPECT_NE(ir.find_state("Outer_HistoryRestore"), nullptr);
+    EXPECT_NE(ir.find_state("Outer_DeepHistoryRestore"), nullptr);
+
+    bool shallow_retargeted = false;
+    bool deep_retargeted = false;
+    bool shallow_targets_mid2 = false;
+    bool deep_targets_leaf4 = false;
+    for (const auto& tr : ir.transitions) {
+        if (tr.event == "EvResumeShallow" && tr.target == "Outer_HistoryRestore") {
+            shallow_retargeted = true;
+        }
+        if (tr.event == "EvResumeDeep" && tr.target == "Outer_DeepHistoryRestore") {
+            deep_retargeted = true;
+        }
+        if (tr.source == "Outer_HistoryRestore" && tr.target == "Mid2") {
+            shallow_targets_mid2 = true;
+        }
+        if (tr.source == "Outer_DeepHistoryRestore" && tr.target == "Leaf4") {
+            deep_targets_leaf4 = true;
+        }
+    }
+    EXPECT_TRUE(shallow_retargeted);
+    EXPECT_TRUE(deep_retargeted);
+    EXPECT_TRUE(shallow_targets_mid2);
+    EXPECT_TRUE(deep_targets_leaf4);
+}
+
+/**
+ * @brief Regression (BUG-69): FsmGraphOps::is_well_formed accepts transitions whose source or target
+ * is a ChoiceNode in ir.choice_nodes (prior to ChoiceInliningPass).
+ */
+TEST(StructuralLowering, IsWellFormed_AcceptsChoiceNodeTransitionEndpoints) {
+    FsmIr ir;
+    ir.name = "ChoiceVerifyModel";
+    ir.initial_state = "Init";
+    ir.add_state("Init");
+    ir.add_state("High");
+    ir.add_state("Low");
+    ir.choice_nodes.emplace_back("RouteChoice");
+    ir.add_transition(TransitionEdge("Init", "RouteChoice", "EvEval"));
+    ir.add_transition(TransitionEdge("RouteChoice", "High", "", "x > 0"));
+    ir.add_transition(TransitionEdge("RouteChoice", "Low", "", "else"));
+
+    std::string err;
+    EXPECT_TRUE(FsmGraphOps::is_well_formed(ir, err)) << err;
+}
+
+/**
+ * @brief Regression (BUG-97): DeferredEventLoweringPass synthesizes per-event pending flags and direct
+ * completion replay transitions on destination states so deferred events actually fire upon exit.
+ */
+TEST(StructuralLowering, DeferredEventLowering_SynthesizesReplayCompletionTransitions) {
+    FsmIr ir;
+    ir.name = "DeferReplay";
+    ir.initial_state = "Busy";
+
+    StateNode busy("Busy");
+    busy.deferred_events.push_back("EvWork");
+    ir.add_state(std::move(busy));
+    ir.add_state("Idle");
+    ir.add_state("Done");
+    ir.add_event("EvWork");
+    ir.add_event("EvDoneBusy");
+
+    ir.add_transition(TransitionEdge("Busy", "Idle", "EvDoneBusy"));
+    ir.add_transition(TransitionEdge("Idle", "Done", "EvWork"));
+
+    DeferredEventLoweringPass pass;
+    DiagnosticEngine diag;
+    ASSERT_TRUE(pass.run(ir, diag));
+
+    ASSERT_NE(ir.find_variable("__deferred_pending_EvWork"), nullptr);
+    bool found_replay = false;
+    for (const auto& t : ir.transitions) {
+        if (t.source == "Idle" && t.target == "Done" && std::holds_alternative<AnonymousTrigger>(t.trigger)) {
+            found_replay = true;
+            ASSERT_TRUE(t.guard.has_value());
+            EXPECT_NE(t.guard->find("__deferred_pending_EvWork == true"), std::string::npos);
+        }
+    }
+    EXPECT_TRUE(found_replay);
+}
+
+/**
+ * @brief Regression (BUG-130): DeferredEventLoweringPass synthesizes recall transitions when exiting a
+ * composite deferring state via a substate transition and uses a zero-alloc uint32_t `__deferred_buffer`.
+ */
+TEST(StructuralLowering, DeferredEventLowering_CompositeSubstateExitSynthesizesRecallAndZeroAllocBuffer) {
+    FsmIr ir;
+    ir.name = "DeferCompositeExit";
+    ir.initial_state = "Busy";
+
+    StateNode busy("Busy");
+    busy.is_composite = true;
+    busy.initial_sub_state = "Step1";
+    busy.deferred_events.push_back("EvWork");
+    ir.add_state(std::move(busy));
+    ir.add_state("Step1", "Busy");
+    ir.add_state("Idle");
+    ir.add_state("Working");
+    ir.add_event("EvWork");
+    ir.add_event("EvFinish");
+
+    ir.add_transition(TransitionEdge("Step1", "Idle", "EvFinish"));
+    ir.add_transition(TransitionEdge("Idle", "Working", "EvWork"));
+
+    DeferredEventLoweringPass pass;
+    DiagnosticEngine diag;
+    ASSERT_TRUE(pass.run(ir, diag));
+
+    const auto* buf_var = ir.find_variable("__deferred_buffer");
+    ASSERT_NE(buf_var, nullptr);
+    EXPECT_FALSE(buf_var->type.is_string());
+
+    bool found_recall = false;
+    for (const auto& t : ir.transitions) {
+        if (t.source == "Idle" && t.target == "Working" && std::holds_alternative<AnonymousTrigger>(t.trigger) &&
+            t.guard.has_value() && t.guard->find("__deferred_pending_EvWork == true") != std::string::npos) {
+            found_recall = true;
+        }
+    }
+    EXPECT_TRUE(found_recall);
+}
+
+/**
+ * @brief Regression (BUG-124): SampledChangeTriggerPass resolves symbolic guard names against `ir.guards`
+ * and synthesizes an internal shadow-reset edge so `true -> false -> true` re-arms rising-edge detection.
+ */
+TEST(SampledChangeTrigger, RisingEdgeWithSymbolicGuard_ResolvesGuardAndSynthesizesResetEdge) {
+    FsmIr ir;
+    DiagnosticEngine diag;
+    ir.add_state("Armed");
+    ir.add_state("Alarm");
+    ir.add_guard("Guard_0", "", std::optional<std::string>{"enabled == true"},
+                 std::optional<std::string>{"enabled == true"});
+
+    TransitionEdge t("Armed", "Alarm", "");
+    t.trigger = ChangeTrigger("temp > 100", true);
+    t.set_guard("Guard_0");
+    ir.transitions.push_back(t);
+
+    SampledChangeTriggerPass pass;
+    ASSERT_TRUE(pass.run(ir, diag));
+    ASSERT_EQ(ir.transitions.size(), 2U);
+
+    // Guard expression must contain resolved `enabled == true`, not raw `Guard_0`
+    const auto* edge_gm = ir.find_guard("__change_Armed_0_prev_edge");
+    ASSERT_NE(edge_gm, nullptr);
+    ASSERT_TRUE(edge_gm->raw_expression.has_value());
+    EXPECT_NE(edge_gm->raw_expression->find("enabled == true"), std::string::npos);
+    EXPECT_EQ(edge_gm->raw_expression->find("Guard_0"), std::string::npos);
+
+    // Internal shadow-reset edge must exist on Armed
+    EXPECT_EQ(ir.transitions[1].kind, TransitionEdgeKind::Internal);
+    const auto* reset_gm = ir.find_guard("__change_Armed_0_prev_reset");
+    ASSERT_NE(reset_gm, nullptr);
+    ASSERT_TRUE(reset_gm->raw_expression.has_value());
+    EXPECT_NE(reset_gm->raw_expression->find("(__change_Armed_0_prev && !(temp > 100))"), std::string::npos);
 }

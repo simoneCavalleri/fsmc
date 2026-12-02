@@ -923,4 +923,89 @@ TEST(SmvParser, LocalTransition_PreservedAcrossSerializerRoundtrip) {
     EXPECT_TRUE(found_external);
 }
 
+/**
+ * @brief Regression (BUG-60): SmvParser parses standard NuSMV `next(var) := case ... esac;` variable
+ * updates without relying on `-- action:` comments, and populates `FormalProperty::ast` for `LTLSPEC`.
+ */
+TEST(SmvParser, StandardNextVarCaseAndLtlSpecAst_ParsedWithoutActionComments) {
+    const std::string smv_content = R"(MODULE main
+VAR
+  state : {Idle, Busy, Error};
+  retries : 0..5;
+  event : {none, EvRun, EvFail};
+ASSIGN
+  init(state) := Idle;
+  init(retries) := 0;
+  next(state) := case
+    state = Idle & event = EvRun : Busy;
+    state = Busy & event = EvFail & retries < 3 : Idle;
+    state = Busy & event = EvFail & retries >= 3 : Error;
+    TRUE : state;
+  esac;
+  next(retries) := case
+    state = Busy & event = EvFail & retries < 3 : retries + 1;
+    TRUE : retries;
+  esac;
+LTLSPEC G (state != Error)
+)";
+
+    SmvParser parser;
+    FsmIr model;
+    fsm::diagnostic::DiagnosticEngine err;
+    ASSERT_TRUE(parser.parse(smv_content, model, err)) << err.render_to_string();
+
+    bool found_retry_inc = false;
+    for (const auto& tr : model.transitions) {
+        if (tr.source == "Busy" && tr.target == "Idle" && tr.transition_action.has_value()) {
+            for (const auto& a : tr.transition_action->assignments) {
+                if (a.target.name == "retries" && a.expression == "retries + 1") {
+                    found_retry_inc = true;
+                }
+            }
+        }
+    }
+    EXPECT_TRUE(found_retry_inc);
+    ASSERT_EQ(model.properties.size(), 1u);
+    EXPECT_TRUE(model.properties[0].ast.has_value());
+}
+
+/**
+ * @brief Regression (BUG-118): SmvParser strips outer parentheses only when they wrap the entire guard
+ * expression, preserving balanced parentheses on compound conjunctive guards `((v_x > 0) & (offset = -5))`.
+ */
+TEST(SmvParserTest, CompoundConjunctiveGuard_PreservesBalancedParentheses) {
+    const std::string smv = R"(
+MODULE main
+VAR
+  state : {Idle, Active};
+  event : {none, EvGo};
+  v_x : 0..100;
+  offset : -100..100;
+ASSIGN
+  init(state) := Idle;
+  init(offset) := -5;
+  next(state) := case
+    state = Idle & event = EvGo & ((v_x > 0) & (offset = -5)) : Active;
+    TRUE : state;
+  esac;
+)";
+    SmvParser parser;
+    FsmIr model;
+    fsm::diagnostic::DiagnosticEngine diag;
+    ASSERT_TRUE(parser.parse(smv, model, diag));
+    ASSERT_EQ(model.transitions.size(), 1u);
+    ASSERT_TRUE(model.transitions[0].guard.has_value());
+    const std::string& g = *model.transitions[0].guard;
+    int depth = 0;
+    for (char ch : g) {
+        if (ch == '(') {
+            ++depth;
+        } else if (ch == ')') {
+            --depth;
+            EXPECT_GE(depth, 0) << "Unbalanced guard: " << g;
+        }
+    }
+    EXPECT_EQ(depth, 0) << "Unbalanced guard: " << g;
+}
+
 }  // namespace

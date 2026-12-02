@@ -76,18 +76,7 @@ static std::string map_cpp_type_to_stateflow(std::string_view cpp_type) {
 }
 
 static std::string format_action_for_stateflow(const ActionSignature& act) {
-    if (!act.assignments.empty()) {
-        std::string expr;
-        for (std::size_t i = 0; i < act.assignments.size(); ++i) {
-            if (i > 0) {
-                expr += "; ";
-            }
-            const auto& a = act.assignments[i];
-            expr += a.target.full_path() + " " + std::string(assignment_op_to_string(a.op)) + " " + a.expression;
-        }
-        return expr;
-    }
-    return act.name;
+    return format_action_expression(act);
 }
 
 static std::string build_state_label(const StateNode& state) {
@@ -102,7 +91,10 @@ static std::string build_state_label(const StateNode& state) {
         }
         label += "\nentry: " + entry_str;
     }
-    if (state.do_activity.has_value() && !state.do_activity->empty()) {
+    if (state.do_activity_action.has_value() &&
+        (!state.do_activity_action->assignments.empty() || !state.do_activity_action->instructions.empty())) {
+        label += "\nduring: " + format_action_for_stateflow(*state.do_activity_action);
+    } else if (state.do_activity.has_value() && !state.do_activity->empty()) {
         label += "\nduring: " + *state.do_activity;
     }
     if (!state.exit_actions.empty()) {
@@ -177,13 +169,24 @@ static void emit_state(std::ostream& out, const StateNode& state, const FsmIr& m
         }
     }
 
-    bool has_children = !children.empty() || state.has_history;
+    bool emit_hist = state.has_history;
+    bool emit_deep_hist = state.has_deep_history;
+    for (const auto& t : model.transitions) {
+        if (t.target == state.name && (t.target_is_history || t.target_is_deep_history)) {
+            emit_hist = true;
+            if (t.target_is_deep_history) {
+                emit_deep_hist = true;
+            }
+        }
+    }
+
+    bool has_children = !children.empty() || emit_hist;
     if (has_children) {
         out << pad << "  <Children>\n";
-        if (state.has_history) {
+        if (emit_hist) {
             out << pad << "    <junction SSID=\"" << (next_ssid++) << "\">\n";
             out << pad << "      <P Name=\"type\">HISTORY_JUNCTION</P>\n";
-            if (state.has_deep_history) {
+            if (emit_deep_hist) {
                 out << pad << "      <P Name=\"description\">@fsm:history=deep</P>\n";
             }
             out << pad << "    </junction>\n";
@@ -432,6 +435,17 @@ std::string StateflowSerializer::serialize(const FsmIr& model) {
                 trans_desc += "; ";
             }
             trans_desc += "@fsm:priority=" + std::to_string(trans.priority);
+        }
+        if (trans.target_is_deep_history) {
+            if (!trans_desc.empty()) {
+                trans_desc += "; ";
+            }
+            trans_desc += "@fsm:target_history=deep";
+        } else if (trans.target_is_history) {
+            if (!trans_desc.empty()) {
+                trans_desc += "; ";
+            }
+            trans_desc += "@fsm:target_history=shallow";
         }
         if (!trans_desc.empty()) {
             out << "            <P Name=\"description\">" << escape_xml(trans_desc) << "</P>\n";

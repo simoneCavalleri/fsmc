@@ -153,18 +153,7 @@ std::string CameoSerializer::serialize(const FsmIr& model) {
     };
 
     auto format_action_for_xmi = [](const ActionSignature& act) -> std::string {
-        if (!act.assignments.empty()) {
-            std::string expr;
-            for (std::size_t i = 0; i < act.assignments.size(); ++i) {
-                if (i > 0) {
-                    expr += "; ";
-                }
-                const auto& a = act.assignments[i];
-                expr += a.target.full_path() + " " + std::string(assignment_op_to_string(a.op)) + " " + a.expression;
-            }
-            return expr;
-        }
-        return act.name;
+        return format_action_expression(act);
     };
 
     // Recursive state emission

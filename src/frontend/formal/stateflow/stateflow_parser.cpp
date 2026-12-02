@@ -462,7 +462,30 @@ void StateflowParser::parse_chart_elements(const std::shared_ptr<XmlNode>& node,
                 };
                 append_lifecycle_actions(entry_act, "_entry", s->entry_actions);
                 if (!during_act.empty()) {
-                    s->do_activity = sanitize_identifier(during_act);
+                    ActionSignature do_sig(st_name + "_during");
+                    std::istringstream iss(during_act);
+                    std::string part;
+                    std::size_t parts = 0;
+                    while (std::getline(iss, part, ';')) {
+                        std::string a = std::string(trim(part));
+                        if (a.empty()) {
+                            continue;
+                        }
+                        ActionSignature sub_sig = build_stateflow_action(a, st_name + "_during");
+                        if (parts == 0 && !sub_sig.name.empty()) {
+                            do_sig.name = sub_sig.name;
+                        }
+                        ++parts;
+                        do_sig.assignments.insert(do_sig.assignments.end(), sub_sig.assignments.begin(),
+                                                  sub_sig.assignments.end());
+                        do_sig.instructions.insert(do_sig.instructions.end(), sub_sig.instructions.begin(),
+                                                   sub_sig.instructions.end());
+                    }
+                    s->do_activity = do_sig.name;
+                    if (!do_sig.assignments.empty() || !do_sig.instructions.empty()) {
+                        model.add_action(do_sig.name);
+                        s->do_activity_action = std::move(do_sig);
+                    }
                 }
                 append_lifecycle_actions(exit_act, "_exit", s->exit_actions);
             }
@@ -679,6 +702,12 @@ void StateflowParser::parse_stateflow_transition(const std::shared_ptr<XmlNode>&
                     trans.priority = static_cast<std::uint32_t>(std::stoul(seg.substr(14)));
                 } catch (...) {
                 }
+            } else if (seg == "@fsm:target_history=deep") {
+                trans.target_is_history = true;
+                trans.target_is_deep_history = true;
+            } else if (seg == "@fsm:target_history=shallow") {
+                trans.target_is_history = true;
+                trans.target_is_deep_history = false;
             }
         }
     }

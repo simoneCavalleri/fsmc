@@ -201,7 +201,9 @@ TEST(ChoiceInlining, DecisionBranches_FlattenedIntoCompositeTransitions) {
     ASSERT_NE(it_deg, ir.transitions.end());
     EXPECT_EQ(it_deg->source, "Idle");
     EXPECT_EQ(it_deg->event, "StartCmd");
-    EXPECT_FALSE(it_deg->guard.has_value());  // 'else' guard is unwrapped
+    ASSERT_TRUE(it_deg->guard.has_value());
+    ASSERT_TRUE(it_deg->guard_ast.has_value());
+    EXPECT_EQ(it_deg->guard_ast->op, GuardOp::Not);
     EXPECT_EQ(it_deg->get_action(), "InitSubsystem_LogError");
 }
 
@@ -517,6 +519,391 @@ TEST(SubmachineInlining, VariableRewritingAndNestedHierarchy_RewritesAllEntities
     }
     EXPECT_TRUE(found_entry_remap);
     EXPECT_TRUE(found_exit_remap);
+}
+
+/**
+ * @brief Regression (BUG-47): SubmachineInliningPass replaces existing placeholder entryPoint/exitPoint
+ * states in `host.states` instead of appending duplicates.
+ */
+TEST(SubmachineInlining, PlaceholderEntryExitStates_ReplacedWithoutDuplicates) {
+    FsmIr sub;
+    sub.name = "AuthSub";
+    sub.initial_state = "Check";
+    sub.add_state("ep_fast", "", StateKind::EntryPoint);
+    sub.add_state("Check");
+    sub.add_state("xp_ok", "", StateKind::ExitPoint);
+    sub.add_transition(TransitionEdge("ep_fast", "Check", ""));
+    sub.add_transition(TransitionEdge("Check", "xp_ok", "EvPass"));
+
+    FsmIr host;
+    host.name = "AppHost";
+    host.initial_state = "Idle";
+    host.add_state("Idle");
+    host.add_state("Done");
+    auto& login = host.add_or_get_state("Login", "", StateKind::Composite);
+    login.submachine = SubmachineRef("AuthSub");
+    // Host pre-declares placeholder states matching prefixed entry/exit names
+    host.add_state("Login_ep_fast");
+    host.add_state("Login_xp_ok");
+    host.add_transition(TransitionEdge("Idle", "Login_ep_fast", "EvStart"));
+    host.add_transition(TransitionEdge("Login_xp_ok", "Done", ""));
+
+    SubmachineInliningPass pass([&](const std::string& n) -> const FsmIr* { return n == "AuthSub" ? &sub : nullptr; });
+    DiagnosticEngine diag;
+    ASSERT_TRUE(pass.run(host, diag));
+    EXPECT_FALSE(diag.has_errors());
+
+    int ep_count = 0;
+    int xp_count = 0;
+    for (const auto& st : host.states) {
+        if (st.name == "Login_ep_fast") {
+            ++ep_count;
+            EXPECT_EQ(st.kind, StateKind::EntryPoint);
+        }
+        if (st.name == "Login_xp_ok") {
+            ++xp_count;
+            EXPECT_EQ(st.kind, StateKind::ExitPoint);
+        }
+    }
+    EXPECT_EQ(ep_count, 1);
+    EXPECT_EQ(xp_count, 1);
+}
+
+/**
+ * @brief Regression (BUG-49): ChoiceInliningPass conjoins negated sibling guards on an `[else]` branch
+ * targeting a downstream choice node so chained choices remain mutually exclusive.
+ */
+TEST(ChoiceInlining, ChainedChoiceElseBranch_NegatesSiblingGuard) {
+    FsmIr ir;
+    ir.name = "ChainedChoice";
+    ir.initial_state = "Idle";
+    ir.add_state("Idle");
+    ir.add_state("C1", "", StateKind::Choice);
+    ir.add_state("C2", "", StateKind::Choice);
+    ir.add_state("High");
+    ir.add_state("Med");
+    ir.add_state("Low");
+
+    ir.add_transition(TransitionEdge("Idle", "C1", "EvCheck"));
+    ir.add_transition(TransitionEdge("C1", "High", "", "v > 100"));
+    ir.add_transition(TransitionEdge("C1", "C2", "", "else"));
+    ir.add_transition(TransitionEdge("C2", "Med", "", "v > 50"));
+    ir.add_transition(TransitionEdge("C2", "Low", "", "else"));
+
+    ChoiceInliningPass pass;
+    DiagnosticEngine diag;
+    ASSERT_TRUE(pass.run(ir, diag));
+
+    EXPECT_EQ(ir.find_state("C1"), nullptr);
+    EXPECT_EQ(ir.find_state("C2"), nullptr);
+    ASSERT_EQ(ir.transitions.size(), 3u);
+
+    const TransitionEdge* to_med = nullptr;
+    const TransitionEdge* to_low = nullptr;
+    for (const auto& tr : ir.transitions) {
+        if (tr.target == "Med")
+            to_med = &tr;
+        if (tr.target == "Low")
+            to_low = &tr;
+    }
+    ASSERT_NE(to_med, nullptr);
+    ASSERT_NE(to_low, nullptr);
+    ASSERT_TRUE(to_med->guard.has_value());
+    EXPECT_NE(to_med->guard->find("!(v > 100)"), std::string::npos);
+    EXPECT_NE(to_med->guard->find("v > 50"), std::string::npos);
+    ASSERT_TRUE(to_low->guard.has_value());
+    EXPECT_NE(to_low->guard->find("!(v > 100)"), std::string::npos);
+}
+
+/**
+ * @brief Regression (BUG-75): SubmachineInliningPass pins parent_state on cloned substates, sets parent_scope on
+ * cloned transitions (preserving hierarchy across normalize_hierarchy), and retargets eventless parent completion
+ * transitions to the inlined Final substate.
+ */
+TEST(SubmachineInlining, ClonedSubstatesPinnedAndCompletionRetargetedToFinal) {
+    FsmIr sub;
+    sub.name = "WorkerSub";
+    sub.initial_state = "StepA";
+    sub.add_state("StepA");
+    sub.add_state("StepB");
+    sub.add_state("Final", "", StateKind::Final);
+    sub.add_transition(TransitionEdge("StepA", "StepB", "EvStep"));
+    sub.add_transition(TransitionEdge("StepB", "Final", "EvFinishSub"));
+
+    FsmIr host;
+    host.name = "ParentAuto";
+    host.initial_state = "Idle";
+    host.add_state("Idle");
+    auto& stage1 = host.add_or_get_state("Stage1", "", StateKind::Composite);
+    stage1.submachine = SubmachineRef("WorkerSub");
+    host.add_state("Done");
+    host.add_transition(TransitionEdge("Idle", "Stage1", "EvEnter"));
+    TransitionEdge comp("Stage1", "Done", "");
+    comp.trigger = AnonymousTrigger{};
+    host.add_transition(comp);
+
+    SubmachineInliningPass pass(
+        [&](const std::string& n) -> const FsmIr* { return n == "WorkerSub" ? &sub : nullptr; });
+    DiagnosticEngine diag;
+    ASSERT_TRUE(pass.run(host, diag));
+    host.normalize_hierarchy();
+
+    const StateNode* step_b = host.find_state("Stage1_StepB");
+    ASSERT_NE(step_b, nullptr);
+    EXPECT_TRUE(step_b->pinned_parent);
+    EXPECT_EQ(step_b->parent_state, "Stage1");
+
+    bool comp_retargeted_to_final = false;
+    for (const auto& t : host.transitions) {
+        if (t.target == "Done" && t.event.empty()) {
+            EXPECT_EQ(t.source, "Stage1_Final");
+            comp_retargeted_to_final = (t.source == "Stage1_Final");
+        }
+    }
+    EXPECT_TRUE(comp_retargeted_to_final);
+}
+
+/**
+ * @brief Regression (BUG-94): ChoiceInliningPass substitutes incoming transition assignments (weakest precondition)
+ * into outgoing dynamic Choice guards so `score >= 10` after `score := score + 5` becomes `(score + 5) >= 10`.
+ */
+TEST(InliningPasses, ChoiceInlining_SubstitutesIncomingAssignmentsIntoDynamicChoiceGuards) {
+    FsmIr ir;
+    ir.name = "DynamicChoice";
+    ir.initial_state = "Wait";
+    ir.add_state("Wait");
+    ir.add_state("Win");
+    ir.add_state("Retry");
+    ir.choice_nodes.emplace_back("CheckScore");
+
+    ActionSignature inc_act("inc_score");
+    StoreOp store;
+    store.target = LValueTarget("score", LValueScope::Register);
+    store.op = AssignmentOp::Assign;
+    store.expression = "score + 5";
+    inc_act.instructions.emplace_back(store, "score += 5");
+    inc_act.assignments.emplace_back(LValueTarget("score", LValueScope::Register), "score + 5");
+
+    TransitionEdge in_edge("Wait", "CheckScore", "EvTick", std::nullopt, inc_act);
+    ir.add_transition(std::move(in_edge));
+    ir.add_transition(TransitionEdge("CheckScore", "Win", "", "score >= 10"));
+    ir.add_transition(TransitionEdge("CheckScore", "Retry", "", "else"));
+
+    ChoiceInliningPass pass;
+    DiagnosticEngine diag;
+    ASSERT_TRUE(pass.run(ir, diag));
+
+    bool found_win = false;
+    bool found_retry = false;
+    for (const auto& t : ir.transitions) {
+        if (t.source == "Wait" && t.target == "Win") {
+            found_win = true;
+            ASSERT_TRUE(t.guard.has_value());
+            EXPECT_NE(t.guard->find("(score + 5)"), std::string::npos) << *t.guard;
+            EXPECT_NE(t.guard->find(">= 10"), std::string::npos) << *t.guard;
+        }
+        if (t.source == "Wait" && t.target == "Retry") {
+            found_retry = true;
+            ASSERT_TRUE(t.guard.has_value());
+            EXPECT_NE(t.guard->find("(score + 5)"), std::string::npos) << *t.guard;
+        }
+    }
+    EXPECT_TRUE(found_win);
+    EXPECT_TRUE(found_retry);
+}
+
+/**
+ * @brief Regression (BUG-106): ChoiceInliningPass includes exited source state exit_actions in the
+ * weakest-precondition substitution of dynamic Choice outgoing guards.
+ */
+TEST(InliningPasses, ChoiceInlining_IncludesSourceExitActionsInWeakestPrecondition) {
+    FsmIr ir;
+    ir.name = "ExitChoice";
+    ir.initial_state = "Outer";
+
+    StateNode outer("Outer");
+    ActionSignature ex_act("Outer_exit");
+    ex_act.assignments.emplace_back(LValueTarget("score", LValueScope::Register), "score + 100");
+    outer.exit_actions.push_back(std::move(ex_act));
+    ir.add_state(std::move(outer));
+    ir.add_state("Win");
+    ir.add_state("Lose");
+    ir.choice_nodes.emplace_back("Check");
+
+    ActionSignature tr_act("add_10");
+    tr_act.assignments.emplace_back(LValueTarget("score", LValueScope::Register), "score + 10");
+    ir.add_transition(TransitionEdge("Outer", "Check", "EvFinish", std::nullopt, tr_act));
+    ir.add_transition(TransitionEdge("Check", "Win", "", "score >= 111"));
+    ir.add_transition(TransitionEdge("Check", "Lose", "", "else"));
+
+    ChoiceInliningPass pass;
+    DiagnosticEngine diag;
+    ASSERT_TRUE(pass.run(ir, diag));
+
+    bool found_win = false;
+    for (const auto& t : ir.transitions) {
+        if (t.source == "Outer" && t.target == "Win") {
+            found_win = true;
+            ASSERT_TRUE(t.guard.has_value());
+            EXPECT_NE(t.guard->find("(score + 100)"), std::string::npos) << *t.guard;
+            EXPECT_NE(t.guard->find("+ 10"), std::string::npos) << *t.guard;
+        }
+    }
+    EXPECT_TRUE(found_win);
+}
+
+/**
+ * @brief Regression (BUG-107): SubmachineInliningPass prefixes ActionSignature::name per submachine instance
+ * so multiple instances of the same submachine do not collide and corrupt each other's registers.
+ */
+TEST(InliningPasses, SubmachineInlining_PrefixesActionNamesAcrossMultipleInstances) {
+    FsmIr sub;
+    sub.name = "AuthSub";
+    sub.initial_state = "WaitPin";
+    sub.add_variable(VariableDefinition("local_v", DataType::int32(), "0"));
+    sub.add_state("WaitPin");
+    sub.add_state("Verified");
+    ActionSignature inc("inc_local");
+    inc.assignments.emplace_back(LValueTarget("local_v", LValueScope::Register), "local_v + 1");
+    sub.add_transition(TransitionEdge("WaitPin", "Verified", "EvPin", std::nullopt, inc));
+
+    FsmIr host;
+    host.name = "MultiHost";
+    host.initial_state = "Stage1";
+    StateNode st1("Stage1");
+    st1.submachine = SubmachineRef("AuthSub", "AuthSub.puml");
+    host.add_state(std::move(st1));
+    StateNode st2("Stage2");
+    st2.submachine = SubmachineRef("AuthSub", "AuthSub.puml");
+    host.add_state(std::move(st2));
+
+    SubmachineInliningPass pass([&](const std::string& n) -> const FsmIr* { return n == "AuthSub" ? &sub : nullptr; });
+    DiagnosticEngine diag;
+    ASSERT_TRUE(pass.run(host, diag));
+
+    std::string act1;
+    std::string act2;
+    for (const auto& t : host.transitions) {
+        if (t.source == "Stage1_WaitPin" && t.transition_action.has_value()) {
+            act1 = t.transition_action->name;
+        }
+        if (t.source == "Stage2_WaitPin" && t.transition_action.has_value()) {
+            act2 = t.transition_action->name;
+        }
+    }
+    EXPECT_EQ(act1, "Stage1_inc_local");
+    EXPECT_EQ(act2, "Stage2_inc_local");
+}
+
+/**
+ * @brief Regression (BUG-122): ChoiceInliningPass unions incoming and outgoing TransitionEdge::traceability_reqs
+ * onto synthesized composite transitions so RTM coverage is never lost.
+ */
+TEST(InliningPasses, ChoiceInlining_PreservesTransitionTraceabilityReqs) {
+    FsmIr ir;
+    ir.name = "ChoiceRtm";
+    ir.initial_state = "Wait";
+    ir.add_state("Wait");
+    ir.add_state("Ok");
+    ir.add_state("Alt");
+    ir.choice_nodes.emplace_back("C");
+
+    TransitionEdge in_e("Wait", "C", "EvGo");
+    in_e.traceability_reqs.push_back("REQ-CHOICE-IN");
+    ir.add_transition(std::move(in_e));
+
+    TransitionEdge out_ok("C", "Ok", "", "x > 0");
+    out_ok.traceability_reqs.push_back("REQ-CHOICE-OUT");
+    ir.add_transition(std::move(out_ok));
+    ir.add_transition(TransitionEdge("C", "Alt", "", "else"));
+
+    ChoiceInliningPass pass;
+    DiagnosticEngine diag;
+    ASSERT_TRUE(pass.run(ir, diag));
+
+    bool checked_ok = false;
+    for (const auto& t : ir.transitions) {
+        if (t.source == "Wait" && t.target == "Ok") {
+            checked_ok = true;
+            EXPECT_NE(std::find(t.traceability_reqs.begin(), t.traceability_reqs.end(), "REQ-CHOICE-IN"),
+                      t.traceability_reqs.end());
+            EXPECT_NE(std::find(t.traceability_reqs.begin(), t.traceability_reqs.end(), "REQ-CHOICE-OUT"),
+                      t.traceability_reqs.end());
+        }
+    }
+    EXPECT_TRUE(checked_ok);
+}
+
+/**
+ * @brief Regression (BUG-139): SubmachineInliningPass keeps event-triggered host abort transitions on the
+ * host composite state (retargeting only eventless completion transitions to exit points) and imports
+ * submachine clocks with per-instance prefixes, rewriting `clock_resets` and `time_invariant`.
+ */
+TEST(InliningPasses, SubmachineInlining_PreservesHostEventAbortAndPrefixesClocks) {
+    FsmIr sub;
+    sub.name = "WorkerSub";
+    sub.initial_state = "Step1";
+    sub.clocks.emplace_back("c_step");
+    StateNode step1("Step1");
+    step1.time_invariant = StateTimeInvariant("c_step <= 100ms");
+    sub.add_state(step1);
+    sub.add_state("exit_done", "", StateKind::ExitPoint);
+    TransitionEdge ts("Step1", "exit_done", "EvStepDone");
+    ts.clock_resets.push_back("c_step");
+    sub.add_transition(ts);
+
+    FsmIr host;
+    host.name = "HostAbort";
+    host.initial_state = "JobA";
+    auto& job_a = host.add_or_get_state("JobA", "", StateKind::Composite);
+    SubmachineRef ref("WorkerSub");
+    ref.port_mappings.emplace_back("", "exit_done");
+    job_a.submachine = ref;
+    host.add_state("Done");
+    host.add_state("EmergencyStop");
+
+    TransitionEdge comp("JobA", "Done", "");
+    comp.trigger = AnonymousTrigger{};
+    host.add_transition(comp);
+    host.add_transition(TransitionEdge("JobA", "EmergencyStop", "EvEmergency"));
+
+    SubmachineInliningPass pass(
+        [&](const std::string& n) -> const FsmIr* { return n == "WorkerSub" ? &sub : nullptr; });
+    DiagnosticEngine diag;
+    ASSERT_TRUE(pass.run(host, diag));
+
+    bool found_clock = false;
+    for (const auto& clk : host.clocks) {
+        if (clk.name == "JobA_c_step") {
+            found_clock = true;
+        }
+    }
+    EXPECT_TRUE(found_clock);
+
+    const StateNode* inl_step = host.find_state("JobA_Step1");
+    ASSERT_NE(inl_step, nullptr);
+    ASSERT_TRUE(inl_step->time_invariant.has_value());
+    EXPECT_EQ(inl_step->time_invariant->clock, "JobA_c_step");
+
+    bool abort_preserved_on_host = false;
+    bool completion_retargeted = false;
+    bool clock_reset_prefixed = false;
+    for (const auto& t : host.transitions) {
+        if (t.event == "EvEmergency" && t.target == "EmergencyStop") {
+            EXPECT_EQ(t.source, "JobA");
+            abort_preserved_on_host = (t.source == "JobA");
+        }
+        if (t.event.empty() && t.target == "Done") {
+            EXPECT_EQ(t.source, "JobA_exit_done");
+            completion_retargeted = (t.source == "JobA_exit_done");
+        }
+        if (t.source == "JobA_Step1" && !t.clock_resets.empty()) {
+            clock_reset_prefixed = (t.clock_resets[0] == "JobA_c_step");
+        }
+    }
+    EXPECT_TRUE(abort_preserved_on_host);
+    EXPECT_TRUE(completion_retargeted);
+    EXPECT_TRUE(clock_reset_prefixed);
 }
 
 }  // namespace

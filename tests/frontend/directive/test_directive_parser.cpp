@@ -309,4 +309,101 @@ TEST(DirectiveParser, ExternalTypeAndServiceDirectives_ParseCleanly) {
     EXPECT_EQ(svc2->parameters[0].type.to_canonical_string(), "uint32");
 }
 
+/**
+ * @brief Regression (BUG-54): `@fsm:property` supports `Name : Formula` and unquoted formulas containing
+ * relational operators (`<=`, `>=`, `!=`, `==`) without truncating on the first `=` character.
+ */
+TEST(DirectiveParser, PropertyDirective_ColonAndRelationalOperatorsParsedIntact) {
+    auto p1 = DirectiveParser::parse_property_directive("property SafeX : G (x <= 10)");
+    ASSERT_TRUE(p1.has_value());
+    EXPECT_EQ(p1->name, "SafeX");
+    EXPECT_EQ(p1->raw_formula, "G (x <= 10)");
+
+    auto p2 = DirectiveParser::parse_property_directive("property NoErr : G (state != ErrState)");
+    ASSERT_TRUE(p2.has_value());
+    EXPECT_EQ(p2->name, "NoErr");
+    EXPECT_EQ(p2->raw_formula, "G (state != ErrState)");
+
+    auto p3 = DirectiveParser::parse_property_directive("property NeverBad = G !(state == Bad)");
+    ASSERT_TRUE(p3.has_value());
+    EXPECT_EQ(p3->name, "NeverBad");
+    EXPECT_EQ(p3->raw_formula, "G !(state == Bad)");
+}
+
+/**
+ * @brief Regression (BUG-113): Colon syntax `@fsm:var x : int32_t = 42` preserves both the declared type
+ * and the non-zero initial value instead of defaulting to uint32_t = 0.
+ */
+TEST(DirectiveParserTest, VariableDirective_ColonSyntaxPreservesTypeAndInitializer) {
+    auto v1 = DirectiveParser::parse_variable_directive("var x : int32_t = 42");
+    ASSERT_TRUE(v1.has_value());
+    EXPECT_EQ(v1->name, "x");
+    EXPECT_EQ(v1->type, DataType::int32());
+    EXPECT_EQ(v1->initial_value, "42");
+
+    auto v2 = DirectiveParser::parse_variable_directive("var offset : int32_t = -5");
+    ASSERT_TRUE(v2.has_value());
+    EXPECT_EQ(v2->name, "offset");
+    EXPECT_EQ(v2->type, DataType::int32());
+    EXPECT_EQ(v2->initial_value, "-5");
+}
+
+/**
+ * @brief Regression (BUG-128): `@fsm:port` supports natural colon syntax (`out committed : int32_t`) and
+ * positional C-style syntax (`out int32_t order_val`) without misparsing the direction keyword as the port name.
+ */
+TEST(DirectiveParserTest, PortDirective_ColonAndPositionalSyntaxPreserveDirectionNameAndType) {
+    auto p1 = DirectiveParser::parse_port_directive("port out committed : int32_t");
+    ASSERT_TRUE(p1.has_value());
+    EXPECT_EQ(p1->name, "committed");
+    EXPECT_EQ(p1->direction, PortDirection::Out);
+    EXPECT_EQ(p1->type, DataType::int32());
+
+    auto p2 = DirectiveParser::parse_port_directive("port out int32_t order_val");
+    ASSERT_TRUE(p2.has_value());
+    EXPECT_EQ(p2->name, "order_val");
+    EXPECT_EQ(p2->direction, PortDirection::Out);
+    EXPECT_EQ(p2->type, DataType::int32());
+
+    auto p3 = DirectiveParser::parse_port_directive("port in temp : float min=-40 max=125");
+    ASSERT_TRUE(p3.has_value());
+    EXPECT_EQ(p3->name, "temp");
+    EXPECT_EQ(p3->direction, PortDirection::In);
+    EXPECT_EQ(p3->type, DataType::float32());
+    ASSERT_TRUE(p3->min_value.has_value());
+    EXPECT_DOUBLE_EQ(*p3->min_value, -40.0);
+}
+
+/**
+ * @brief Regression (BUG-134): `@fsm:enum` and `@fsm:struct` support brace syntax `{ ... }`, and
+ * `@fsm:port` separates `= <default>` from the type in colon and positional syntax.
+ */
+TEST(DirectiveParserTest, BraceSyntaxEnumStructAndPortDefaultValue) {
+    auto en = DirectiveParser::parse_enum_directive("enum Mode { IdleMode = 0, ActiveMode = 1 }");
+    ASSERT_TRUE(en.has_value());
+    EXPECT_EQ(en->name, "Mode");
+    ASSERT_EQ(en->literals.size(), 2U);
+    EXPECT_EQ(en->literals[0].name, "IdleMode");
+    EXPECT_EQ(en->literals[0].value, 0);
+    EXPECT_EQ(en->literals[1].name, "ActiveMode");
+    EXPECT_EQ(en->literals[1].value, 1);
+
+    auto st = DirectiveParser::parse_struct_directive("struct Vec2 { int32_t x = 0; int32_t y = 5; }");
+    ASSERT_TRUE(st.has_value());
+    EXPECT_EQ(st->name, "Vec2");
+    ASSERT_EQ(st->fields.size(), 2U);
+    EXPECT_EQ(st->fields[0].name, "x");
+    EXPECT_EQ(st->fields[0].type, DataType::int32());
+    EXPECT_EQ(st->fields[0].default_value, "0");
+    EXPECT_EQ(st->fields[1].name, "y");
+    EXPECT_EQ(st->fields[1].default_value, "5");
+
+    auto pt = DirectiveParser::parse_port_directive("port inout bus_val : int32_t = 7");
+    ASSERT_TRUE(pt.has_value());
+    EXPECT_EQ(pt->name, "bus_val");
+    EXPECT_EQ(pt->direction, PortDirection::InOut);
+    EXPECT_EQ(pt->type, DataType::int32());
+    EXPECT_EQ(pt->default_value, "7");
+}
+
 }  // namespace

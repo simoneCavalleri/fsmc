@@ -54,10 +54,12 @@ void emit_leaf_state(std::ostream& out, const StateNode& state, const std::strin
             label += "entry / " + format_action_expression(act);
             first = false;
         }
-        if (state.do_activity.has_value() && !state.do_activity->empty()) {
+        if (state.do_activity_action.has_value() || (state.do_activity.has_value() && !state.do_activity->empty())) {
             if (!first)
                 label += "<br/>";
-            label += "do / " + *state.do_activity;
+            label +=
+                "do / " + (state.do_activity_action.has_value() ? format_action_expression(*state.do_activity_action)
+                                                                : *state.do_activity);
             first = false;
         }
         for (const auto& act : state.exit_actions) {
@@ -232,10 +234,12 @@ void emit_state(std::ostream& out, const StateNode& state, const FsmIr& model,
                 note_content += ", ";
             note_content += "entry / " + format_action_expression(act);
         }
-        if (state.do_activity.has_value() && !state.do_activity->empty()) {
+        if (state.do_activity_action.has_value() || (state.do_activity.has_value() && !state.do_activity->empty())) {
             if (!note_content.empty())
                 note_content += ", ";
-            note_content += "do / " + *state.do_activity;
+            note_content +=
+                "do / " + (state.do_activity_action.has_value() ? format_action_expression(*state.do_activity_action)
+                                                                : *state.do_activity);
         }
         for (const auto& act : state.exit_actions) {
             if (!note_content.empty())

@@ -918,4 +918,76 @@ TEST(StateflowParser, ParsesNativeMathWorksStateflowXmlWithoutFsmComments) {
     EXPECT_TRUE(model.transitions[0].target_is_history);
 }
 
+/**
+ * @brief Regression (BUG-39): `StateflowSerializer` and `StateflowParser` preserve Deep History
+ * (`target_is_history == true`, `target_is_deep_history == true`) across Stateflow XML roundtrips.
+ */
+TEST(StateflowParser, DeepHistoryTransition_PreservedAcrossSerializerRoundtrip) {
+    FsmIr ir;
+    ir.name = "SfDeepHistRt";
+    ir.initial_state = "Outer";
+    auto& outer = ir.add_state("Outer");
+    outer.is_composite = true;
+    outer.initial_sub_state = "Sub1";
+    ir.add_state("Sub1", "Outer");
+    ir.add_state("Paused");
+
+    ir.add_transition(TransitionEdge("Outer", "Paused", "Pause"));
+    TransitionEdge resume("Paused", "Outer", "Resume");
+    resume.target_is_history = true;
+    resume.target_is_deep_history = true;
+    ir.add_transition(resume);
+
+    const std::string xml = StateflowSerializer::serialize(ir);
+    StateflowParser parser;
+    FsmIr parsed;
+    fsm::diagnostic::DiagnosticEngine err;
+    ASSERT_TRUE(parser.parse(xml, parsed, err)) << err.render_to_string();
+
+    bool found_resume = false;
+    for (const auto& t : parsed.transitions) {
+        if (t.event == "Resume") {
+            EXPECT_EQ(t.target, "Outer");
+            EXPECT_TRUE(t.target_is_history);
+            EXPECT_TRUE(t.target_is_deep_history);
+            found_resume = true;
+        }
+    }
+    EXPECT_TRUE(found_resume);
+}
+
+/**
+ * @brief Regression (BUG-77): Stateflow `during:` / `du:` EFSM assignments populate `StateNode::do_activity_action`
+ * and roundtrip through `StateflowSerializer`.
+ */
+TEST(StateflowParser, DuringAssignment_PopulatesDoActivityActionAndRoundtrips) {
+    const std::string xml = R"xml(<?xml version="1.0" encoding="UTF-8"?>
+<Stateflow>
+  <machine name="M">
+    <chart id="1" name="DuChart">
+      <data name="ticks" scope="LOCAL_DATA" dataType="int32" initialValue="0"/>
+      <state id="10" name="Active" labelString="Active&#10;during: ticks = ticks + 10;"/>
+      <state id="20" name="Done"/>
+      <transition dst="Active"/>
+      <transition src="Active" dst="Done" labelString="EvStop"/>
+    </chart>
+  </machine>
+</Stateflow>
+)xml";
+
+    StateflowParser parser;
+    FsmIr model;
+    fsm::diagnostic::DiagnosticEngine err;
+    ASSERT_TRUE(parser.parse(xml, model, err)) << err.render_to_string();
+
+    const auto* active = model.find_state("Active");
+    ASSERT_NE(active, nullptr);
+    ASSERT_TRUE(active->do_activity_action.has_value());
+    ASSERT_EQ(active->do_activity_action->assignments.size(), 1u);
+    EXPECT_EQ(active->do_activity_action->assignments[0].target.name, "ticks");
+
+    const std::string rt_xml = StateflowSerializer::serialize(model);
+    EXPECT_NE(rt_xml.find("during: ticks = ticks + 10"), std::string::npos) << rt_xml;
+}
+
 }  // namespace

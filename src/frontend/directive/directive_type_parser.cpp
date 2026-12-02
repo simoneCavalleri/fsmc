@@ -25,9 +25,9 @@ std::optional<EnumDefinition> DirectiveParser::parse_enum_directive(std::string_
     if (n_pos != std::string::npos) {
         en.name = extract_quoted_or_word(str, n_pos + 5);
     } else {
-        auto first_space = str.find_first_of(" \t");
-        if (first_space != std::string::npos) {
-            en.name = trim(str.substr(0, first_space));
+        auto first_delim = str.find_first_of(" \t{=:");
+        if (first_delim != std::string::npos) {
+            en.name = trim(str.substr(0, first_delim));
         } else {
             en.name = str;
         }
@@ -40,6 +40,17 @@ std::optional<EnumDefinition> DirectiveParser::parse_enum_directive(std::string_
     auto t_pos = str.find("type=");
     if (t_pos != std::string::npos) {
         en.underlying_type = extract_quoted_or_word(str, t_pos + 5);
+    } else {
+        // Optional C++/SysML underlying type before `{`: `@fsm:enum Mode : uint16_t { ... }`
+        auto brace_open = str.find('{');
+        std::string head = (brace_open != std::string::npos) ? str.substr(0, brace_open) : str;
+        auto colon_pos = head.find(':');
+        if (colon_pos != std::string::npos) {
+            std::string ut = trim(head.substr(colon_pos + 1));
+            if (!ut.empty() && ut.find('=') == std::string::npos) {
+                en.underlying_type = ut;
+            }
+        }
     }
     if (en.underlying_type.empty()) {
         en.underlying_type = "uint8_t";
@@ -50,26 +61,51 @@ std::optional<EnumDefinition> DirectiveParser::parse_enum_directive(std::string_
         en.description = extract_quoted_or_word(str, d_pos + 5);
     }
 
+    auto parse_enum_item = [&](const std::string& item) {
+        auto eq_pos = item.find('=');
+        if (eq_pos != std::string::npos) {
+            std::string lname = trim_ws(item.substr(0, eq_pos));
+            std::string lval = trim_ws(item.substr(eq_pos + 1));
+            if (!lname.empty()) {
+                try {
+                    en.add_literal(lname, std::stoll(lval));
+                } catch (...) {
+                    en.add_literal(lname);
+                }
+            }
+        } else {
+            std::string lname = trim_ws(item);
+            if (!lname.empty()) {
+                en.add_literal(lname);
+            }
+        }
+    };
+
     auto lit_pos = str.find("literals=");
     if (lit_pos != std::string::npos) {
         auto items = extract_array_items(str, lit_pos + 9);
         for (const auto& item : items) {
-            auto eq_pos = item.find('=');
-            if (eq_pos != std::string::npos) {
-                std::string lname = trim_ws(item.substr(0, eq_pos));
-                std::string lval = trim_ws(item.substr(eq_pos + 1));
-                if (!lname.empty()) {
-                    try {
-                        en.add_literal(lname, std::stoll(lval));
-                    } catch (...) {
-                        en.add_literal(lname);
+            parse_enum_item(item);
+        }
+    } else if (auto lbrace = str.find('{'); lbrace != std::string::npos) {
+        auto rbrace = str.rfind('}');
+        if (rbrace != std::string::npos && rbrace > lbrace) {
+            std::string inner = str.substr(lbrace + 1, rbrace - lbrace - 1);
+            std::string cur;
+            for (char c : inner) {
+                if (c == ',' || c == ';') {
+                    std::string item = trim_ws(cur);
+                    if (!item.empty()) {
+                        parse_enum_item(item);
                     }
+                    cur.clear();
+                } else {
+                    cur.push_back(c);
                 }
-            } else {
-                std::string lname = trim_ws(item);
-                if (!lname.empty()) {
-                    en.add_literal(lname);
-                }
+            }
+            std::string item = trim_ws(cur);
+            if (!item.empty()) {
+                parse_enum_item(item);
             }
         }
     }
@@ -91,9 +127,9 @@ std::optional<StructDefinition> DirectiveParser::parse_struct_directive(std::str
     if (n_pos != std::string::npos) {
         st.name = extract_quoted_or_word(str, n_pos + 5);
     } else {
-        auto first_space = str.find_first_of(" \t");
-        if (first_space != std::string::npos) {
-            st.name = trim(str.substr(0, first_space));
+        auto first_delim = str.find_first_of(" \t{=:");
+        if (first_delim != std::string::npos) {
+            st.name = trim(str.substr(0, first_delim));
         } else {
             st.name = str;
         }
@@ -114,38 +150,84 @@ std::optional<StructDefinition> DirectiveParser::parse_struct_directive(std::str
         st.description = extract_quoted_or_word(str, d_pos + 5);
     }
 
+    auto parse_struct_field = [&](const std::string& item) {
+        std::string fname;
+        std::string ftype = "string";
+        std::string fdefault;
+
+        // Find single `:` (skipping `::` scope separators)
+        std::size_t colon_pos = std::string::npos;
+        for (std::size_t idx = 0; idx < item.size(); ++idx) {
+            if (item[idx] == ':') {
+                if (idx + 1 < item.size() && item[idx + 1] == ':') {
+                    ++idx;
+                    continue;
+                }
+                colon_pos = idx;
+                break;
+            }
+        }
+
+        if (colon_pos != std::string::npos) {
+            fname = trim_ws(item.substr(0, colon_pos));
+            std::string rest = item.substr(colon_pos + 1);
+            auto eq_pos = rest.find('=');
+            if (eq_pos != std::string::npos) {
+                ftype = trim_ws(rest.substr(0, eq_pos));
+                fdefault = trim_ws(rest.substr(eq_pos + 1));
+            } else {
+                ftype = trim_ws(rest);
+            }
+        } else {
+            // Support both C-style `int32_t x = 0` and legacy `x = 0`
+            std::string lhs = item;
+            auto eq_pos = item.find('=');
+            if (eq_pos != std::string::npos) {
+                lhs = trim_ws(item.substr(0, eq_pos));
+                fdefault = trim_ws(item.substr(eq_pos + 1));
+            } else {
+                lhs = trim_ws(item);
+            }
+            auto last_sp = lhs.find_last_of(" \t");
+            if (last_sp != std::string::npos) {
+                ftype = trim_ws(lhs.substr(0, last_sp));
+                fname = trim_ws(lhs.substr(last_sp + 1));
+            } else {
+                fname = lhs;
+            }
+        }
+
+        if (!fname.empty()) {
+            StructField field(fname, ftype, fdefault);
+            st.add_field(std::move(field));
+        }
+    };
+
     auto f_pos = str.find("fields=");
     if (f_pos != std::string::npos) {
         auto items = extract_array_items(str, f_pos + 7);
         for (const auto& item : items) {
-            std::string fname;
-            std::string ftype = "string";
-            std::string fdefault;
-
-            auto colon_pos = item.find(':');
-            if (colon_pos != std::string::npos) {
-                fname = trim_ws(item.substr(0, colon_pos));
-                std::string rest = item.substr(colon_pos + 1);
-                auto eq_pos = rest.find('=');
-                if (eq_pos != std::string::npos) {
-                    ftype = trim_ws(rest.substr(0, eq_pos));
-                    fdefault = trim_ws(rest.substr(eq_pos + 1));
+            parse_struct_field(item);
+        }
+    } else if (auto lbrace = str.find('{'); lbrace != std::string::npos) {
+        auto rbrace = str.rfind('}');
+        if (rbrace != std::string::npos && rbrace > lbrace) {
+            std::string inner = str.substr(lbrace + 1, rbrace - lbrace - 1);
+            std::string cur;
+            for (char c : inner) {
+                if (c == ';' || c == ',') {
+                    std::string item = trim_ws(cur);
+                    if (!item.empty()) {
+                        parse_struct_field(item);
+                    }
+                    cur.clear();
                 } else {
-                    ftype = trim_ws(rest);
-                }
-            } else {
-                auto eq_pos = item.find('=');
-                if (eq_pos != std::string::npos) {
-                    fname = trim_ws(item.substr(0, eq_pos));
-                    fdefault = trim_ws(item.substr(eq_pos + 1));
-                } else {
-                    fname = trim_ws(item);
+                    cur.push_back(c);
                 }
             }
-
-            if (!fname.empty()) {
-                StructField field(fname, ftype, fdefault);
-                st.add_field(std::move(field));
+            std::string item = trim_ws(cur);
+            if (!item.empty()) {
+                parse_struct_field(item);
             }
         }
     }

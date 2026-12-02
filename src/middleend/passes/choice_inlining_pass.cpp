@@ -43,6 +43,149 @@ std::optional<GuardAstNode> combine_choice_guard_asts(const std::optional<GuardA
     return GuardAstNode(GuardOp::And, {*lhs, *rhs});
 }
 
+std::string replace_whole_word(const std::string& expr, const std::string& var_name, const std::string& replacement) {
+    if (var_name.empty()) {
+        return expr;
+    }
+    std::string out;
+    out.reserve(expr.size() + 16);
+    std::size_t i = 0;
+    while (i < expr.size()) {
+        if (expr.compare(i, var_name.size(), var_name) == 0) {
+            const bool left_ok = (i == 0) || (std::isalnum(static_cast<unsigned char>(expr[i - 1])) == 0 &&
+                                              expr[i - 1] != '_' && expr[i - 1] != '.');
+            const std::size_t end_pos = i + var_name.size();
+            const bool right_ok =
+                (end_pos >= expr.size()) || (std::isalnum(static_cast<unsigned char>(expr[end_pos])) == 0 &&
+                                             expr[end_pos] != '_' && expr[end_pos] != '.');
+            if (left_ok && right_ok) {
+                out += replacement;
+                i = end_pos;
+                continue;
+            }
+        }
+        out.push_back(expr[i++]);
+    }
+    return out;
+}
+
+std::vector<ActionAssignment> collect_incoming_assignments(const FsmIr& ir, const TransitionEdge& in,
+                                                           const std::string& choice_name) {
+    std::vector<ActionAssignment> assigns;
+    auto append_from_sig = [&](const ActionSignature& sig) {
+        if (!sig.assignments.empty()) {
+            for (const auto& a : sig.assignments) {
+                assigns.push_back(a);
+            }
+        } else {
+            for (const auto& inst : sig.instructions) {
+                if (const auto* st = std::get_if<StoreOp>(&inst.op)) {
+                    assigns.emplace_back(st->target, st->expression, st->op);
+                }
+            }
+        }
+    };
+    auto append_from = [&](const std::optional<ActionSignature>& sig) {
+        if (sig.has_value()) {
+            append_from_sig(*sig);
+        }
+    };
+
+    // OMG UML 2.5.1 §14.2.3.8 / §14.2.3.5.3: Exiting the source state (and any exited ancestors up to LCA with
+    // the Choice pseudostate) executes exit_actions BEFORE the incoming transition effect and BEFORE evaluating
+    // outgoing dynamic Choice guards.
+    if (in.kind != TransitionEdgeKind::Internal && in.kind != TransitionEdgeKind::Local) {
+        std::vector<std::string> choice_ancestors;
+        if (const StateNode* cst = ir.find_state(choice_name); cst != nullptr) {
+            std::string p = cst->parent_state;
+            for (int d = 0; d < 32 && !p.empty(); ++d) {
+                choice_ancestors.push_back(p);
+                const StateNode* pst = ir.find_state(p);
+                p = (pst != nullptr) ? pst->parent_state : "";
+            }
+        }
+        std::string cur = in.source;
+        for (int d = 0; d < 32 && !cur.empty(); ++d) {
+            if (std::find(choice_ancestors.begin(), choice_ancestors.end(), cur) != choice_ancestors.end()) {
+                break;
+            }
+            const StateNode* st = ir.find_state(cur);
+            if (st == nullptr) {
+                break;
+            }
+            for (const auto& ex_act : st->exit_actions) {
+                append_from_sig(ex_act);
+            }
+            cur = st->parent_state;
+        }
+    }
+
+    append_from(in.condition_action);
+    append_from(in.transition_action);
+    return assigns;
+}
+
+GuardAstNode apply_weakest_precondition(const GuardAstNode& node, const std::vector<ActionAssignment>& assigns,
+                                        FsmIr& ir, std::size_t& wp_counter) {
+    if (assigns.empty()) {
+        return node;
+    }
+    if (node.op == GuardOp::None) {
+        if (node.expression.empty() || node.expression == "else" || node.expression == "otherwise" ||
+            node.expression == "default") {
+            return node;
+        }
+        const bool was_named_guard = (ir.find_guard(node.expression) != nullptr);
+        std::string expr = ir.resolve_guard_expression(node.expression);
+        const std::string orig_expr = expr;
+        for (auto it = assigns.rbegin(); it != assigns.rend(); ++it) {
+            const std::string lhs = it->target.full_path();
+            if (lhs.empty() || it->expression.empty()) {
+                continue;
+            }
+            std::string rhs;
+            switch (it->op) {
+                case AssignmentOp::Assign:
+                    rhs = "(" + it->expression + ")";
+                    break;
+                case AssignmentOp::AddAssign:
+                    rhs = "(" + lhs + " + (" + it->expression + "))";
+                    break;
+                case AssignmentOp::SubAssign:
+                    rhs = "(" + lhs + " - (" + it->expression + "))";
+                    break;
+                case AssignmentOp::MulAssign:
+                    rhs = "(" + lhs + " * (" + it->expression + "))";
+                    break;
+                case AssignmentOp::DivAssign:
+                    rhs = "(" + lhs + " / (" + it->expression + "))";
+                    break;
+                default:
+                    rhs = "(" + it->expression + ")";
+                    break;
+            }
+            expr = replace_whole_word(expr, lhs, rhs);
+        }
+        if (expr == orig_expr) {
+            return node;
+        }
+        if (was_named_guard) {
+            const std::string wp_name = node.expression + "_wp_" + std::to_string(++wp_counter);
+            ir.add_guard(wp_name, "", expr, expr);
+            return GuardAstNode(wp_name);
+        }
+        return GuardAstNode(expr);
+    }
+    GuardAstNode result;
+    result.op = node.op;
+    result.expression = node.expression;
+    result.children.reserve(node.children.size());
+    for (const auto& ch : node.children) {
+        result.children.push_back(apply_weakest_precondition(ch, assigns, ir, wp_counter));
+    }
+    return result;
+}
+
 }  // namespace
 
 bool ChoiceInliningPass::run(FsmIr& ir, DiagnosticEngine& /*diag*/) {
@@ -111,6 +254,33 @@ bool ChoiceInliningPass::run(FsmIr& ir, DiagnosticEngine& /*diag*/) {
                         ir.choice_nodes.end());
                     modified = true;
                     progress = true;
+                } else if (!outgoing.empty()) {
+                    // Initial Choice pseudostate (`[*] --> Choice`): ensure outgoing branches are explicit
+                    // AnonymousTrigger completion edges and lower `[else]` fallback into negated sibling guards.
+                    const bool has_guarded_sib =
+                        std::any_of(outgoing.begin(), outgoing.end(),
+                                    [](const TransitionEdge& o) { return extract_non_else_guard_ast(o).has_value(); });
+                    if (has_guarded_sib) {
+                        std::optional<GuardAstNode> neg_all;
+                        for (const auto& sib : outgoing) {
+                            if (auto sib_g = extract_non_else_guard_ast(sib); sib_g.has_value()) {
+                                GuardAstNode neg(GuardOp::Not, {*sib_g});
+                                neg_all = combine_choice_guard_asts(neg_all, neg);
+                            }
+                        }
+                        for (auto& tr : ir.transitions) {
+                            if (tr.source != choice_name) {
+                                continue;
+                            }
+                            if (tr.event.empty()) {
+                                tr.trigger = AnonymousTrigger{};
+                            }
+                            if (!extract_non_else_guard_ast(tr).has_value() && neg_all.has_value()) {
+                                tr.set_guard_ast(*neg_all);
+                                modified = true;
+                            }
+                        }
+                    }
                 }
                 continue;
             }
@@ -119,12 +289,17 @@ bool ChoiceInliningPass::run(FsmIr& ir, DiagnosticEngine& /*diag*/) {
                 continue;
             }
 
-            // Generate composite transitions
+            // Generate composite transitions: evaluate guarded branches before `else` fallbacks
+            std::stable_sort(outgoing.begin(), outgoing.end(), [](const TransitionEdge& a, const TransitionEdge& b) {
+                return extract_non_else_guard_ast(a).has_value() && !extract_non_else_guard_ast(b).has_value();
+            });
             const bool has_guarded_sibling = std::any_of(outgoing.begin(), outgoing.end(), [](const TransitionEdge& o) {
                 return extract_non_else_guard_ast(o).has_value();
             });
+            std::size_t wp_counter = 0;
             std::vector<TransitionEdge> inlined_edges;
             for (const auto& in : incoming) {
+                const auto in_assigns = collect_incoming_assignments(ir, in, choice_name);
                 for (const auto& out : outgoing) {
                     TransitionEdge composite;
                     composite.source = in.source;
@@ -142,6 +317,13 @@ bool ChoiceInliningPass::run(FsmIr& ir, DiagnosticEngine& /*diag*/) {
                     composite.target_is_history = out.target_is_history;
                     composite.target_is_deep_history = out.target_is_deep_history;
                     composite.kind = TransitionEdgeKind::External;
+                    composite.traceability_reqs = in.traceability_reqs;
+                    for (const auto& req : out.traceability_reqs) {
+                        if (std::find(composite.traceability_reqs.begin(), composite.traceability_reqs.end(), req) ==
+                            composite.traceability_reqs.end()) {
+                            composite.traceability_reqs.push_back(req);
+                        }
+                    }
 
                     const bool out_has_guard = extract_non_else_guard_ast(out).has_value();
                     if (out.priority > 0) {
@@ -158,8 +340,24 @@ bool ChoiceInliningPass::run(FsmIr& ir, DiagnosticEngine& /*diag*/) {
                     }
 
                     // Combine Guards as target-agnostic GuardAstNode
-                    auto combined_guard =
-                        combine_choice_guard_asts(extract_non_else_guard_ast(in), extract_non_else_guard_ast(out));
+                    auto out_guard = extract_non_else_guard_ast(out);
+                    if (!out_guard.has_value() && has_guarded_sibling) {
+                        // Conjoin negation of guarded siblings on [else] fallback branches so they remain
+                        // mutually exclusive with guarded branches in ModelChecker, SMV, and C++/C99 codegen.
+                        for (const auto& sib : outgoing) {
+                            if (auto sib_g = extract_non_else_guard_ast(sib); sib_g.has_value()) {
+                                GuardAstNode neg(GuardOp::Not, {*sib_g});
+                                out_guard = combine_choice_guard_asts(out_guard, neg);
+                            }
+                        }
+                    }
+                    // OMG UML 2.5.1 §14.2.3.5.3: Choice pseudostates are dynamic — outgoing guards observe
+                    // the state AFTER the incoming transition's effects. Apply weakest precondition substitution
+                    // when the incoming transition mutates variables tested by outgoing choice guards.
+                    if (out_guard.has_value() && !in_assigns.empty()) {
+                        out_guard = apply_weakest_precondition(*out_guard, in_assigns, ir, wp_counter);
+                    }
+                    auto combined_guard = combine_choice_guard_asts(extract_non_else_guard_ast(in), out_guard);
                     if (combined_guard.has_value()) {
                         composite.set_guard_ast(std::move(combined_guard));
                     }

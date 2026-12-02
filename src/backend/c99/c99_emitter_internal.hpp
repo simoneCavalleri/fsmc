@@ -35,15 +35,25 @@ struct C99Context {
     std::string prefix;
     std::string upper_prefix;
     std::unordered_map<std::string, std::string> custom_c_types;
+    std::unordered_map<std::string, std::string> enum_literals;
     std::unordered_set<std::string> struct_ir_names;
     std::unordered_set<std::string> in_ports;
     std::unordered_set<std::string> out_ports;
     std::unordered_set<std::string> registers;
+    std::unordered_set<std::string> string_symbols;
+    bool uses_strings = false;
     std::unordered_map<std::string, const fsm::ir::ServiceMethodSignature*> services;
+    std::unordered_set<std::string> guard_callbacks;
+    std::vector<std::string> guard_callbacks_ordered;
+    std::unordered_map<std::string, std::string> guard_expressions;
     std::unordered_map<std::string, std::string> state_enums;
     std::vector<std::string> emitted_signals;
+    std::vector<std::string> internal_emitted_signals;
     std::unordered_map<std::string, const fsm::ir::SignalDefinition*> emitted_signals_map;
     std::size_t max_outbox = 0U;
+    bool has_composite_timers = false;
+    std::vector<std::string> ortho_components;
+    std::unordered_map<std::string, std::size_t> ortho_comp_index;
 };
 
 struct C99EmitPlan {
@@ -59,6 +69,8 @@ struct C99EmitPlan {
     const std::vector<C99RegField>& reg_fields;
     const std::vector<fsm::ir::SignalDefinition>& events;
     bool has_typed_services = false;
+    bool has_deferred = false;
+    bool omit_header_include = false;
 };
 
 std::string to_snake_case(std::string_view raw);
@@ -74,9 +86,12 @@ void emit_action_c(std::ostringstream& src, const fsm::ir::ActionSignature& act,
                    const std::unordered_set<std::string>& event_attrs, const std::string& indent);
 std::string resolve_guard_expr_c(const fsm::ir::TransitionEdge& tr, const fsm::ir::FsmIr& model, const C99Context& ctx,
                                  const std::unordered_set<std::string>& event_attrs = {});
+std::vector<std::string> get_c99_ancestors(const fsm::ir::FsmIr& model, const std::string& state_name);
+std::string resolve_c99_initial_leaf(const fsm::ir::FsmIr& model, const std::string& state_name);
 void emit_transition_body_c(std::ostringstream& src, const fsm::ir::TransitionEdge& tr, const fsm::ir::FsmIr& model,
                             const C99Context& ctx, const std::unordered_set<std::string>& event_attrs,
-                            const std::string& indent, bool is_periodic_timer = false, uint64_t timer_dur_ms = 0U);
+                            const std::string& indent, bool is_periodic_timer = false, uint64_t timer_dur_ms = 0U,
+                            const std::string& active_leaf_state = "");
 
 std::string emit_c99_header(const C99EmitPlan& plan);
 std::string emit_c99_source(const C99EmitPlan& plan);

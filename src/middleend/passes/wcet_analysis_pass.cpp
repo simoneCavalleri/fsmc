@@ -25,6 +25,11 @@ bool WcetAnalysisPass::run(FsmIr& ir, DiagnosticEngine& diag) {
     }
 
     auto is_microstep_transition = [&](const TransitionEdge& t) {
+        // Sampled change-trigger edge detectors & shadow-register resets are evaluated once per
+        // discrete sampling cycle and cannot spin in zero-time Zeno cycles.
+        if (t.guard.has_value() && t.guard->find("__change_") != std::string::npos) {
+            return false;
+        }
         return ir.is_choice_node(t.source) || t.is_zero_time_eventless();
     };
 

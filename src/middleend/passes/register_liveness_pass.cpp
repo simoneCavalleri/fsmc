@@ -137,6 +137,22 @@ bool RegisterLivenessPass::run(FsmIr& ir, DiagnosticEngine& diag) {
     std::unordered_map<std::string, std::vector<std::unordered_set<std::string>>> outgoing_edge_defs;
     std::unordered_map<std::string, bool> has_guarded_outgoing;
 
+    std::unordered_set<std::string> property_vars;
+    for (const auto& prop : ir.properties) {
+        for (const auto& id : extract_identifiers(prop.raw_formula)) {
+            if (known_vars.count(id)) {
+                property_vars.insert(id);
+            }
+        }
+        if (prop.ast.has_value()) {
+            for (const auto& id : extract_identifiers(prop.ast->to_string())) {
+                if (known_vars.count(id)) {
+                    property_vars.insert(id);
+                }
+            }
+        }
+    }
+
     for (const auto& state : ir.states) {
         state_uses[state.id] = {};
         state_defs[state.id] = {};
@@ -148,11 +164,30 @@ bool RegisterLivenessPass::run(FsmIr& ir, DiagnosticEngine& diag) {
             collect_action_use_def(act, known_vars, state_uses[state.id], state_defs[state.id]);
         }
 
-        // Invariants use variables while in the state
+        // Invariants and time invariants use variables while in the state
         for (const auto& inv : state.invariants) {
             for (const auto& id : extract_identifiers(inv.to_string())) {
                 if (known_vars.count(id) && state_defs[state.id].count(id) == 0)
                     state_uses[state.id].insert(id);
+            }
+        }
+        if (state.time_invariant.has_value()) {
+            for (const auto& id : extract_identifiers(state.time_invariant->to_string())) {
+                if (known_vars.count(id) && state_defs[state.id].count(id) == 0) {
+                    state_uses[state.id].insert(id);
+                }
+            }
+        }
+
+        // Periodic do_activity_action runs while residing in the state
+        if (state.do_activity_action.has_value()) {
+            collect_action_use_def(*state.do_activity_action, known_vars, state_uses[state.id], state_defs[state.id]);
+        }
+
+        // Formal temporal properties observe variables across every state
+        for (const auto& pvar : property_vars) {
+            if (state_defs[state.id].count(pvar) == 0) {
+                state_uses[state.id].insert(pvar);
             }
         }
 

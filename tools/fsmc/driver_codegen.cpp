@@ -52,7 +52,18 @@ std::optional<int> handle_auxiliary_modes(const FsmcOptions& opts, const fsm::ir
         }
         SimulationOptions sim_opts;
         sim_opts.strict_guards = opts.strict_determinism;
-        auto report = IrSimulator::simulate_detailed(model, trace_content, std::cout, sim_opts);
+        FsmIr sim_model = model;
+        {
+            PassManager sim_pm;
+            sim_pm.add_pass(PassManager::create_pass_by_name("connective-junction-chaining"));
+            sim_pm.add_pass(PassManager::create_pass_by_name("choice-inlining"));
+            sim_pm.add_pass(PassManager::create_pass_by_name("fork-join-lowering"));
+            sim_pm.add_pass(PassManager::create_pass_by_name("orthogonal-product"));
+            sim_pm.add_pass(PassManager::create_pass_by_name("sampled-change-trigger"));
+            DiagnosticEngine sim_diag;
+            sim_pm.run(sim_model, sim_diag);
+        }
+        auto report = IrSimulator::simulate_detailed(sim_model, trace_content, std::cout, sim_opts);
         if (!opts.trace_out_file.empty()) {
             std::string write_err;
             if (!write_file_content(opts.trace_out_file, report.to_json(), write_err)) {
@@ -161,7 +172,15 @@ std::optional<int> handle_auxiliary_modes(const FsmcOptions& opts, const fsm::ir
 
     // MC/DC Test Harness Synthesis
     if (!opts.emit_test_harness.empty()) {
-        std::string harness = fsm::backend::verification::McdcHarnessGenerator::generate_gtest_harness(model);
+        std::string fsm_hdr_inc;
+        if (!opts.output_file.empty() && opts.output_file != "-" && opts.output_file != "/dev/null" &&
+            opts.target_lang != "c99" && opts.target_lang != "c") {
+            fsm_hdr_inc = fs::path(opts.output_file).filename().string();
+        }
+        const std::string effective_ns =
+            opts.ns_explicit ? opts.ns_name : (!model.package.empty() ? model.package : opts.ns_name);
+        std::string harness =
+            fsm::backend::verification::McdcHarnessGenerator::generate_gtest_harness(model, fsm_hdr_inc, effective_ns);
         std::string write_err;
         if (!write_file_content(opts.emit_test_harness, harness, write_err)) {
             std::cerr << "Error writing MC/DC test harness to '" << opts.emit_test_harness << "': " << write_err
@@ -199,6 +218,7 @@ int emit_cpp_target(const FsmcOptions& opts, const std::string& content, fsm::ir
         lowering_pm.add_pass(PassManager::create_pass_by_name("choice-inlining"));
         lowering_pm.add_pass(PassManager::create_pass_by_name("fork-join-lowering"));
         lowering_pm.add_pass(PassManager::create_pass_by_name("orthogonal-product"));
+        lowering_pm.add_pass(PassManager::create_pass_by_name("sampled-change-trigger"));
         DiagnosticEngine lowering_diag;
         if (!lowering_pm.run(model, lowering_diag)) {
             std::cerr << lowering_diag.render_to_format(diag_fmt, content);
@@ -216,7 +236,8 @@ int emit_cpp_target(const FsmcOptions& opts, const std::string& content, fsm::ir
             return 1;
         }
 
-        if (!opts.output_file.empty() && !is_stdout_path(opts.output_file)) {
+        const bool is_null_device = (opts.output_file == "/dev/null" || opts.output_file == "NUL");
+        if (!opts.output_file.empty() && !is_stdout_path(opts.output_file) && !is_null_device) {
             const fs::path out_path(opts.output_file);
             const std::string stem = out_path.stem().string();
             const fs::path c_hdr_path = out_path.parent_path() / (stem + ".h");
@@ -292,7 +313,15 @@ int emit_cpp_target(const FsmcOptions& opts, const std::string& content, fsm::ir
                 std::cerr << c99_diag.render_to_format(diag_fmt, content);
                 return 1;
             }
-            std::cout << out_code;
+            if (is_null_device) {
+                std::string write_err;
+                if (!write_file_content(opts.output_file, out_code, write_err)) {
+                    std::cerr << "Error: " << write_err << "\n";
+                    return 1;
+                }
+            } else {
+                std::cout << out_code;
+            }
         }
         return 0;
     }
@@ -303,11 +332,13 @@ int emit_cpp_target(const FsmcOptions& opts, const std::string& content, fsm::ir
     gen_opts.include_stubs = opts.include_stubs;
     gen_opts.thread_safe = opts.thread_safe;
     gen_opts.freestanding = opts.freestanding;
-    gen_opts.target_namespace = opts.ns_name;
+    gen_opts.target_namespace =
+        opts.ns_explicit ? opts.ns_name : (!model.package.empty() ? model.package : opts.ns_name);
     gen_opts.runtime_header = opts.runtime_header;
 
     if (!opts.output_file.empty() && !is_stdout_path(opts.output_file)) {
-        const bool use_split = !opts.standalone_specified;
+        const bool is_null_device = (opts.output_file == "/dev/null" || opts.output_file == "NUL");
+        const bool use_split = !opts.standalone_specified && !is_null_device;
         const fs::path fsm_path(opts.output_file);
         std::string stem = fsm_path.stem().string();
         const std::string ext = fsm_path.extension().string();

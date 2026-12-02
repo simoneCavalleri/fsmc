@@ -69,6 +69,23 @@ struct StateTimeInvariant {
      */
     [[nodiscard]] bool empty() const noexcept { return raw_expression.empty() && duration == 0; }
 
+    /**
+     * @brief Converts the invariant duration into milliseconds.
+     */
+    [[nodiscard]] std::uint64_t duration_in_ms() const noexcept {
+        switch (unit) {
+            case TimeUnit::Microseconds:
+                return duration / 1000U;
+            case TimeUnit::Seconds:
+                return duration * 1000U;
+            case TimeUnit::Minutes:
+                return duration * 60000U;
+            case TimeUnit::Milliseconds:
+            default:
+                return duration;
+        }
+    }
+
     /* implicit */ operator std::string() const { return to_string(); }
 
     bool operator==(const StateTimeInvariant& other) const noexcept;
@@ -104,19 +121,22 @@ struct StateNode {
     std::optional<std::string> parent_id;   ///< Parent state deterministic ID
     std::vector<std::string> children_ids;  ///< Ordered IDs of nested child states
     std::vector<OrthogonalRegion> orthogonal_regions;  ///< Parallel regions for orthogonal execution
+    std::vector<std::string> orthogonal_components;    ///< Active regional state names represented by a product state
     std::optional<SubmachineRef> submachine;           ///< Reusable sub-machine statechart invocation
 
-    bool is_composite{false};       ///< True if state encapsulates substates
-    bool pinned_parent{false};      ///< When true, normalize_hierarchy must not clear
-                                    ///<   parent_state (set by OrthogonalProductPass for
-                                    ///<   synthesised Cartesian product states).
-    std::string initial_sub_state;  ///< Default sub-state on hierarchical entry
-    bool has_history{false};        ///< True if shallow history pseudo-state [H] is active
-    bool has_deep_history{false};   ///< True if deep history pseudo-state [H*] is active
+    bool is_composite{false};               ///< True if state encapsulates substates
+    bool pinned_parent{false};              ///< When true, normalize_hierarchy must not clear
+                                            ///<   parent_state (set by OrthogonalProductPass for
+                                            ///<   synthesised Cartesian product states).
+    std::string initial_sub_state;          ///< Default sub-state on hierarchical entry
+    bool has_history{false};                ///< True if shallow history pseudo-state [H] is active
+    bool has_deep_history{false};           ///< True if deep history pseudo-state [H*] is active
+    std::string history_default_sub_state;  ///< Optional default substate for unvisited [H]/[H*] entry (W3C SCXML)
 
-    std::vector<ActionSignature> entry_actions;  ///< Ordered entry action signatures
-    std::vector<ActionSignature> exit_actions;   ///< Ordered exit action signatures
-    std::optional<std::string> do_activity;      ///< Async background activity (e.g., coroutine/worker)
+    std::vector<ActionSignature> entry_actions;         ///< Ordered entry action signatures
+    std::vector<ActionSignature> exit_actions;          ///< Ordered exit action signatures
+    std::optional<std::string> do_activity;             ///< Async background activity (e.g., coroutine/worker)
+    std::optional<ActionSignature> do_activity_action;  ///< Optional inline EFSM body for continuous do_activity
 
     std::vector<uint32_t> outgoing_transitions;  ///< Contiguous indices into FsmIr::transitions (O(1) graph traversal)
     std::vector<uint32_t> incoming_transitions;  ///< Contiguous indices into FsmIr::transitions (O(1) graph traversal)
@@ -182,8 +202,9 @@ struct StateNode {
                is_composite == other.is_composite && initial_sub_state == other.initial_sub_state &&
                has_history == other.has_history && has_deep_history == other.has_deep_history &&
                children_ids == other.children_ids && orthogonal_regions == other.orthogonal_regions &&
-               submachine == other.submachine && entry_actions == other.entry_actions &&
-               exit_actions == other.exit_actions && do_activity == other.do_activity &&
+               orthogonal_components == other.orthogonal_components && submachine == other.submachine &&
+               entry_actions == other.entry_actions && exit_actions == other.exit_actions &&
+               do_activity == other.do_activity && do_activity_action == other.do_activity_action &&
                time_invariant == other.time_invariant && invariants == other.invariants &&
                deferred_events == other.deferred_events && traceability_reqs == other.traceability_reqs &&
                description == other.description && outgoing_transitions == other.outgoing_transitions &&

@@ -88,10 +88,13 @@ std::string format_sysml2_action_block(const ActionSignature& act, const FsmIr& 
                 ss << " ";
             }
             first = false;
-            const std::string port =
-                (em->target_port.has_value() && !em->target_port->empty()) ? *em->target_port : "out_port";
+            const bool has_port = (em->target_port.has_value() && !em->target_port->empty());
             if (em->arguments.empty()) {
-                ss << "send new " << em->signal_name << "() via " << port << ";";
+                ss << "send new " << em->signal_name << "()";
+                if (has_port) {
+                    ss << " via " << *em->target_port;
+                }
+                ss << ";";
             } else {
                 const std::string msg_var = "msg_" + std::to_string(++msg_idx);
                 ss << "item " << msg_var << " : " << em->signal_name << " { ";
@@ -102,7 +105,11 @@ std::string format_sysml2_action_block(const ActionSignature& act, const FsmIr& 
                                                       : ("arg_" + std::to_string(i));
                     ss << "attribute :>> " << attr_name << " = " << em->arguments[i] << "; ";
                 }
-                ss << "} send " << msg_var << " via " << port << ";";
+                ss << "} send " << msg_var;
+                if (has_port) {
+                    ss << " via " << *em->target_port;
+                }
+                ss << ";";
             }
         }
     }
@@ -178,7 +185,10 @@ void emit_state(std::ostream& out, const StateNode& state, const FsmIr& model, s
     }
 
     // Do Activity
-    if (state.do_activity.has_value() && !state.do_activity->empty()) {
+    if (state.do_activity_action.has_value() &&
+        (!state.do_activity_action->assignments.empty() || !state.do_activity_action->instructions.empty())) {
+        out << pad << "    do action { " << format_sysml2_action_block(*state.do_activity_action, model) << " }\n";
+    } else if (state.do_activity.has_value() && !state.do_activity->empty()) {
         out << pad << "    do action " << *state.do_activity << ";\n";
     }
 

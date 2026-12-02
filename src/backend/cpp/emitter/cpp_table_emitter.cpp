@@ -67,16 +67,18 @@ void CppModelEmitter::emit_transition_table(std::ostream& out, const FsmIr& mode
 
     bool first_row = true;
     auto emit_single_row = [&](const std::string& src, const std::string& evt, const std::string& tgt,
-                               const std::string& act, const std::string& grd) {
+                               const std::string& act, const std::string& grd, bool is_local = false,
+                               bool is_fused = false) {
         std::string s = escape_type(src);
         std::string e = escape_type(evt);
         std::string t = escape_type(tgt);
         std::string a = (act.rfind("::", 0) == 0) ? act : resolve_action_cpp_name(act, model);
         std::string g = (grd.rfind("::", 0) == 0) ? grd : escape_cpp_keyword(grd);
+        const char* row_kind = is_fused ? "::fsm::fused_row<" : (is_local ? "::fsm::local_row<" : "::fsm::row<");
         if (!first_row) {
-            out << ",\n    ::fsm::row<" << s << ", " << e << ", " << t << ">";
+            out << ",\n    " << row_kind << s << ", " << e << ", " << t << ">";
         } else {
-            out << "\n    ::fsm::row<" << s << ", " << e << ", " << t << ">";
+            out << "\n    " << row_kind << s << ", " << e << ", " << t << ">";
             first_row = false;
         }
         if (g != "::fsm::no_guard") {
@@ -218,12 +220,31 @@ void CppModelEmitter::emit_transition_table(std::ostream& out, const FsmIr& mode
             }
         }
 
-        const auto* target_node = find_state_by_name(t.target);
-        if (target_node != nullptr && target_node->is_composite) {
-            std::vector<std::string> sub_states =
-                get_all_substates(get_all_substates, target_node->name, target_node->has_deep_history);
+        // OMG UML 2.5.1 §14.2.3.8.3: An eventless completion transition leaving a composite state that has a
+        // direct Final substate only triggers once that Final substate is reached.
+        std::string effective_source = t.source;
+        if (event_type == "::fsm::anonymous_event") {
+            const auto* src_node = find_state_by_name(t.source);
+            if (src_node != nullptr && src_node->is_composite) {
+                for (const auto& child : model.states) {
+                    if (child.parent_state == src_node->name &&
+                        (child.kind == StateKind::Final || child.name == "Final" ||
+                         child.name == (src_node->name + "_Final"))) {
+                        effective_source = child.name;
+                        break;
+                    }
+                }
+            }
+        }
 
-            if (target_node->has_history && !sub_states.empty()) {
+        const auto* target_node = find_state_by_name(t.target);
+        if (t.kind == TransitionEdgeKind::Internal) {
+            emit_internal_row(effective_source, event_type, action_type, guard_type);
+        } else if (target_node != nullptr && target_node->is_composite) {
+            const bool wants_deep = t.target_is_deep_history;
+            std::vector<std::string> sub_states = get_all_substates(get_all_substates, target_node->name, wants_deep);
+
+            if ((t.target_is_history || t.target_is_deep_history) && !sub_states.empty()) {
                 for (const auto& sub : sub_states) {
                     std::string composite_guard;
                     std::string escaped_target = escape_cpp_keyword(target_node->name);
@@ -245,24 +266,33 @@ void CppModelEmitter::emit_transition_table(std::ostream& out, const FsmIr& mode
                         composite_guard += escaped_sub;
                         composite_guard += ">";
                     }
-                    emit_single_row(t.source, event_type, sub, action_type, composite_guard);
+                    const std::string resolved_sub = find_initial_leaf_substate(find_initial_leaf_substate, sub);
+                    emit_single_row(effective_source, event_type, resolved_sub, action_type, composite_guard,
+                                    t.kind == TransitionEdgeKind::Local);
                 }
                 std::string default_sub =
-                    !target_node->initial_sub_state.empty() ? target_node->initial_sub_state : sub_states[0];
+                    !target_node->history_default_sub_state.empty()
+                        ? target_node->history_default_sub_state
+                        : (!target_node->initial_sub_state.empty() ? target_node->initial_sub_state : sub_states[0]);
                 default_sub = find_initial_leaf_substate(find_initial_leaf_substate, default_sub);
-                emit_single_row(t.source, event_type, default_sub, action_type, guard_type);
+                emit_single_row(effective_source, event_type, default_sub, action_type, guard_type,
+                                t.kind == TransitionEdgeKind::Local);
             } else if (!target_node->initial_sub_state.empty()) {
                 std::string leaf_sub =
                     find_initial_leaf_substate(find_initial_leaf_substate, target_node->initial_sub_state);
-                emit_single_row(t.source, event_type, leaf_sub, action_type, guard_type);
+                emit_single_row(effective_source, event_type, leaf_sub, action_type, guard_type,
+                                t.kind == TransitionEdgeKind::Local);
             } else {
-                emit_single_row(t.source, event_type, t.target, action_type, guard_type);
+                emit_single_row(effective_source, event_type, t.target, action_type, guard_type,
+                                t.kind == TransitionEdgeKind::Local);
             }
         } else {
             if (t.kind == TransitionEdgeKind::Internal) {
-                emit_internal_row(t.source, event_type, action_type, guard_type);
+                emit_internal_row(effective_source, event_type, action_type, guard_type);
             } else {
-                emit_single_row(t.source, event_type, t.target, action_type, guard_type);
+                const bool is_fused = !t.skip_exit_actions.empty() || !t.skip_entry_actions.empty();
+                emit_single_row(effective_source, event_type, t.target, action_type, guard_type,
+                                t.kind == TransitionEdgeKind::Local, is_fused);
             }
         }
     }

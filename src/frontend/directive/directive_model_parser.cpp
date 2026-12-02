@@ -74,13 +74,15 @@ std::optional<FormalProperty> DirectiveParser::parse_property_directive(std::str
     }
 
     FormalProperty prop;
+    std::size_t after_name_pos = std::string::npos;
     auto n_pos = str.find("name=");
     if (n_pos != std::string::npos) {
         prop.name = extract_quoted_or_word(str, n_pos + 5);
     } else {
-        auto first_space = str.find_first_of(" \t=");
-        if (first_space != std::string::npos) {
-            prop.name = trim(str.substr(0, first_space));
+        auto first_delim = str.find_first_of(" \t=:");
+        if (first_delim != std::string::npos) {
+            prop.name = trim(str.substr(0, first_delim));
+            after_name_pos = first_delim;
         } else {
             prop.name = str;
         }
@@ -102,21 +104,43 @@ std::optional<FormalProperty> DirectiveParser::parse_property_directive(std::str
         f_pos += 8;
     }
 
+    auto extract_inline_formula = [](std::string_view raw) -> std::string {
+        std::string tail = trim(raw);
+        if (tail.empty()) {
+            return {};
+        }
+        if (tail.front() == '"' || tail.front() == '\'') {
+            return extract_quoted_or_word(tail, 0);
+        }
+        // Strip trailing key=value metadata clauses (req=, desc=, kind=) if present
+        std::size_t cut = tail.size();
+        for (const char* kw : {" req=", " desc=", " kind="}) {
+            if (auto p = tail.find(kw); p != std::string::npos && p < cut) {
+                cut = p;
+            }
+        }
+        std::string formula = trim(tail.substr(0, cut));
+        if (!formula.empty() && formula.back() == ';') {
+            formula.pop_back();
+            formula = trim(formula);
+        }
+        return formula;
+    };
+
     if (f_pos != std::string::npos) {
         prop.raw_formula = extract_quoted_or_word(str, f_pos);
         prop.ast = LtlPropertyParser::parse(prop.raw_formula);
-    } else {
-        auto eq_pos = str.find('=');
-        if (eq_pos != std::string::npos) {
-            std::string after_eq = trim(str.substr(eq_pos + 1));
-            if (after_eq.rfind("formula=", 0) == std::string::npos && after_eq.rfind("ltl=", 0) == std::string::npos &&
-                after_eq.rfind("kind=", 0) == std::string::npos) {
-                prop.raw_formula = extract_quoted_or_word(str, eq_pos + 1);
+    } else if (after_name_pos != std::string::npos) {
+        std::size_t sep = after_name_pos;
+        while (sep < str.size() && (str[sep] == ' ' || str[sep] == '\t')) {
+            ++sep;
+        }
+        if (sep < str.size() && (str[sep] == ':' || str[sep] == '=')) {
+            std::string after_sep = trim(str.substr(sep + 1));
+            if (after_sep.rfind("formula=", 0) == std::string::npos &&
+                after_sep.rfind("ltl=", 0) == std::string::npos && after_sep.rfind("kind=", 0) == std::string::npos) {
+                prop.raw_formula = extract_inline_formula(after_sep);
                 if (!prop.raw_formula.empty()) {
-                    if (prop.raw_formula.back() == ';') {
-                        prop.raw_formula.pop_back();
-                        prop.raw_formula = trim(prop.raw_formula);
-                    }
                     prop.ast = LtlPropertyParser::parse(prop.raw_formula);
                 }
             }
@@ -151,18 +175,100 @@ std::optional<PortDefinition> DirectiveParser::parse_port_directive(std::string_
 
     PortDefinition port;
     auto n_pos = str.find("name=");
-    if (n_pos != std::string::npos) {
-        port.name = extract_quoted_or_word(str, n_pos + 5);
-    } else {
-        auto first_space = str.find_first_of(" \t");
-        if (first_space != std::string::npos) {
-            port.name = trim(str.substr(0, first_space));
-        } else {
-            port.name = str;
+    auto t_pos = str.find("type=");
+    auto d_pos_check = str.find("dir=");
+    if (d_pos_check == std::string::npos) {
+        d_pos_check = str.find("direction=");
+    }
+
+    bool parsed_natural_syntax = false;
+    if (n_pos == std::string::npos && t_pos == std::string::npos && d_pos_check == std::string::npos) {
+        // Strip trailing key=value metadata clauses (unit=, constraint=, min=, max=, desc=) from declaration head
+        std::size_t meta_cut = str.size();
+        for (const char* kw : {" unit=", " constraint=", " min=", " max=", " desc="}) {
+            if (auto kp = str.find(kw); kp != std::string::npos && kp < meta_cut) {
+                meta_cut = kp;
+            }
+        }
+        std::string decl = trim(str.substr(0, meta_cut));
+        if (!decl.empty() && decl.back() == ';') {
+            decl.pop_back();
+            decl = trim(decl);
+        }
+
+        // Check for optional leading direction keyword (`in`, `out`, `inout`)
+        std::string rest = decl;
+        bool has_dir_kw = false;
+        auto sp = rest.find_first_of(" \t");
+        if (sp != std::string::npos) {
+            std::string first_tok = trim(rest.substr(0, sp));
+            if (first_tok == "in" || first_tok == "out" || first_tok == "inout") {
+                port.direction = string_to_port_direction(first_tok);
+                rest = trim(rest.substr(sp + 1));
+                has_dir_kw = true;
+            }
+        }
+
+        // 1) Colon syntax: `[in|out|inout] <name> : <type>` (skipping `::` scope separators)
+        std::size_t colon_pos = std::string::npos;
+        for (std::size_t idx = 0; idx < rest.size(); ++idx) {
+            if (rest[idx] == ':') {
+                if (idx + 1 < rest.size() && rest[idx + 1] == ':') {
+                    ++idx;
+                    continue;
+                }
+                colon_pos = idx;
+                break;
+            }
+        }
+        if (colon_pos != std::string::npos) {
+            port.name = trim(rest.substr(0, colon_pos));
+            std::string type_and_def = trim(rest.substr(colon_pos + 1));
+            auto eq_pos = type_and_def.find('=');
+            std::string type_str = (eq_pos != std::string::npos) ? trim(type_and_def.substr(0, eq_pos)) : type_and_def;
+            if (eq_pos != std::string::npos) {
+                port.default_value = trim(type_and_def.substr(eq_pos + 1));
+            }
+            if (!type_str.empty()) {
+                port.type = DataType::from_string(type_str);
+            }
+            parsed_natural_syntax = !port.name.empty();
+        } else if (has_dir_kw) {
+            // 2) Positional C-style syntax: `(in|out|inout) <type> <name> [= <default>]`
+            std::string lhs = rest;
+            if (auto eq_pos = rest.find('='); eq_pos != std::string::npos) {
+                lhs = trim(rest.substr(0, eq_pos));
+                port.default_value = trim(rest.substr(eq_pos + 1));
+            }
+            auto last_sp = lhs.find_last_of(" \t");
+            if (last_sp != std::string::npos) {
+                std::string type_str = trim(lhs.substr(0, last_sp));
+                std::string name_str = trim(lhs.substr(last_sp + 1));
+                if (!type_str.empty() && !name_str.empty()) {
+                    port.type = DataType::from_string(type_str);
+                    port.name = name_str;
+                    parsed_natural_syntax = true;
+                }
+            } else if (!lhs.empty()) {
+                port.name = lhs;
+                parsed_natural_syntax = true;
+            }
         }
     }
 
-    auto t_pos = str.find("type=");
+    if (!parsed_natural_syntax) {
+        if (n_pos != std::string::npos) {
+            port.name = extract_quoted_or_word(str, n_pos + 5);
+        } else {
+            auto first_space = str.find_first_of(" \t");
+            if (first_space != std::string::npos) {
+                port.name = trim(str.substr(0, first_space));
+            } else {
+                port.name = str;
+            }
+        }
+    }
+
     if (t_pos != std::string::npos) {
         port.type = extract_quoted_or_word(str, t_pos + 5);
     }
@@ -234,18 +340,58 @@ std::optional<VariableDefinition> DirectiveParser::parse_variable_directive(std:
 
     VariableDefinition var;
     auto n_pos = str.find("name=");
-    if (n_pos != std::string::npos) {
-        var.name = extract_quoted_or_word(str, n_pos + 5);
-    } else {
-        auto first_space = str.find_first_of(" \t");
-        if (first_space != std::string::npos) {
-            var.name = trim(str.substr(0, first_space));
-        } else {
-            var.name = str;
+    auto t_pos = str.find("type=");
+    bool parsed_colon_syntax = false;
+    if (n_pos == std::string::npos && t_pos == std::string::npos) {
+        // Support SysML/UML colon declaration syntax: `@fsm:var x : int32_t = 42` or `@fsm:var x : int32_t`
+        std::size_t colon_pos = std::string::npos;
+        for (std::size_t idx = 0; idx < str.size(); ++idx) {
+            if (str[idx] == ':') {
+                if (idx + 1 < str.size() && str[idx + 1] == ':') {
+                    ++idx;  // Skip C++ scope separator `::`
+                    continue;
+                }
+                colon_pos = idx;
+                break;
+            }
+        }
+        if (colon_pos != std::string::npos) {
+            var.name = trim(str.substr(0, colon_pos));
+            std::string rhs = trim(str.substr(colon_pos + 1));
+            if (!rhs.empty() && rhs.back() == ';') {
+                rhs.pop_back();
+                rhs = trim(rhs);
+            }
+            const std::size_t eq_pos = rhs.find('=');
+            if (eq_pos != std::string::npos) {
+                std::string type_str = trim(rhs.substr(0, eq_pos));
+                std::string init_str = trim(rhs.substr(eq_pos + 1));
+                if (!type_str.empty()) {
+                    var.type = DataType::from_string(type_str);
+                }
+                if (!init_str.empty()) {
+                    var.initial_value = init_str;
+                }
+            } else if (!rhs.empty()) {
+                var.type = DataType::from_string(rhs);
+            }
+            parsed_colon_syntax = true;
         }
     }
 
-    auto t_pos = str.find("type=");
+    if (!parsed_colon_syntax) {
+        if (n_pos != std::string::npos) {
+            var.name = extract_quoted_or_word(str, n_pos + 5);
+        } else {
+            auto first_space = str.find_first_of(" \t");
+            if (first_space != std::string::npos) {
+                var.name = trim(str.substr(0, first_space));
+            } else {
+                var.name = str;
+            }
+        }
+    }
+
     if (t_pos != std::string::npos) {
         var.type = extract_quoted_or_word(str, t_pos + 5);
     }
@@ -278,7 +424,8 @@ std::optional<VariableDefinition> DirectiveParser::parse_variable_directive(std:
                 var.initial_value = "\"" + var.initial_value + "\"";
             }
         }
-    } else if (!var.type.is_primitive() || var.type.primitive() == ir::PrimitiveTypeKind::String) {
+    } else if (!parsed_colon_syntax &&
+               (!var.type.is_primitive() || var.type.primitive() == ir::PrimitiveTypeKind::String)) {
         var.initial_value.clear();
     }
 

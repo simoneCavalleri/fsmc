@@ -1596,19 +1596,19 @@ package StandardV2Pkg {
     EXPECT_EQ(model.variables[0].name, "count");
     EXPECT_EQ(model.variables[0].initial_value, "0");
 
-    // assign pwm_duty := compute_pwm(temp_c); & assign count := count + 1;
+    // assign pwm_duty := compute_pwm(temp_c); & assign count := count + 1; (preserved in imperative order)
     ASSERT_EQ(model.transitions.size(), 3u);
     const auto& t_step = model.transitions[1];
     ASSERT_TRUE(t_step.transition_action.has_value());
-    ASSERT_EQ(t_step.transition_action->instructions.size(), 1u);
+    ASSERT_EQ(t_step.transition_action->instructions.size(), 2u);
     ASSERT_TRUE(std::holds_alternative<ActionCallOp>(t_step.transition_action->instructions[0].op));
     const auto& call = std::get<ActionCallOp>(t_step.transition_action->instructions[0].op);
     EXPECT_EQ(call.function_name, "compute_pwm");
     ASSERT_TRUE(call.result_target.has_value());
     EXPECT_EQ(call.result_target->name, "pwm_duty");
     EXPECT_EQ(call.result_target->scope, LValueScope::OutPort);
-    ASSERT_EQ(t_step.transition_action->assignments.size(), 1u);
-    EXPECT_EQ(t_step.transition_action->assignments[0].target.name, "count");
+    ASSERT_TRUE(std::holds_alternative<StoreOp>(t_step.transition_action->instructions[1].op));
+    EXPECT_EQ(std::get<StoreOp>(t_step.transition_action->instructions[1].op).target.name, "count");
 
     // accept after 150 [ms]
     const auto& t_to = model.transitions[2];
@@ -2080,6 +2080,78 @@ package BatterySafety {
     ASSERT_EQ(reparsed.transitions.size(), 2U);
     EXPECT_EQ(reparsed.transitions[0].priority, 5U);
     EXPECT_EQ(reparsed.transitions[1].priority, 10U);
+}
+
+/**
+ * @brief Test Intent: Verify multi-machine SysML v2 files default to the first state def with a W_MULTI_STATE_DEF
+ * warning instead of merging states across machines.
+ */
+TEST(Sysml2ParserTest, MultiMachineFile_DefaultsToFirstWithWarning) {
+    const std::string sysml = R"(
+package MultiPkg {
+    attribute def EvGo;
+    state def MachineA {
+        entry; then A1;
+        state A1;
+        state A2;
+        transition first A1 accept EvGo then A2;
+    }
+    state def MachineB {
+        entry; then B1;
+        state B1;
+        state B2;
+        transition first B1 accept EvGo then B2;
+    }
+}
+)";
+    Sysml2Parser parser;
+    FsmIr ir;
+    fsm::diagnostic::DiagnosticEngine diag;
+    ASSERT_TRUE(parser.parse(sysml, ir, diag));
+    EXPECT_EQ(ir.name, "MachineA");
+    EXPECT_NE(ir.find_state("A1"), nullptr);
+    EXPECT_EQ(ir.find_state("B1"), nullptr);
+
+    bool found_warn = false;
+    for (const auto& d : diag.get_diagnostics()) {
+        if (d.code == "W_MULTI_STATE_DEF") {
+            found_warn = true;
+            break;
+        }
+    }
+    EXPECT_TRUE(found_warn);
+}
+
+/**
+ * @brief Test Intent: Verify `in port s : PortDef;` inside `state def` materializes `PortDef` as a struct
+ * TypeDefinition in `custom_types` so C++ and C99 codegen compile cleanly.
+ */
+TEST(Sysml2ParserTest, PortDefInsideStateDef_MaterializesStructType) {
+    const std::string sysml = R"(
+package PortStructPkg {
+    private import ScalarValues::*;
+    port def SensorP {
+        attribute temp : Integer;
+    }
+    attribute def EvSample;
+    state def SensorFsm {
+        in port s : SensorP;
+        entry; then Safe;
+        state Safe;
+        state Hazard;
+        transition first Safe accept EvSample if s.temp > 100 then Hazard;
+    }
+}
+)";
+    Sysml2Parser parser;
+    FsmIr ir;
+    fsm::diagnostic::DiagnosticEngine diag;
+    ASSERT_TRUE(parser.parse(sysml, ir, diag)) << diag.render_to_string();
+    const auto* td = ir.find_type("SensorP");
+    ASSERT_NE(td, nullptr);
+    EXPECT_EQ(td->kind, TypeKind::Struct);
+    ASSERT_EQ(td->fields.size(), 1U);
+    EXPECT_EQ(td->fields[0].name, "temp");
 }
 
 }  // namespace

@@ -346,3 +346,594 @@ int main(void) {
 
     fs::remove_all(tmp_dir);
 }
+
+/**
+ * @brief Verify C99 backend expands compound guards, synthesizes symbolic guard callbacks, runs native zero-heap
+ *        deferred event recall, and omits #include "<prefix>.h" in single-TU stdout emit().
+ */
+TEST(C99Backend, CompoundGuardsDeferredRecallAndSingleTuEmit_StrictC99) {
+    FsmIr ir;
+    ir.name = "C99AuditFsm";
+    ir.initial_state = "Busy";
+
+    ir.add_state("Busy");
+    ir.add_state("Ready");
+    ir.add_state("Done");
+    ir.find_state_mut("Busy")->deferred_events.push_back("Work");
+
+    ir.add_signal(SignalDefinition("Finish"));
+    ir.add_signal(SignalDefinition("Work"));
+    ir.add_guard("g_ok", "", "", "");
+    ir.add_guard("g_safe", "", "", "");
+
+    {
+        TransitionEdge t("Busy", "Ready", "Finish");
+        t.set_guard("fsm::and_<g_ok, g_safe>");
+        ir.add_transition(std::move(t));
+    }
+    {
+        TransitionEdge t("Ready", "Done", "Work");
+        ir.add_transition(std::move(t));
+    }
+
+    auto pm = fsm::middleend::PassManager::create_lowering_pipeline(TargetCapabilities::c99_baremetal());
+    fsm::diagnostic::DiagnosticEngine diag;
+    ASSERT_TRUE(pm.run(ir, diag));
+
+    C99CodegenBackend backend;
+    const std::string single_tu = backend.emit(ir, diag);
+    EXPECT_FALSE(diag.has_errors());
+    EXPECT_EQ(single_tu.find("#include \"c99_audit_fsm.h\""), std::string::npos);
+    EXPECT_NE(single_tu.find("bool (*g_ok)(void* user_data);"), std::string::npos);
+    EXPECT_NE(single_tu.find("bool (*g_safe)(void* user_data);"), std::string::npos);
+    EXPECT_EQ(single_tu.find("fsm::and_"), std::string::npos);
+    EXPECT_NE(single_tu.find("deferred_queue"), std::string::npos);
+    EXPECT_NE(single_tu.find("c99_audit_fsm_recall_deferred"), std::string::npos);
+
+    const std::string cc = find_c_compiler();
+    if (cc.empty()) {
+        return;
+    }
+
+    namespace fs = std::filesystem;
+    const fs::path tmp_dir = fs::temp_directory_path() / "fsmc_c99_guards_deferred_test";
+    fs::create_directories(tmp_dir);
+    const auto bundle = backend.emit_bundle(ir, diag);
+    {
+        std::ofstream hf(tmp_dir / "c99_audit_fsm.h");
+        hf << bundle.header;
+        std::ofstream cf(tmp_dir / "c99_audit_fsm.c");
+        cf << bundle.source;
+        std::ofstream mf(tmp_dir / "main.c");
+        mf << R"c(
+#include <assert.h>
+#include <stdbool.h>
+#include "c99_audit_fsm.h"
+
+static bool cb_ok(void* ud) { (void)ud; return true; }
+static bool cb_safe(void* ud) { (void)ud; return true; }
+
+int main(void) {
+    c99_audit_fsm_fsm_t fsm;
+    c99_audit_fsm_services_t srv = { NULL, cb_ok, cb_safe };
+    c99_audit_fsm_init_with_services(&fsm, &srv);
+    assert(c99_audit_fsm_current_state(&fsm) == C99_AUDIT_FSM_STATE_BUSY);
+    assert(c99_audit_fsm_dispatch_work(&fsm, NULL, NULL) == C99_AUDIT_FSM_STATUS_OK);
+    assert(c99_audit_fsm_current_state(&fsm) == C99_AUDIT_FSM_STATE_BUSY);
+    assert(c99_audit_fsm_dispatch_finish(&fsm, NULL, NULL) == C99_AUDIT_FSM_STATUS_OK);
+    assert(c99_audit_fsm_current_state(&fsm) == C99_AUDIT_FSM_STATE_DONE);
+    return 0;
+}
+)c";
+    }
+
+    const fs::path bin = tmp_dir / "deferred_runner";
+    const std::string cmd = cc + " -std=c99 -Wall -Wextra -Werror -pedantic -I\"" + tmp_dir.string() + "\" \"" +
+                            (tmp_dir / "c99_audit_fsm.c").string() + "\" \"" + (tmp_dir / "main.c").string() +
+                            "\" -o \"" + bin.string() + "\"";
+    ASSERT_EQ(std::system(cmd.c_str()), 0) << "Strict C99 compile failed:\n" << cmd;
+    ASSERT_EQ(std::system(("\"" + bin.string() + "\"").c_str()), 0);
+    fs::remove_all(tmp_dir);
+}
+
+/**
+ * @brief Verify C99 backend escapes reserved C99/C++ keywords, translates qualified enum literals (Mode::Off),
+ *        and preserves queued deferred events across save/restore snapshots.
+ */
+TEST(C99Backend, KeywordEscapingQualifiedEnumsAndDeferredSnapshot_StrictC99) {
+    FsmIr ir;
+    ir.name = "ModeSnap";
+    ir.initial_state = "Busy";
+
+    TypeDefinition mode_en("Mode", TypeKind::Enum);
+    mode_en.add_literal("Off", 0);
+    mode_en.add_literal("Auto", 1);
+    ir.add_type(std::move(mode_en));
+
+    ir.add_port(PortDefinition("default", "int32_t", PortDirection::Out));
+    ir.add_variable(VariableDefinition("register", "int32_t", "0"));
+    ir.add_variable(VariableDefinition("mode", "Mode", "Mode::Off"));
+
+    ir.add_state("Busy");
+    ir.find_state_mut("Busy")->deferred_events.push_back("Work");
+    ir.add_state("Ready");
+    ir.add_state("Done");
+    ir.add_signal(SignalDefinition("Finish"));
+    ir.add_signal(SignalDefinition("Work"));
+
+    {
+        ActionSignature act("set_auto");
+        act.assignments.emplace_back(LValueTarget("mode", LValueScope::Register), "Mode::Auto");
+        act.assignments.emplace_back(LValueTarget("default", LValueScope::OutPort), "1");
+        TransitionEdge t("Busy", "Ready", "Finish");
+        t.set_guard("mode == Mode::Off");
+        t.transition_action = std::move(act);
+        ir.add_transition(std::move(t));
+    }
+    {
+        TransitionEdge t("Ready", "Done", "Work");
+        ir.add_transition(std::move(t));
+    }
+
+    auto pm = fsm::middleend::PassManager::create_lowering_pipeline(TargetCapabilities::c99_baremetal());
+    fsm::diagnostic::DiagnosticEngine diag;
+    ASSERT_TRUE(pm.run(ir, diag));
+
+    C99CodegenBackend backend;
+    const auto bundle = backend.emit_bundle(ir, diag);
+    ASSERT_FALSE(diag.has_errors());
+    EXPECT_EQ(bundle.source.find("Mode::"), std::string::npos);
+    EXPECT_NE(bundle.header.find("default_"), std::string::npos);
+    EXPECT_NE(bundle.header.find("register_"), std::string::npos);
+
+    const std::string cc = find_c_compiler();
+    if (cc.empty()) {
+        return;
+    }
+
+    namespace fs = std::filesystem;
+    const fs::path tmp_dir = fs::temp_directory_path() / "fsmc_c99_kw_enum_snap_test";
+    fs::create_directories(tmp_dir);
+    {
+        std::ofstream hf(tmp_dir / "mode_snap.h");
+        hf << bundle.header;
+        std::ofstream cf(tmp_dir / "mode_snap.c");
+        cf << bundle.source;
+        std::ofstream mf(tmp_dir / "main.c");
+        mf << R"c(
+#include <assert.h>
+#include <stdint.h>
+#include "mode_snap.h"
+
+int main(void) {
+    mode_snap_fsm_t f1, f2;
+    uint8_t buf[512];
+    size_t w = 0U, r = 0U;
+    mode_snap_init(&f1);
+    mode_snap_init(&f2);
+    assert(f1.regs.mode == MODE_SNAP_MODE_OFF);
+    assert(mode_snap_dispatch_work(&f1, NULL, NULL) == MODE_SNAP_STATUS_OK);
+    assert(f1.deferred_count == 1U);
+    assert(mode_snap_save_snapshot(&f1, buf, sizeof(buf), &w));
+    assert(mode_snap_restore_snapshot(&f2, buf, w, &r));
+    assert(f2.deferred_count == 1U);
+    assert(mode_snap_dispatch_finish(&f2, NULL, NULL) == MODE_SNAP_STATUS_OK);
+    assert(mode_snap_current_state(&f2) == MODE_SNAP_STATE_DONE);
+    assert(f2.regs.mode == MODE_SNAP_MODE_AUTO);
+    return 0;
+}
+)c";
+    }
+
+    const fs::path bin = tmp_dir / "runner";
+    const std::string cmd = cc + " -std=c99 -Wall -Wextra -Werror -pedantic -I\"" + tmp_dir.string() + "\" \"" +
+                            (tmp_dir / "mode_snap.c").string() + "\" \"" + (tmp_dir / "main.c").string() + "\" -o \"" +
+                            bin.string() + "\"";
+    ASSERT_EQ(std::system(cmd.c_str()), 0) << "Strict C99 compile failed:\n" << cmd;
+    ASSERT_EQ(std::system(("\"" + bin.string() + "\"").c_str()), 0);
+    fs::remove_all(tmp_dir);
+}
+
+/**
+ * @brief Regression (BUG-33 & BUG-35): Pure-C99 resolves multi-level composite initial states, runs full
+ * ancestor-to-leaf entry/exit LCA cascades, inherits composite outgoing transitions, and supports zero-heap
+ * `const char*` String ports/registers with safe `strcmp` comparisons.
+ */
+TEST(C99BackendTest, MultiLevelHierarchyLcaAndZeroHeapStrings_CompileAndExecute) {
+    FsmIr ir;
+    ir.name = "HierStrCtrl";
+    ir.initial_state = "Outer";
+    ir.add_port(PortDefinition("label", DataType::string(), PortDirection::In));
+    ir.add_variable(VariableDefinition("x", DataType::uint32(), "0"));
+    ir.add_variable(VariableDefinition("saved", DataType::string(), "\"init\""));
+    ir.add_event("Go");
+    ir.add_event("Abort");
+
+    auto make_add = [](const std::string& name, const std::string& delta) {
+        ActionSignature a(name);
+        a.assignments.emplace_back(LValueTarget("x", LValueScope::Register), "x + " + delta);
+        return a;
+    };
+
+    auto& outer = ir.add_state("Outer");
+    outer.is_composite = true;
+    outer.initial_sub_state = "Mid";
+    outer.entry_actions.push_back(make_add("enter_outer", "1"));
+    outer.exit_actions.push_back(make_add("exit_outer", "1000"));
+
+    auto& mid = ir.add_state("Mid", "Outer");
+    mid.is_composite = true;
+    mid.initial_sub_state = "Leaf";
+    mid.entry_actions.push_back(make_add("enter_mid", "10"));
+
+    auto& leaf = ir.add_state("Leaf", "Mid");
+    leaf.entry_actions.push_back(make_add("enter_leaf", "100"));
+
+    auto& leaf2 = ir.add_state("Leaf2", "Mid");
+    leaf2.entry_actions.push_back(make_add("enter_leaf2", "200"));
+
+    ir.add_state("Aborted");
+
+    TransitionEdge go("Leaf", "Leaf2", "Go");
+    go.guard = "label == \"go\"";
+    ActionSignature save_lbl("save_lbl");
+    save_lbl.assignments.emplace_back(LValueTarget("saved", LValueScope::Register), "label");
+    go.transition_action = save_lbl;
+    ir.add_transition(go);
+    ir.add_transition(TransitionEdge("Outer", "Aborted", "Abort"));
+
+    C99GeneratorOptions opts;
+    opts.header_include = "hier_str.h";
+    C99CodegenBackend backend(opts);
+    fsm::diagnostic::DiagnosticEngine diag;
+    const auto bundle = backend.emit_bundle(ir, diag);
+    ASSERT_FALSE(diag.has_errors()) << diag.render_to_string();
+    EXPECT_NE(bundle.header.find("const char* label;"), std::string::npos);
+    EXPECT_NE(bundle.source.find("_str_eq("), std::string::npos);
+
+    const std::string cc = find_c_compiler();
+    if (cc.empty()) {
+        return;
+    }
+
+    namespace fs = std::filesystem;
+    const fs::path tmp_dir = fs::temp_directory_path() / "fsmc_c99_hier_str_test";
+    fs::create_directories(tmp_dir);
+    {
+        std::ofstream hf(tmp_dir / "hier_str.h");
+        hf << bundle.header;
+        std::ofstream cf(tmp_dir / "hier_str.c");
+        cf << bundle.source;
+        std::ofstream mf(tmp_dir / "main.c");
+        mf << R"c(
+#include <assert.h>
+#include <string.h>
+#include "hier_str.h"
+
+int main(void) {
+    hier_str_ctrl_fsm_t sm;
+    hier_str_ctrl_in_ports_t in_p;
+    hier_str_ctrl_init(&sm);
+    assert(hier_str_ctrl_current_state(&sm) == HIER_STR_CTRL_STATE_LEAF);
+    assert(sm.regs.x == 111U);
+    assert(strcmp(sm.regs.saved, "init") == 0);
+
+    in_p.label = "nope";
+    assert(hier_str_ctrl_dispatch_go(&sm, &in_p, NULL) == HIER_STR_CTRL_STATUS_GUARD_REJECTED);
+    assert(hier_str_ctrl_current_state(&sm) == HIER_STR_CTRL_STATE_LEAF);
+
+    in_p.label = "go";
+    assert(hier_str_ctrl_dispatch_go(&sm, &in_p, NULL) == HIER_STR_CTRL_STATUS_OK);
+    assert(hier_str_ctrl_current_state(&sm) == HIER_STR_CTRL_STATE_LEAF2);
+    assert(sm.regs.x == 311U);
+    assert(strcmp(sm.regs.saved, "go") == 0);
+
+    assert(hier_str_ctrl_dispatch_abort(&sm, &in_p, NULL) == HIER_STR_CTRL_STATUS_OK);
+    assert(hier_str_ctrl_current_state(&sm) == HIER_STR_CTRL_STATE_ABORTED);
+    assert(sm.regs.x == 1311U);
+    return 0;
+}
+)c";
+    }
+
+    const fs::path bin = tmp_dir / "runner";
+    const std::string cmd = cc + " -std=c99 -Wall -Wextra -Werror -pedantic -I\"" + tmp_dir.string() + "\" \"" +
+                            (tmp_dir / "hier_str.c").string() + "\" \"" + (tmp_dir / "main.c").string() + "\" -o \"" +
+                            bin.string() + "\"";
+    ASSERT_EQ(std::system(cmd.c_str()), 0) << "Strict C99 compile failed:\n" << cmd;
+    ASSERT_EQ(std::system(("\"" + bin.string() + "\"").c_str()), 0);
+    fs::remove_all(tmp_dir);
+}
+
+/**
+ * @brief Regression (BUG-55 & BUG-57): Pure-C99 expands symbolic guards inside compound boolean expressions
+ * inline instead of emitting NULL service callbacks, and executes inline `do_activity_action` in `*_step()`.
+ */
+TEST(C99BackendTest, CompoundSymbolicGuardsAndInlineDoActivity_CompileAndExecute) {
+    FsmIr ir;
+    ir.name = "CmpDoCtrl";
+    ir.initial_state = "Idle";
+    ir.add_port(PortDefinition("x", DataType::int32(), PortDirection::In));
+    ir.add_variable(VariableDefinition("y", DataType::int32(), "10"));
+    ir.add_variable(VariableDefinition("ticks", DataType::int32(), "0"));
+    ir.add_event("EvGo");
+
+    ir.add_guard("x_gt_5", "", std::string("x > 5"), std::string("x > 5"));
+    ir.add_guard("y_eq_10", "", std::string("y == 10"), std::string("y == 10"));
+
+    ir.add_state("Idle");
+    auto& active = ir.add_state("Active");
+    active.do_activity = "Active_do";
+    ActionSignature do_sig("Active_do");
+    do_sig.assignments.emplace_back(LValueTarget("ticks", LValueScope::Register), "ticks + 1");
+    active.do_activity_action = std::move(do_sig);
+
+    TransitionEdge tr("Idle", "Active", "EvGo");
+    tr.set_guard("x_gt_5 && y_eq_10");
+    ir.add_transition(std::move(tr));
+
+    C99GeneratorOptions opts;
+    opts.header_include = "cmp_do.h";
+    C99CodegenBackend backend(opts);
+    fsm::diagnostic::DiagnosticEngine diag;
+    const auto bundle = backend.emit_bundle(ir, diag);
+    ASSERT_FALSE(diag.has_errors()) << diag.render_to_string();
+    EXPECT_EQ(bundle.source.find("fsm->services.x_gt_5"), std::string::npos);
+    EXPECT_NE(bundle.source.find("in_val.x > 5"), std::string::npos);
+    EXPECT_NE(bundle.source.find("fsm->regs.y == 10"), std::string::npos);
+
+    const std::string cc = find_c_compiler();
+    if (cc.empty()) {
+        return;
+    }
+
+    namespace fs = std::filesystem;
+    const fs::path tmp_dir = fs::temp_directory_path() / "fsmc_c99_cmp_do_test";
+    fs::create_directories(tmp_dir);
+    {
+        std::ofstream(tmp_dir / "cmp_do.h") << bundle.header;
+        std::ofstream(tmp_dir / "cmp_do.c") << bundle.source;
+        std::ofstream(tmp_dir / "main.c") << R"c(
+#include <assert.h>
+#include <string.h>
+#include "cmp_do.h"
+int main(void) {
+    cmp_do_ctrl_fsm_t sm;
+    cmp_do_ctrl_in_ports_t in_p;
+    memset(&in_p, 0, sizeof(in_p));
+    in_p.x = 20;
+    cmp_do_ctrl_init(&sm);
+    assert(cmp_do_ctrl_dispatch_ev_go(&sm, &in_p, NULL) == CMP_DO_CTRL_STATUS_OK);
+    assert(cmp_do_ctrl_current_state(&sm) == CMP_DO_CTRL_STATE_ACTIVE);
+    cmp_do_ctrl_step(&sm, &in_p, NULL);
+    cmp_do_ctrl_step(&sm, &in_p, NULL);
+    assert(sm.regs.ticks == 2);
+    return 0;
+}
+)c";
+    }
+    const fs::path bin = tmp_dir / "runner";
+    const std::string cmd = cc + " -std=c99 -Wall -Wextra -Werror -pedantic -I\"" + tmp_dir.string() + "\" \"" +
+                            (tmp_dir / "cmp_do.c").string() + "\" \"" + (tmp_dir / "main.c").string() + "\" -o \"" +
+                            bin.string() + "\"";
+    ASSERT_EQ(std::system(cmd.c_str()), 0) << "Strict C99 compile failed:\n" << cmd;
+    ASSERT_EQ(std::system(("\"" + bin.string() + "\"").c_str()), 0);
+    fs::remove_all(tmp_dir);
+}
+
+/**
+ * @brief Regression (BUG-86 & BUG-88): Pure-C99 latches actuator `out_ports` across `tick`/`dispatch`,
+ * exposes `_init_with_ports`, and preserves `composite_elapsed_ms` + `invariant_violated` across snapshots.
+ */
+TEST(C99Backend, OutPortsLatchingInitWithPortsAndCompositeSnapshot_StrictC99) {
+    const std::string cc = find_c_compiler();
+    if (cc.empty()) {
+        GTEST_SKIP() << "No C compiler found on PATH";
+    }
+
+    FsmIr ir;
+    ir.name = "LatchSnapFsm";
+    ir.initial_state = "Active";
+    ir.add_port(PortDefinition("pwm", DataType::int32(), PortDirection::Out));
+    ir.add_port(PortDefinition("hb", DataType::int32(), PortDirection::Out));
+    ir.add_variable(VariableDefinition("ticks", DataType::int32(), "0"));
+
+    auto& active = ir.add_state("Active");
+    active.is_composite = true;
+    active.initial_sub_state = "S1";
+    active.time_invariant = StateTimeInvariant("stay", TimeInvariantOp::LessEqual, 80, TimeUnit::Milliseconds);
+    ActionSignature init_act("InitPwm");
+    init_act.assignments.emplace_back("pwm", "15");
+    active.entry_actions.push_back(init_act);
+
+    auto& s1 = ir.add_state("S1", "Active");
+    ActionSignature do_act("S1Do");
+    do_act.assignments.emplace_back("ticks", "ticks + 1");
+    do_act.assignments.emplace_back("hb", "ticks * 10");
+    s1.do_activity = "S1Do";
+    s1.do_activity_action = do_act;
+
+    ir.add_state("S2", "Active");
+    ir.add_state("TimedOut");
+    ir.add_signal(SignalDefinition("EvSub"));
+    ir.add_signal(SignalDefinition("EvEscape"));
+
+    TransitionEdge sub_tr("S1", "S2", "EvSub");
+    ActionSignature set_pwm("SetPwm");
+    set_pwm.assignments.emplace_back("pwm", "80");
+    sub_tr.transition_action = set_pwm;
+    ir.add_transition(sub_tr);
+
+    ir.add_transition(TransitionEdge("Active", "TimedOut", "EvEscape"));
+    TransitionEdge t_to("Active", "TimedOut", "after_100ms");
+    t_to.trigger = TimeTrigger(TimeTriggerKind::After, 100, TimeUnit::Milliseconds);
+    ir.add_transition(t_to);
+
+    const auto bundle = C99Generator::generate(ir);
+    namespace fs = std::filesystem;
+    const fs::path tmp_dir = fs::temp_directory_path() / "fsmc_c99_latch_snap_test";
+    fs::create_directories(tmp_dir);
+    {
+        std::ofstream(tmp_dir / "latch_snap_fsm.h") << bundle.header;
+        std::ofstream(tmp_dir / "latch_snap_fsm.c") << bundle.source;
+        std::ofstream(tmp_dir / "main.c") << R"c(
+#include <assert.h>
+#include <string.h>
+#include "latch_snap_fsm.h"
+int main(void) {
+    latch_snap_fsm_fsm_t sm, restored;
+    latch_snap_fsm_in_ports_t in_p;
+    latch_snap_fsm_out_ports_t out_p;
+    uint8_t buf[256];
+    size_t written = 0U, read_b = 0U;
+    memset(&in_p, 0, sizeof(in_p));
+    memset(&out_p, 0, sizeof(out_p));
+    memset(&restored, 0, sizeof(restored));
+
+    latch_snap_fsm_init_with_ports(&sm, &in_p, &out_p);
+    assert(out_p.pwm == 15);
+    latch_snap_fsm_tick(&sm, 60U, &in_p, &out_p);
+    assert(out_p.pwm == 15 && out_p.hb == 10);
+
+    latch_snap_fsm_dispatch_ev_sub(&sm, &in_p, &out_p);
+    assert(out_p.pwm == 80 && out_p.hb == 10);
+    latch_snap_fsm_tick(&sm, 30U, &in_p, &out_p);
+    assert(out_p.pwm == 80);
+    assert(latch_snap_fsm_has_invariant_violation(&sm));
+
+    assert(latch_snap_fsm_save_snapshot(&sm, buf, sizeof(buf), &written));
+    assert(latch_snap_fsm_restore_snapshot(&restored, buf, written, &read_b));
+    assert(latch_snap_fsm_has_invariant_violation(&restored));
+    latch_snap_fsm_tick(&restored, 15U, &in_p, &out_p);
+    assert(latch_snap_fsm_current_state(&restored) == LATCH_SNAP_FSM_STATE_TIMED_OUT);
+    return 0;
+}
+)c";
+    }
+    const fs::path bin = tmp_dir / "runner";
+    const std::string cmd = cc + " -std=c99 -Wall -Wextra -Werror -pedantic -I\"" + tmp_dir.string() + "\" \"" +
+                            (tmp_dir / "latch_snap_fsm.c").string() + "\" \"" + (tmp_dir / "main.c").string() +
+                            "\" -o \"" + bin.string() + "\"";
+    ASSERT_EQ(std::system(cmd.c_str()), 0) << "Strict C99 compile failed:\n" << cmd;
+    ASSERT_EQ(std::system(("\"" + bin.string() + "\"").c_str()), 0);
+    fs::remove_all(tmp_dir);
+}
+
+/**
+ * @brief Regression (BUG-105): Pure-C99 executes do_activity_action along the full active composite
+ * ancestor chain (outer-to-inner) on tick/step, not only the leaf state.
+ */
+TEST(C99BackendTest, HierarchicalDoActivity_ExecutesCompositeAncestorAndSubstate) {
+    FsmIr ir;
+    ir.name = "HierDoC99";
+    ir.initial_state = "Outer";
+    ir.add_variable(VariableDefinition("outer_ticks", DataType::int32(), "0"));
+    ir.add_variable(VariableDefinition("sub_ticks", DataType::int32(), "0"));
+
+    StateNode outer("Outer");
+    outer.is_composite = true;
+    outer.initial_sub_state = "Sub1";
+    ActionSignature outer_do("Outer_do");
+    outer_do.assignments.emplace_back(LValueTarget("outer_ticks", LValueScope::Register), "outer_ticks + 10");
+    outer.do_activity = "Outer_do";
+    outer.do_activity_action = std::move(outer_do);
+    ir.add_state(std::move(outer));
+
+    StateNode sub1("Sub1", "", "Outer");
+    ActionSignature sub_do("Sub1_do");
+    sub_do.assignments.emplace_back(LValueTarget("sub_ticks", LValueScope::Register), "sub_ticks + 1");
+    sub1.do_activity = "Sub1_do";
+    sub1.do_activity_action = std::move(sub_do);
+    ir.add_state(std::move(sub1));
+
+    const auto out = C99Generator::generate(ir);
+    const auto step_pos = out.source.find("hier_do_c99_step(");
+    ASSERT_NE(step_pos, std::string::npos);
+    const auto case_pos = out.source.find("case HIER_DO_C99_STATE_SUB1:", step_pos);
+    ASSERT_NE(case_pos, std::string::npos) << out.source.substr(step_pos);
+    const auto break_pos = out.source.find("break;", case_pos);
+    ASSERT_NE(break_pos, std::string::npos);
+    const std::string sub1_case = out.source.substr(case_pos, break_pos - case_pos);
+    EXPECT_NE(sub1_case.find("outer_ticks"), std::string::npos) << sub1_case;
+    EXPECT_NE(sub1_case.find("sub_ticks"), std::string::npos) << sub1_case;
+}
+
+/**
+ * @brief Regression (BUG-114 & BUG-116): Pure-C99 enforces SignalDefinition::validators in event dispatchers
+ * and tracks per-region ortho_elapsed_ms[] so sibling region transitions do not starve orthogonal timers.
+ */
+TEST(C99BackendTest, SignalValidatorsAndOrthogonalTimers_EnforcedInGeneratedC99) {
+    FsmIr ir;
+    ir.name = "ValOrthoC99";
+    ir.initial_state = "Working_W1_W2";
+    ir.add_variable(VariableDefinition("cur_rpm", DataType::int32(), "0"));
+
+    SignalDefinition sig("EvSetSpeed");
+    sig.attributes.emplace_back("rpm", DataType::int32());
+    sig.validators.push_back("rpm >= 0 && rpm <= 5000");
+    ir.add_signal(std::move(sig));
+
+    StateNode w1w2("Working_W1_W2");
+    w1w2.orthogonal_components = {"W1", "Region1", "W2", "Region2"};
+    ir.add_state(std::move(w1w2));
+    StateNode d1w2("Working_D1_W2");
+    d1w2.orthogonal_components = {"D1", "Region1", "W2", "Region2"};
+    ir.add_state(std::move(d1w2));
+    StateNode d1d2("Working_D1_D2");
+    d1d2.orthogonal_components = {"D1", "Region1", "D2", "Region2"};
+    ir.add_state(std::move(d1d2));
+
+    TransitionEdge t1("Working_W1_W2", "Working_D1_W2", "");
+    t1.trigger = TimeTrigger(TimeTriggerKind::After, 50, TimeUnit::Milliseconds);
+    ir.add_transition(std::move(t1));
+
+    TransitionEdge t2("Working_D1_W2", "Working_D1_D2", "");
+    t2.trigger = TimeTrigger(TimeTriggerKind::After, 100, TimeUnit::Milliseconds);
+    ir.add_transition(std::move(t2));
+
+    ActionSignature set_rpm("set_rpm");
+    set_rpm.assignments.emplace_back(LValueTarget("cur_rpm", LValueScope::Register), "event.rpm");
+    ir.add_transition(TransitionEdge("Working_W1_W2", "Working_W1_W2", "EvSetSpeed", std::nullopt, std::move(set_rpm),
+                                     "", TransitionEdgeKind::Internal, 0));
+
+    const auto out = C99Generator::generate(ir);
+    EXPECT_NE(out.header.find("uint64_t ortho_elapsed_ms["), std::string::npos) << out.header;
+    EXPECT_NE(out.source.find("if (!(ev_rpm >= 0 && ev_rpm <= 5000))"), std::string::npos) << out.source;
+    EXPECT_NE(out.source.find("return VAL_ORTHO_C99_STATUS_INVALID_ARG;"), std::string::npos) << out.source;
+    EXPECT_NE(out.source.find("fsm->ortho_elapsed_ms["), std::string::npos) << out.source;
+}
+
+/**
+ * @brief Regression (BUG-136): Pure-C99 snapshot serialization (`_snapshot_size`, `_save_snapshot`,
+ * `_restore_snapshot`) includes `fsm->ortho_elapsed_ms` so orthogonal region timers survive snapshot roundtrips.
+ */
+TEST(C99BackendTest, SnapshotSaveAndRestoreIncludesOrthoElapsedMs) {
+    FsmIr ir;
+    ir.name = "OrthoSnapC99";
+    ir.initial_state = "Active_A0_B0";
+    StateNode s0("Active_A0_B0");
+    s0.orthogonal_components = {"A0", "B0"};
+    ir.add_state(s0);
+    StateNode s1("Active_A1_B0");
+    s1.orthogonal_components = {"A1", "B0"};
+    ir.add_state(s1);
+
+    TransitionEdge t("Active_A0_B0", "Active_A1_B0", "");
+    TimeTrigger tt;
+    tt.duration_value = 100;
+    tt.duration_ms = 100;
+    tt.unit = TimeUnit::Milliseconds;
+    t.trigger = tt;
+    t.parent_scope = "A0";
+    ir.add_transition(t);
+
+    C99Generator gen;
+    const auto out = gen.generate(ir);
+    EXPECT_NE(out.source.find("+ sizeof(fsm->ortho_elapsed_ms)"), std::string::npos) << out.source;
+    EXPECT_NE(out.source.find("memcpy(out_buf + offset, fsm->ortho_elapsed_ms, sizeof(fsm->ortho_elapsed_ms))"),
+              std::string::npos)
+        << out.source;
+    EXPECT_NE(out.source.find("memcpy(fsm->ortho_elapsed_ms, tmp_ortho_elapsed, sizeof(tmp_ortho_elapsed))"),
+              std::string::npos)
+        << out.source;
+}

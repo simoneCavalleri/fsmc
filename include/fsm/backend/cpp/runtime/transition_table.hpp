@@ -134,6 +134,35 @@ struct transition_table {
     constexpr explicit transition_table(std::tuple<Transitions...> tr_tuple) : rows(std::move(tr_tuple)) {}
 };
 
+// Specialization for empty transition tables (e.g. continuous monitors with only entry/do/time_invariant)
+template <>
+struct transition_table<> {
+    using transitions_list = type_list<>;
+    using states = type_list<>;
+    using transition_events = type_list<>;
+    using deferred_events = type_list<>;
+    using events = type_list<>;
+
+    using state_variant = std::variant<std::monostate>;
+    using event_variant = std::variant<std::monostate>;
+    using initial_state = void;
+
+    static constexpr std::size_t state_count = 0;
+    static constexpr std::size_t transition_count = 0;
+    static constexpr std::size_t event_count = 0;
+
+    template <typename S>
+    static constexpr bool has_state = false;
+
+    template <typename E>
+    static constexpr bool has_event = false;
+
+    std::tuple<> rows;
+
+    constexpr transition_table() = default;
+    constexpr explicit transition_table(std::tuple<> tr_tuple) : rows(std::move(tr_tuple)) {}
+};
+
 // Helper function to create transition_table
 template <typename... Transitions>
 constexpr auto make_transition_table(Transitions&&... trs) {

@@ -252,10 +252,33 @@ GeneratedCAbiBundle CAbiGenerator::generate(const FsmIr& model, const GeneratorO
         }
     }
 
-    // Collect non-internal events
+    // Collect non-internal user SignalTrigger events (skip TimeTrigger / ChangeTrigger / synthetic events)
+    std::unordered_set<std::string> non_signal_triggers;
+    std::unordered_set<std::string> explicit_signal_triggers;
+    for (const auto& tr : processed.transitions) {
+        if (std::holds_alternative<TimeTrigger>(tr.trigger) || std::holds_alternative<ChangeTrigger>(tr.trigger)) {
+            if (!tr.event.empty()) {
+                non_signal_triggers.insert(tr.event);
+            }
+            const std::string tname = tr.get_trigger_name();
+            if (!tname.empty()) {
+                non_signal_triggers.insert(tname);
+            }
+        } else if (std::holds_alternative<SignalTrigger>(tr.trigger)) {
+            if (!tr.event.empty()) {
+                explicit_signal_triggers.insert(tr.event);
+            }
+        }
+    }
     std::vector<SignalDefinition> events;
     for (const auto& sig : processed.signals) {
         if (sig.name == "anonymous_event" || sig.name == "completion_event") {
+            continue;
+        }
+        const bool is_timer_name = (sig.name.rfind("after_", 0) == 0 || sig.name.rfind("every_", 0) == 0 ||
+                                    sig.name.rfind("__change_", 0) == 0);
+        if ((non_signal_triggers.count(sig.name) != 0U || is_timer_name) &&
+            explicit_signal_triggers.count(sig.name) == 0U) {
             continue;
         }
         events.push_back(sig);
@@ -328,13 +351,64 @@ GeneratedCAbiBundle CAbiGenerator::generate(const FsmIr& model, const GeneratorO
     }
     hdr << "} " << prefix << "_in_ports_t;\n\n";
 
+    // Collect emitted signals (SignalEmitOp) for C-ABI outbox parity with C++17 and Pure-C99
+    std::vector<std::string> emitted_signals;
+    auto scan_emits = [&](const ActionSignature& act) {
+        for (const auto& inst : act.instructions) {
+            if (const auto* se = std::get_if<SignalEmitOp>(&inst.op)) {
+                if (!se->signal_name.empty() && std::find(emitted_signals.begin(), emitted_signals.end(),
+                                                          se->signal_name) == emitted_signals.end()) {
+                    emitted_signals.push_back(se->signal_name);
+                }
+            }
+        }
+    };
+    for (const auto& st : processed.states) {
+        for (const auto& a : st.entry_actions) {
+            scan_emits(a);
+        }
+        for (const auto& a : st.exit_actions) {
+            scan_emits(a);
+        }
+        if (st.do_activity_action.has_value()) {
+            scan_emits(*st.do_activity_action);
+        }
+    }
+    for (const auto& tr : processed.transitions) {
+        if (tr.condition_action.has_value()) {
+            scan_emits(*tr.condition_action);
+        }
+        if (tr.transition_action.has_value()) {
+            scan_emits(*tr.transition_action);
+        }
+    }
+    std::sort(emitted_signals.begin(), emitted_signals.end());
+
+    if (!emitted_signals.empty()) {
+        hdr << "#define " << upper_prefix << "_MAX_OUTBOX 4U\n\n";
+        hdr << "typedef enum {\n";
+        hdr << "    " << upper_prefix << "_OUT_NONE = 0";
+        for (std::size_t i = 0; i < emitted_signals.size(); ++i) {
+            hdr << ",\n    " << upper_prefix << "_OUT_" << to_upper_ascii(to_snake_case(emitted_signals[i])) << " = "
+                << (i + 1U);
+        }
+        hdr << "\n} " << prefix << "_emitted_event_tag_t;\n\n";
+        hdr << "typedef struct {\n";
+        hdr << "    " << prefix << "_emitted_event_tag_t tag;\n";
+        hdr << "} " << prefix << "_emitted_event_t;\n\n";
+    }
+
     // OutPorts POD
     hdr << "typedef struct {\n";
-    if (out_fields.empty()) {
+    if (out_fields.empty() && emitted_signals.empty()) {
         hdr << "    uint8_t _reserved;\n";
     } else {
         for (const auto& f : out_fields) {
             hdr << "    " << f.c_type << " " << f.name << ";\n";
+        }
+        if (!emitted_signals.empty()) {
+            hdr << "    " << prefix << "_emitted_event_t outbox[" << upper_prefix << "_MAX_OUTBOX];\n";
+            hdr << "    size_t outbox_count;\n";
         }
     }
     hdr << "} " << prefix << "_out_ports_t;\n\n";
@@ -389,6 +463,7 @@ GeneratedCAbiBundle CAbiGenerator::generate(const FsmIr& model, const GeneratorO
     hdr << prefix << "_state_t " << prefix << "_current_state(const " << prefix << "_fsm_t* fsm);\n";
     hdr << "const char* " << prefix << "_state_name(" << prefix << "_state_t state);\n";
     hdr << "const char* " << prefix << "_ir_sha256(void);\n";
+    hdr << "bool " << prefix << "_has_invariant_violation(const " << prefix << "_fsm_t* fsm);\n";
     hdr << prefix << "_status_t " << prefix << "_step(" << prefix << "_fsm_t* fsm, const " << prefix
         << "_in_ports_t* in_ports, " << prefix << "_out_ports_t* out_ports);\n";
     hdr << prefix << "_status_t " << prefix << "_tick(" << prefix << "_fsm_t* fsm, uint64_t delta_ms, const " << prefix
@@ -601,8 +676,29 @@ GeneratedCAbiBundle CAbiGenerator::generate(const FsmIr& model, const GeneratorO
     src << "    return res;\n";
     src << "}\n\n";
 
-    src << "void from_cpp_out(const CppOutPorts& cpp_out, " << prefix << "_out_ports_t* out_ports) noexcept {\n";
+    src << "CppOutPorts to_cpp_out(const " << prefix << "_out_ports_t* out_ports) noexcept {\n";
+    src << "    CppOutPorts res{};\n";
     if (!out_fields.empty()) {
+        src << "    if (out_ports != nullptr) {\n";
+        for (const auto& f : out_fields) {
+            if (f.is_enum_cast) {
+                src << "        res." << f.name << " = static_cast<" << ns_qual << f.cpp_type << ">(out_ports->"
+                    << f.name << ");\n";
+            } else if (f.is_local_struct) {
+                src << "        res." << f.name << " = to_cpp_" << f.struct_snake << "(out_ports->" << f.name << ");\n";
+            } else {
+                src << "        res." << f.name << " = out_ports->" << f.name << ";\n";
+            }
+        }
+        src << "    }\n";
+    } else {
+        src << "    (void)out_ports;\n";
+    }
+    src << "    return res;\n";
+    src << "}\n\n";
+
+    src << "void from_cpp_out(const CppOutPorts& cpp_out, " << prefix << "_out_ports_t* out_ports) noexcept {\n";
+    if (!out_fields.empty() || !emitted_signals.empty()) {
         src << "    if (out_ports == nullptr) {\n";
         src << "        return;\n";
         src << "    }\n";
@@ -615,6 +711,25 @@ GeneratedCAbiBundle CAbiGenerator::generate(const FsmIr& model, const GeneratorO
             } else {
                 src << "    out_ports->" << f.name << " = cpp_out." << f.name << ";\n";
             }
+        }
+        if (!emitted_signals.empty()) {
+            src << "    const std::size_t n_out = (cpp_out.outbox_count < " << upper_prefix
+                << "_MAX_OUTBOX) ? cpp_out.outbox_count : " << upper_prefix << "_MAX_OUTBOX;\n";
+            src << "    out_ports->outbox_count = n_out;\n";
+            src << "    for (std::size_t i = 0U; i < n_out; ++i) {\n";
+            src << "        out_ports->outbox[i].tag = " << upper_prefix << "_OUT_NONE;\n";
+            src << "        switch (cpp_out.outbox[i].tag) {\n";
+            for (const auto& sig_name : emitted_signals) {
+                src << "            case " << ns_qual << cpp_model_name
+                    << "EmittedEventTag::" << sanitize_cpp_ident(sig_name) << ":\n";
+                src << "                out_ports->outbox[i].tag = " << upper_prefix << "_OUT_"
+                    << to_upper_ascii(to_snake_case(sig_name)) << ";\n";
+                src << "                break;\n";
+            }
+            src << "            default:\n";
+            src << "                break;\n";
+            src << "        }\n";
+            src << "    }\n";
         }
     } else {
         src << "    (void)cpp_out;\n";
@@ -662,6 +777,13 @@ GeneratedCAbiBundle CAbiGenerator::generate(const FsmIr& model, const GeneratorO
     src << "    return " << upper_prefix << "_IR_SHA256;\n";
     src << "}\n\n";
 
+    src << "bool " << prefix << "_has_invariant_violation(const " << prefix << "_fsm_t* fsm) {\n";
+    src << "    if (fsm == nullptr) {\n";
+    src << "        return false;\n";
+    src << "    }\n";
+    src << "    return as_cpp(fsm)->has_invariant_violation();\n";
+    src << "}\n\n";
+
     // current_state
     src << prefix << "_state_t " << prefix << "_current_state(const " << prefix << "_fsm_t* fsm) {\n";
     src << "    if (fsm == nullptr) {\n";
@@ -671,7 +793,7 @@ GeneratedCAbiBundle CAbiGenerator::generate(const FsmIr& model, const GeneratorO
     for (const auto& st : processed.states) {
         const std::string st_cpp = sanitize_cpp_ident(st.name);
         const std::string st_enum = upper_prefix + "_STATE_" + to_upper_ascii(to_snake_case(st.name));
-        src << "    if (sm->is_in<" << ns_qual << st_cpp << ">()) {\n";
+        src << "    if (sm->is_in_state<" << ns_qual << st_cpp << ">()) {\n";
         src << "        return " << st_enum << ";\n";
         src << "    }\n";
     }
@@ -698,7 +820,7 @@ GeneratedCAbiBundle CAbiGenerator::generate(const FsmIr& model, const GeneratorO
     src << "        return " << upper_prefix << "_STATUS_INVALID_ARG;\n";
     src << "    }\n";
     src << "    const CppInPorts cpp_in = to_cpp_in(in_ports);\n";
-    src << "    CppOutPorts cpp_out{};\n";
+    src << "    CppOutPorts cpp_out = to_cpp_out(out_ports);\n";
     src << "    const auto res = as_cpp(fsm)->step(cpp_in, cpp_out);\n";
     src << "    from_cpp_out(cpp_out, out_ports);\n";
     src << "    return map_step_status(res.status);\n";
@@ -711,7 +833,7 @@ GeneratedCAbiBundle CAbiGenerator::generate(const FsmIr& model, const GeneratorO
     src << "        return " << upper_prefix << "_STATUS_INVALID_ARG;\n";
     src << "    }\n";
     src << "    const CppInPorts cpp_in = to_cpp_in(in_ports);\n";
-    src << "    CppOutPorts cpp_out{};\n";
+    src << "    CppOutPorts cpp_out = to_cpp_out(out_ports);\n";
     src << "    const auto res = as_cpp(fsm)->step(delta_ms, cpp_in, cpp_out);\n";
     src << "    from_cpp_out(cpp_out, out_ports);\n";
     src << "    return map_step_status(res.status);\n";
@@ -792,7 +914,7 @@ GeneratedCAbiBundle CAbiGenerator::generate(const FsmIr& model, const GeneratorO
             }
         }
         src << "    const CppInPorts cpp_in = to_cpp_in(in_ports);\n";
-        src << "    CppOutPorts cpp_out{};\n";
+        src << "    CppOutPorts cpp_out = to_cpp_out(out_ports);\n";
         src << "    const auto res = as_cpp(fsm)->dispatch(ev, cpp_in, cpp_out);\n";
         src << "    from_cpp_out(cpp_out, out_ports);\n";
         src << "    return map_status(res.status);\n";

@@ -596,4 +596,172 @@ TEST(PlantUmlParser, LocalTransition_PreservedAcrossSerializerRoundtrip) {
     EXPECT_TRUE(found_external);
 }
 
+/**
+ * @brief Test Intent: Verify explicitly declared composite substates retain pinned parent_state across outer
+ * cross-boundary transitions after hierarchy normalization.
+ */
+TEST(PlantUmlParserTest, CompositeHierarchy_PreservesPinnedParentOnOuterTransitions) {
+    const std::string puml = R"(
+@startuml
+[*] --> Operational
+state Operational {
+    [*] --> Machining
+    state Machining {
+        [*] --> Roughing
+        Roughing --> Finishing : Next
+    }
+    Machining --> Standby : Done
+}
+Operational --> EStop : EStopCmd
+@enduml
+)";
+    FsmIr ir;
+    fsm::diagnostic::DiagnosticEngine diag;
+    PlantUmlParser parser;
+    ASSERT_TRUE(parser.parse(puml, ir, diag)) << diag.render_to_string();
+    ir.normalize_hierarchy();
+
+    const auto* mach = ir.find_state("Machining");
+    ASSERT_NE(mach, nullptr);
+    EXPECT_EQ(mach->parent_state, "Operational");
+    const auto* rough = ir.find_state("Roughing");
+    ASSERT_NE(rough, nullptr);
+    EXPECT_EQ(rough->parent_state, "Machining");
+}
+
+/**
+ * @brief Test Intent: Verify PlantUML supports both OMG UML 2.5 `State : Event / defer` and `State : defer / Event`
+ * without corrupting event names with leading underscores.
+ */
+TEST(PlantUmlParserTest, DeferredEvent_UmlStandardSlashDeferAndDeferSlashSyntax) {
+    const std::string puml = R"(
+@startuml
+[*] --> S1
+S1 : EvUml / defer
+S1 : defer / EvSlash
+S1 --> S2 : Go
+@enduml
+)";
+    FsmIr ir;
+    fsm::diagnostic::DiagnosticEngine diag;
+    PlantUmlParser parser;
+    ASSERT_TRUE(parser.parse(puml, ir, diag)) << diag.render_to_string();
+    const auto* s1 = ir.find_state("S1");
+    ASSERT_NE(s1, nullptr);
+    EXPECT_EQ(s1->deferred_events, (std::vector<std::string>{"EvUml", "EvSlash"}));
+}
+
+/**
+ * @brief Regression (BUG-36 & BUG-41): PlantUML parses `after(500ms)` / `every(100ms)` as `TimeTrigger`
+ * and records `parse_warnings` for unrecognized `@fsm:...` directives.
+ */
+TEST(PlantUmlParserTest, TimeTriggerCallSyntaxAndUnknownDirectiveWarning) {
+    const std::string puml = R"(
+@startuml TimedWarn
+' @fsm:typo_directive foo=bar
+[*] --> Wait
+Wait --> Done : after(500ms)
+Done --> Done : every(100ms)
+@enduml
+)";
+    FsmIr ir;
+    fsm::diagnostic::DiagnosticEngine diag;
+    PlantUmlParser parser;
+    ASSERT_TRUE(parser.parse(puml, ir, diag)) << diag.render_to_string();
+    ASSERT_EQ(ir.transitions.size(), 2u);
+    ASSERT_TRUE(std::holds_alternative<TimeTrigger>(ir.transitions[0].trigger));
+    EXPECT_EQ(std::get<TimeTrigger>(ir.transitions[0].trigger).duration_in_ms(), 500U);
+    ASSERT_TRUE(std::holds_alternative<TimeTrigger>(ir.transitions[1].trigger));
+    EXPECT_EQ(std::get<TimeTrigger>(ir.transitions[1].trigger).kind, TimeTriggerKind::Every);
+    EXPECT_EQ(std::get<TimeTrigger>(ir.transitions[1].trigger).duration_in_ms(), 100U);
+    ASSERT_FALSE(ir.parse_warnings.empty());
+    EXPECT_NE(ir.parse_warnings[0].find("typo_directive"), std::string::npos);
+}
+
+/**
+ * @brief Regression (BUG-47): PlantUML parses `state Login <<submachine:AuthSub>>` into `StateNode::submachine`.
+ */
+TEST(PlantUmlParserTest, SubmachineStereotype_PopulatesSubmachineRef) {
+    const std::string puml = R"(
+@startuml HostApp
+[*] --> Idle
+state Login <<submachine:AuthSub>>
+Idle --> Login : EvStart
+@enduml
+)";
+    FsmIr ir;
+    fsm::diagnostic::DiagnosticEngine diag;
+    PlantUmlParser parser;
+    ASSERT_TRUE(parser.parse(puml, ir, diag)) << diag.render_to_string();
+    const StateNode* login = ir.find_state("Login");
+    ASSERT_NE(login, nullptr);
+    ASSERT_TRUE(login->submachine.has_value());
+    EXPECT_EQ(login->submachine->fsm_name, "AuthSub");
+}
+
+/**
+ * @brief Regression (BUG-64): Cross-boundary transition inside an intermediate composite state must not
+ * duplicate already-declared nested leaf StateNodes.
+ */
+TEST(PlantUmlParserTest, NestedCompositeCrossBoundaryTransition_NoDuplicateStates) {
+    const std::string puml = R"(
+@startuml
+[*] --> Outer
+state Outer {
+  [*] --> Mid1
+  state Mid1 {
+    [*] --> Leaf1
+    state Leaf1
+  }
+  state Mid2 {
+    [*] --> Leaf3
+    state Leaf3
+    state Leaf4
+  }
+  Leaf1 --> Leaf4 : EvJump
+}
+@enduml
+)";
+    FsmIr ir;
+    fsm::diagnostic::DiagnosticEngine diag;
+    PlantUmlParser parser;
+    ASSERT_TRUE(parser.parse(puml, ir, diag)) << diag.render_to_string();
+
+    std::size_t leaf1_count = 0;
+    std::size_t leaf4_count = 0;
+    for (const auto& s : ir.states) {
+        if (s.name == "Leaf1") {
+            ++leaf1_count;
+            EXPECT_EQ(s.parent_state, "Mid1");
+        } else if (s.name == "Leaf4") {
+            ++leaf4_count;
+            EXPECT_EQ(s.parent_state, "Mid2");
+        }
+    }
+    EXPECT_EQ(leaf1_count, 1U);
+    EXPECT_EQ(leaf4_count, 1U);
+}
+
+/**
+ * @brief Regression (BUG-77): PlantUML `Active : do / ticks = ticks + 1` populates `StateNode::do_activity_action`.
+ */
+TEST(PlantUmlParserTest, DoActivityAssignment_PopulatesDoActivityAction) {
+    const std::string puml = R"(
+@startuml
+' @fsm:var ticks : int32_t = 0
+[*] --> Active
+Active : do / ticks = ticks + 1
+@enduml
+)";
+    FsmIr ir;
+    fsm::diagnostic::DiagnosticEngine diag;
+    PlantUmlParser parser;
+    ASSERT_TRUE(parser.parse(puml, ir, diag)) << diag.render_to_string();
+    const StateNode* active = ir.find_state("Active");
+    ASSERT_NE(active, nullptr);
+    ASSERT_TRUE(active->do_activity_action.has_value());
+    ASSERT_EQ(active->do_activity_action->assignments.size(), 1U);
+    EXPECT_EQ(active->do_activity_action->assignments[0].target.name, "ticks");
+}
+
 }  // namespace

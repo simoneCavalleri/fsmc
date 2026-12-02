@@ -91,10 +91,11 @@ bool PlantUmlParser::parse_impl(std::string_view content, FsmIr& out_model, std:
                 pending_local_transition = true;
                 continue;
             }
+            bool handled = false;
             if (DirectiveParser::parse_model_directive(body, out_model)) {
-                continue;
+                handled = true;
             } else if (body.rfind("state", 0) == 0) {
-                DirectiveParser::parse_state_directive(body, out_model, parent_stack);
+                handled = DirectiveParser::parse_state_directive(body, out_model, parent_stack);
             } else {
                 std::string target_state;
                 auto fsm_pos = trimmed.find("@fsm:");
@@ -119,13 +120,17 @@ bool PlantUmlParser::parse_impl(std::string_view content, FsmIr& out_model, std:
                         st = &out_model.add_state(target_state, parent_for_state);
                     }
                     if (body.rfind("defer", 0) == 0) {
-                        DirectiveParser::parse_defer_directive(body, *st);
+                        handled = DirectiveParser::parse_defer_directive(body, *st);
                     } else if (body.rfind("submachine", 0) == 0) {
-                        DirectiveParser::parse_submachine_directive(body, *st);
+                        handled = DirectiveParser::parse_submachine_directive(body, *st);
                     } else {
-                        DirectiveParser::parse_state_directive(body, *st);
+                        handled = DirectiveParser::parse_state_directive(body, *st);
                     }
                 }
+            }
+            if (!handled) {
+                out_model.parse_warnings.push_back("Unrecognized or malformed @fsm directive at line " +
+                                                   std::to_string(line_num) + ": '@fsm:" + body + "'");
             }
             continue;
         }
@@ -263,8 +268,11 @@ bool PlantUmlParser::parse_impl(std::string_view content, FsmIr& out_model, std:
             continue;
         }
 
-        // Deferred events: StateName : defer EventName
-        if (trimmed.find(": defer ") != std::string_view::npos || trimmed.find(":defer ") != std::string_view::npos) {
+        // Deferred events: `StateName : defer EventName`, `StateName : defer / EventName`, or UML 2.5 `StateName :
+        // EventName / defer`
+        if (trimmed.find(": defer ") != std::string_view::npos || trimmed.find(":defer ") != std::string_view::npos ||
+            trimmed.find(": defer:") != std::string_view::npos || ends_with(trimmed, "/ defer") ||
+            ends_with(trimmed, "/defer")) {
             parse_deferred_event(trimmed, out_model, parent_stack);
             continue;
         }
@@ -309,6 +317,9 @@ std::string PlantUmlParser::parse_composite_state_header(std::string_view line, 
         model.add_state(name, parent);
         if (auto* state = model.find_state_mut(name)) {
             state->is_composite = true;
+            if (!parent.empty()) {
+                state->pinned_parent = true;
+            }
         }
         return name;
     }
@@ -316,10 +327,20 @@ std::string PlantUmlParser::parse_composite_state_header(std::string_view line, 
 }
 
 void PlantUmlParser::parse_choice_definition(std::string_view line, FsmIr& model) {
-    static const std::regex choice_regex(
-        R"(state\s+([a-zA-Z0-9_]+)\s*<<(choice|junction|fork|join|entryPoint|exitPoint)>>)");
+    static const std::regex submachine_regex(R"(state\s+([a-zA-Z0-9_]+)\s*<<submachine\s*:\s*([^>]+)>>)");
     const std::string line_str{line};
     std::smatch match;
+    if (std::regex_search(line_str, match, submachine_regex)) {
+        const std::string name = sanitize_identifier(match[1].str());
+        const std::string target_fsm = std::string(trim(match[2].str()));
+        auto& st = model.add_or_get_state(name);
+        SubmachineRef ref;
+        ref.fsm_name = target_fsm;
+        st.submachine = std::move(ref);
+        return;
+    }
+    static const std::regex choice_regex(
+        R"(state\s+([a-zA-Z0-9_]+)\s*<<(choice|junction|fork|join|entryPoint|exitPoint)>>)");
     if (std::regex_search(line_str, match, choice_regex)) {
         const std::string name = sanitize_identifier(match[1].str());
         const std::string kind_str = match[2].str();
@@ -350,6 +371,9 @@ void PlantUmlParser::parse_state_definition(std::string_view line, FsmIr& model,
         model.add_state(name, parent);
         if (auto* state = model.find_state_mut(name)) {
             state->description = description;
+            if (!parent.empty()) {
+                state->pinned_parent = true;
+            }
         }
         return;
     }
@@ -358,6 +382,11 @@ void PlantUmlParser::parse_state_definition(std::string_view line, FsmIr& model,
     if (std::regex_search(line_str, match, state_simple_regex)) {
         const std::string name = sanitize_identifier(match[1].str());
         model.add_state(name, parent);
+        if (!parent.empty()) {
+            if (auto* state = model.find_state_mut(name)) {
+                state->pinned_parent = true;
+            }
+        }
     }
 }
 
@@ -374,10 +403,20 @@ void PlantUmlParser::parse_deferred_event(std::string_view line, FsmIr& model,
         rest = trim(rest.substr(7));
     } else if (starts_with(rest, "defer:") || starts_with(rest, "defer ")) {
         rest = trim(rest.substr(6));
+        if (!rest.empty() && (rest.front() == '/' || rest.front() == ':')) {
+            rest = trim(rest.substr(1));
+        }
+    } else if (ends_with(rest, "/ defer")) {
+        rest = trim(rest.substr(0, rest.size() - 7));
+    } else if (ends_with(rest, "/defer")) {
+        rest = trim(rest.substr(0, rest.size() - 6));
     } else {
         const auto defer_pos = rest.find("defer ");
         if (defer_pos != std::string_view::npos) {
             rest = trim(rest.substr(defer_pos + 6));
+            if (!rest.empty() && (rest.front() == '/' || rest.front() == ':')) {
+                rest = trim(rest.substr(1));
+            }
         } else {
             return;
         }
@@ -490,6 +529,10 @@ void PlantUmlParser::parse_internal_transition(std::string_view line, FsmIr& mod
     if ((raw_event == "do" || event_name == "do" || event_name == "do_") && parsed_action) {
         if (auto* st = model.find_state_mut(state_name)) {
             st->do_activity = parsed_action->name;
+            if (!parsed_action->assignments.empty() || !parsed_action->instructions.empty()) {
+                model.add_action(parsed_action->name);
+                st->do_activity_action = *parsed_action;
+            }
         }
         return;
     }
@@ -629,13 +672,33 @@ bool PlantUmlParser::parse_transition_line(std::string_view line, FsmIr& model, 
             label = label.substr(0, open_bracket) + label.substr(close_bracket + 1);
         }
 
-        // Remaining is EventName (or ChangeTrigger when(...))
+        // Remaining is EventName (or ChangeTrigger when(...) or TimeTrigger after(...)/every(...)/at(...))
         const std::string evt = std::string(trim(label));
         if (!evt.empty()) {
             static const std::regex when_ev_regex(R"(^when\s*\((.+)\)$)", std::regex::icase);
+            static const std::regex time_call_regex(
+                R"(^(after|every|at)\s*\(\s*([0-9]+)\s*(ms|us|s|m|msec|usec|sec|min)?\s*\)$)", std::regex::icase);
             std::smatch wm;
+            std::smatch tcm;
             if (std::regex_match(evt, wm, when_ev_regex)) {
                 raw_event_change_expr = std::string(trim(wm[1].str()));
+            } else if (std::regex_match(evt, tcm, time_call_regex)) {
+                std::string kw = tcm[1].str();
+                std::transform(kw.begin(), kw.end(), kw.begin(),
+                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                std::string u = tcm[3].matched ? tcm[3].str() : "ms";
+                std::transform(u.begin(), u.end(), u.begin(),
+                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                if (u == "msec") {
+                    u = "ms";
+                } else if (u == "usec") {
+                    u = "us";
+                } else if (u == "sec") {
+                    u = "s";
+                } else if (u == "min") {
+                    u = "m";
+                }
+                event_name = kw + "_" + tcm[2].str() + u;
             } else {
                 event_name = sanitize_identifier(evt);
             }
@@ -648,11 +711,13 @@ bool PlantUmlParser::parse_transition_line(std::string_view line, FsmIr& model, 
         }
     }
 
-    if (!model.is_choice_node(src)) {
+    if (!model.is_choice_node(src) && model.find_state(src) == nullptr) {
         model.add_state(src, current_parent);
     }
     if (!model.is_choice_node(dst)) {
-        model.add_state(dst, current_parent);
+        if (model.find_state(dst) == nullptr) {
+            model.add_state(dst, current_parent);
+        }
         if (is_history) {
             if (auto* state = model.find_state_mut(dst)) {
                 state->has_history = true;
@@ -677,13 +742,15 @@ bool PlantUmlParser::parse_transition_line(std::string_view line, FsmIr& model, 
     if (!raw_event_change_expr.empty()) {
         trans.trigger = ChangeTrigger(raw_event_change_expr, true);
     } else if (!event_name.empty()) {
-        static const std::regex time_ev_regex(R"(^(after|every)_([0-9]+)(ms|us|s|m)$)", std::regex::icase);
+        static const std::regex time_ev_regex(R"(^(after|every|at)_([0-9]+)(ms|us|s|m)$)", std::regex::icase);
         std::smatch tm;
         if (std::regex_match(event_name, tm, time_ev_regex)) {
             std::string kw = tm[1].str();
             std::transform(kw.begin(), kw.end(), kw.begin(),
                            [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-            const TimeTriggerKind tkind = (kw == "every") ? TimeTriggerKind::Every : TimeTriggerKind::After;
+            const TimeTriggerKind tkind = (kw == "every")
+                                              ? TimeTriggerKind::Every
+                                              : ((kw == "at") ? TimeTriggerKind::At : TimeTriggerKind::After);
             const std::uint64_t val = static_cast<std::uint64_t>(std::stoull(tm[2].str()));
             std::string u = tm[3].str();
             std::transform(u.begin(), u.end(), u.begin(),

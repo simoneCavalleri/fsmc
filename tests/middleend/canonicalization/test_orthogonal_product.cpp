@@ -11,6 +11,7 @@
 #include "fsm/ir/fsm_ir.hpp"
 #include "fsm/middleend/passes/boundary_action_fusion_pass.hpp"
 #include "fsm/middleend/passes/fork_join_lowering_pass.hpp"
+#include "fsm/middleend/passes/orthogonal_interference_pass.hpp"
 #include "fsm/middleend/passes/orthogonal_product_pass.hpp"
 
 using namespace fsm::diagnostic;
@@ -852,6 +853,153 @@ TEST(OrthogonalProduct, SimultaneousRegions_CombinesAllConditionActions) {
         }
     }
     EXPECT_TRUE(found_combined);
+}
+
+/**
+ * @brief Regression (BUG-34): Verify OrthogonalProductPass preserves TimeTrigger on intra-region
+ * timed transitions instead of overwriting them with SignalTrigger.
+ */
+TEST(OrthogonalProduct, IntraRegionTimeTrigger_PreservedInProductTransitions) {
+    FsmIr model;
+    model.name = "OrthoTimed";
+    model.initial_state = "P";
+
+    auto& par = model.add_state("P", "", StateKind::Parallel);
+    OrthogonalRegion r1{"R1", "R1", "A1", {"A1", "A2"}, 0};
+    OrthogonalRegion r2{"R2", "R2", "B1", {"B1", "B2"}, 0};
+    par.orthogonal_regions = {r1, r2};
+
+    model.add_state("A1", "R1");
+    model.add_state("A2", "R1");
+    model.add_state("B1", "R2");
+    model.add_state("B2", "R2");
+
+    model.add_transition(TransitionEdge("A1", "A2", "GoA"));
+    TransitionEdge timed("B1", "B2", "after_100ms");
+    timed.trigger = TimeTrigger(TimeTriggerKind::After, 100, TimeUnit::Milliseconds);
+    model.add_transition(timed);
+
+    DiagnosticEngine diag;
+    OrthogonalProductPass pass;
+    ASSERT_TRUE(pass.run(model, diag));
+
+    bool found_timed = false;
+    for (const auto& t : model.transitions) {
+        if (t.source == "P_A2_B1" && t.target == "P_A2_B2") {
+            ASSERT_TRUE(std::holds_alternative<TimeTrigger>(t.trigger));
+            EXPECT_EQ(std::get<TimeTrigger>(t.trigger).duration_in_ms(), 100U);
+            found_timed = true;
+        }
+    }
+    EXPECT_TRUE(found_timed);
+}
+
+/**
+ * @brief Regression (BUG-85): OrthogonalProductPass merges `StateNode::do_activity_action` from active region states
+ * into Cartesian product states, and OrthogonalInterferencePass detects write-write races with `do_activity_action`.
+ */
+TEST(OrthogonalProduct, DoActivityAction_MergedIntoProductStatesAndCheckedForRaces) {
+    FsmIr model;
+    model.name = "OrthoDoMerge";
+    model.initial_state = "P";
+    model.add_variable(VariableDefinition("shared_v", DataType::int32(), "0"));
+
+    auto& par = model.add_state("P", "", StateKind::Parallel);
+    OrthogonalRegion r1{"R1", "R1", "R1A", {"R1A", "R1B"}, 0};
+    OrthogonalRegion r2{"R2", "R2", "R2A", {"R2A"}, 0};
+    par.orthogonal_regions = {r1, r2};
+
+    model.add_state("R1A", "R1");
+    model.add_state("R1B", "R1");
+    auto& r2a = model.add_state("R2A", "R2");
+    ActionSignature do_act("R2A_do");
+    do_act.assignments.emplace_back("shared_v", "shared_v + 10");
+    r2a.do_activity = "R2A_do";
+    r2a.do_activity_action = do_act;
+
+    TransitionEdge tr("R1A", "R1B", "EvGo");
+    ActionSignature tr_act("IncShared");
+    tr_act.assignments.emplace_back("shared_v", "shared_v + 1");
+    tr.transition_action = tr_act;
+    model.add_transition(tr);
+
+    DiagnosticEngine race_diag;
+    OrthogonalInterferencePass race_pass;
+    race_pass.run(model, race_diag);
+    bool found_race = false;
+    for (const auto& d : race_diag.get_diagnostics()) {
+        if (d.code == "W_CONCURRENT_DATA_RACE") {
+            found_race = true;
+            break;
+        }
+    }
+    EXPECT_TRUE(found_race);
+
+    DiagnosticEngine prod_diag;
+    OrthogonalProductPass prod_pass;
+    ASSERT_TRUE(prod_pass.run(model, prod_diag));
+
+    const StateNode* p_a = model.find_state("P_R1A_R2A");
+    const StateNode* p_b = model.find_state("P_R1B_R2A");
+    ASSERT_NE(p_a, nullptr);
+    ASSERT_NE(p_b, nullptr);
+    ASSERT_TRUE(p_a->do_activity_action.has_value());
+    ASSERT_TRUE(p_b->do_activity_action.has_value());
+    EXPECT_FALSE(p_a->do_activity_action->assignments.empty());
+    EXPECT_FALSE(p_b->do_activity_action->assignments.empty());
+}
+
+/**
+ * @brief Regression (BUG-103 & BUG-104): OrthogonalProductPass records active regional state names in
+ * `orthogonal_components` and propagates regional `StateNode::time_invariant` constraints onto product states.
+ */
+TEST(OrthogonalProductPassTest, ProductStates_RecordOrthogonalComponentsAndPropagateTimeInvariant) {
+    FsmIr model;
+    model.name = "OrthoCompInv";
+    model.initial_state = "Working";
+
+    StateNode working("Working");
+    working.kind = StateKind::Parallel;
+    working.is_composite = true;
+    working.orthogonal_regions.emplace_back("R1", "R1A");
+    working.orthogonal_regions.back().state_ids = {"R1A", "R1B"};
+    working.orthogonal_regions.emplace_back("R2", "R2A");
+    working.orthogonal_regions.back().state_ids = {"R2A", "R2B"};
+    model.add_state(std::move(working));
+
+    StateNode r1a("R1A", "", "Working");
+    r1a.time_invariant = StateTimeInvariant("stay", TimeInvariantOp::LessEqual, 50U, TimeUnit::Milliseconds);
+    model.add_state(std::move(r1a));
+    model.add_state(StateNode("R1B", "", "Working"));
+    model.add_state(StateNode("R2A", "", "Working"));
+    model.add_state(StateNode("R2B", "", "Working"));
+    TransitionEdge t1("R1A", "R1B", "Ev1");
+    t1.traceability_reqs.push_back("REQ-ORTHO-TR");
+    model.add_transition(std::move(t1));
+    model.add_transition(TransitionEdge("R2A", "R2B", "Ev2"));
+
+    DiagnosticEngine diag;
+    OrthogonalProductPass pass;
+    ASSERT_TRUE(pass.run(model, diag));
+
+    const StateNode* p_aa = model.find_state("Working_R1A_R2A");
+    const StateNode* p_bb = model.find_state("Working_R1B_R2B");
+    ASSERT_NE(p_aa, nullptr);
+    ASSERT_NE(p_bb, nullptr);
+    ASSERT_TRUE(p_aa->time_invariant.has_value());
+    EXPECT_EQ(p_aa->time_invariant->duration_in_ms(), 50U);
+    EXPECT_NE(std::find(p_bb->orthogonal_components.begin(), p_bb->orthogonal_components.end(), "R1B"),
+              p_bb->orthogonal_components.end());
+    EXPECT_NE(std::find(p_bb->orthogonal_components.begin(), p_bb->orthogonal_components.end(), "R2B"),
+              p_bb->orthogonal_components.end());
+    bool found_req = false;
+    for (const auto& tr : model.transitions) {
+        if (tr.source == "Working_R1A_R2A" && tr.target == "Working_R1B_R2A") {
+            found_req = std::find(tr.traceability_reqs.begin(), tr.traceability_reqs.end(), "REQ-ORTHO-TR") !=
+                        tr.traceability_reqs.end();
+        }
+    }
+    EXPECT_TRUE(found_req);
 }
 
 }  // namespace

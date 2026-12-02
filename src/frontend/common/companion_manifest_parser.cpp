@@ -421,6 +421,7 @@ void parse_signals_section(const std::vector<LineInfo>& lines, size_t& idx, std:
     CompanionSignal current;
     bool has_current = false;
     bool in_attributes = false;
+    bool in_validators = false;
     CompanionSignalAttr current_attr;
     bool has_current_attr = false;
 
@@ -436,6 +437,11 @@ void parse_signals_section(const std::vector<LineInfo>& lines, size_t& idx, std:
                     has_current_attr = false;
                 }
                 in_attributes = false;
+                idx++;
+                continue;
+            }
+            if (in_validators) {
+                in_validators = false;
                 idx++;
                 continue;
             }
@@ -470,8 +476,9 @@ void parse_signals_section(const std::vector<LineInfo>& lines, size_t& idx, std:
             }
             has_current = true;
             in_attributes = false;
+            in_validators = false;
             text = trim(text.substr(2));
-        } else if (text == "{" && !in_attributes) {
+        } else if (text == "{" && !in_attributes && !in_validators) {
             if (has_current) {
                 signals.push_back(std::move(current));
                 current = CompanionSignal{};
@@ -483,8 +490,29 @@ void parse_signals_section(const std::vector<LineInfo>& lines, size_t& idx, std:
 
         auto [k, v] = split_key_value(text);
         k = unquote(k);
-        if (k == "attributes" || k == "attrs") {
+        if (k == "attributes" || k == "attrs" || k == "fields") {
+            if (has_current_attr) {
+                current.attributes.push_back(std::move(current_attr));
+                current_attr = CompanionSignalAttr{};
+                has_current_attr = false;
+            }
             in_attributes = true;
+            in_validators = false;
+        } else if (k == "validators") {
+            if (has_current_attr) {
+                current.attributes.push_back(std::move(current_attr));
+                current_attr = CompanionSignalAttr{};
+                has_current_attr = false;
+            }
+            in_attributes = false;
+            in_validators = true;
+        } else if (in_validators) {
+            if (text.rfind("- ", 0) == 0) {
+                std::string val_expr = unquote(trim(text.substr(2)));
+                if (!val_expr.empty()) {
+                    current.validators.push_back(std::move(val_expr));
+                }
+            }
         } else if (in_attributes) {
             if (text == "{") {
                 if (has_current_attr) {

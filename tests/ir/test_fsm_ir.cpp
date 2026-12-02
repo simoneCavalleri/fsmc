@@ -1655,4 +1655,20 @@ TEST(FsmIr, StateHashIndexAndNumericParseHelpers) {
     EXPECT_FALSE(parse_double("12.3xyz").has_value());
 }
 
+/**
+ * @brief Regression (BUG-101): Negation of relational/binary expressions must be parenthesized
+ * (`!(score >= 10)` instead of `!score >= 10`) in both GuardAstNode::to_string() and
+ * GuardExpressionParser::to_diagram_string().
+ */
+TEST(FsmIrTest, GuardNotRelational_PreservesParentheses) {
+    GuardAstNode not_rel(GuardOp::Not, {GuardAstNode("score >= 10")});
+    EXPECT_EQ(not_rel.to_string(), "!(score >= 10)");
+    EXPECT_EQ(GuardExpressionParser::to_diagram_string("!(score >= 10)"), "!(score >= 10)");
+
+    // Simple identifier negation stays compact without unnecessary parens
+    GuardAstNode not_atom(GuardOp::Not, {GuardAstNode("EStop")});
+    EXPECT_EQ(not_atom.to_string(), "!EStop");
+    EXPECT_EQ(GuardExpressionParser::to_diagram_string("!EStop"), "!EStop");
+}
+
 }  // namespace

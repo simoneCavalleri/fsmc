@@ -18,6 +18,7 @@ struct FsmcOptions {
     std::string rtm_format;
     std::string fsm_name;
     std::string ns_name = "fsm_generated";
+    bool ns_explicit = false;
     std::string target_lang = "cpp";
     std::string format = "auto";
     std::string sidecar_file;
@@ -76,13 +77,14 @@ inline void print_help(const char* prog_name) {
         << "       " << prog_name << " -i <model_file> -V / --verify\n"
         << "       " << prog_name << " --export-runtime <dir>\n\n"
         << "Input & Output Options:\n"
-        << "  -i, --input <file>           Input model file (.sysml, .slx, .puml, .mmd, .xmi, .scxml, .json, .dot)\n"
+        << "  -i, --input <file>           Input model file (.sysml, .sfx, .slx, .smv, .puml, .mmd, .xmi, .scxml, "
+           ".json, .dot)\n"
         << "  -o, --output <file>          Output generated code or exported diagram file (default: stdout)\n"
         << "  -t, --target <lang>          Target code generator backend: 'cpp' (default) or 'c99' (native bare-metal "
            "C99)\n"
         << "  -n, --name <name>            Generated FSM class name (default: inferred or 'MyFSM')\n"
         << "  -N, --ns, --namespace <ns>   Generated namespace/package name (default: 'fsm_generated')\n"
-        << "  --format <fmt>               Override input format: 'sysml2', 'stateflow', 'plantuml', 'mermaid', "
+        << "  --format <fmt>               Override input format: 'sysml2', 'stateflow', 'smv', 'plantuml', 'mermaid', "
            "'cameo', 'scxml', 'json', 'dot', 'auto'\n"
         << "  -s, --sidecar <file>         Explicit companion manifest file (.fsm.yaml, .fsm.json)\n"
         << "  --emit-sidecar <file>        Emit companion sidecar manifest (.fsm.yaml) when exporting diagrams\n"
@@ -124,8 +126,8 @@ inline void print_help(const char* prog_name) {
         << "  --allow-diagram              Allow C++ code generation from visual diagram formats (PlantUML, "
            "Mermaid)\n\n"
         << "Model Analysis & Formal Verification:\n"
-        << "  -e, --export <fmt>           Export model to: 'mermaid', 'plantuml', 'sysml2', 'stateflow', 'json', "
-           "'dot', 'scxml', 'cameo', 'smv'\n"
+        << "  -e, --export <fmt>           Export model to: 'mermaid', 'plantuml', 'sysml2', 'stateflow', 'xstate', "
+           "'json', 'dot', 'scxml', 'cameo', 'smv'\n"
         << "  -V, --verify                 Run formal verification (deadlock, choice completeness, reachability)\n"
         << "  --engine <auto|nuxmv>        Verification engine (default: 'auto')\n"
         << "  --ltl <formula>              Verify custom Linear Temporal Logic specification\n"
@@ -230,12 +232,16 @@ inline FsmcOptions parse_cli_args(int argc, char* argv[]) {
                 return opts;
             }
             opts.ns_name = argv[++idx];
+            opts.ns_explicit = true;
         } else if (arg.rfind("--namespace=", 0) == 0) {
             opts.ns_name = arg.substr(12);
+            opts.ns_explicit = true;
         } else if (arg.rfind("--ns=", 0) == 0) {
             opts.ns_name = arg.substr(5);
+            opts.ns_explicit = true;
         } else if (arg.rfind("--package=", 0) == 0) {
             opts.ns_name = arg.substr(10);
+            opts.ns_explicit = true;
 
             // 5. Sidecar manifest options
         } else if (arg == "--sidecar" || arg == "-s") {

@@ -372,4 +372,28 @@ services:
     EXPECT_EQ(model.services[0].parameters[1].type.to_canonical_string(), "MotorConfig");
 }
 
+/**
+ * @brief Regression (BUG-90): DiagramContractCombiner deduplicates custom types by name so combining a
+ * sidecar manifest with a diagram carrying `@fsm:enum` directives never emits duplicate enum definitions.
+ */
+TEST(DiagramSidecar, CombineManifest_DeduplicatesCustomTypesByName) {
+    FsmIr model;
+    model.name = "ValveFsm";
+    TypeDefinition existing("ValveState", TypeKind::Enum);
+    existing.literals.emplace_back("Closed", 0);
+    existing.literals.emplace_back("Open", 1);
+    model.add_type(existing);
+
+    CompanionManifest manifest;
+    CompanionCustomType ct;
+    ct.name = "ValveState";
+    ct.kind = "enum";
+    ct.enum_literals = {"Closed", "Open"};
+    manifest.types.push_back(ct);
+
+    std::string err;
+    ASSERT_TRUE(DiagramContractCombiner::combine(model, manifest, err)) << err;
+    EXPECT_EQ(model.custom_types.size(), 1u);
+}
+
 }  // namespace

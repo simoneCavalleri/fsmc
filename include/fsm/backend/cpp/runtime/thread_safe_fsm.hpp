@@ -228,6 +228,10 @@ class thread_safe_fsm {
     [[nodiscard]] auto& timer_manager() noexcept { return fsm_.timer_manager(); }
     [[nodiscard]] const auto& timer_manager() const noexcept { return fsm_.timer_manager(); }
 
+    [[nodiscard]] registers_type registers() const noexcept {
+        return with_lock([&] { return fsm_.get_registers(); });
+    }
+
     template <typename Fn>
     auto with_timer_manager(Fn&& fn) {
         return with_lock([&] { return std::forward<Fn>(fn)(fsm_.timer_manager()); });

@@ -561,4 +561,260 @@ TEST(TimedTransitions, SequentialStates_TransitionEarly_ArmsTargetStateTimerAndC
     EXPECT_EQ(sm.timer_manager().active_count(), 0U);
 }
 
+// ============================================================================
+// BUG-95 & BUG-96: InitialState outside table & composite ancestor time_invariant
+// ============================================================================
+
+struct InvOuter {
+    static constexpr std::string_view name = "InvOuter";
+    static constexpr std::uint64_t max_stay_duration_ms = 80;
+};
+struct InvSub1 {
+    using parent_type = InvOuter;
+    static constexpr std::string_view name = "InvSub1";
+};
+struct InvSub2 {
+    using parent_type = InvOuter;
+    static constexpr std::string_view name = "InvSub2";
+};
+struct InvDone {
+    static constexpr std::string_view name = "InvDone";
+};
+struct EvInvSub {
+    static constexpr std::string_view name = "EvInvSub";
+};
+struct EvInvLocal {
+    static constexpr std::string_view name = "EvInvLocal";
+};
+struct EvInvExit {
+    static constexpr std::string_view name = "EvInvExit";
+};
+
+using Bug95Table = fsm::transition_table<fsm::local_row<InvOuter, EvInvLocal, InvSub2>>;
+
+/**
+ * @brief Regression (BUG-95): An InitialState that only exits via inherited parent transitions
+ * (not directly referenced in transition_table) must be included in state_variant and compile cleanly.
+ */
+TEST(TimedTransitions, InitialStateNotInTransitionTable_CompilesAndTransitions) {
+    using Machine = fsm::fsm<fsm::config<Bug95Table, fsm::with_initial_state<InvSub1>>>;
+    Machine sm;
+    EXPECT_TRUE(sm.is_in_state<InvSub1>());
+    EXPECT_TRUE(sm.is_in<InvOuter>());
+    auto res = sm.dispatch(EvInvLocal{});
+    EXPECT_TRUE(res.is_success());
+    EXPECT_TRUE(sm.is_in_state<InvSub2>());
+}
+
+using Bug96Table = fsm::transition_table<fsm::row<InvSub1, EvInvSub, InvSub2>, fsm::row<InvOuter, EvInvExit, InvDone>>;
+
+/**
+ * @brief Regression (BUG-96): Composite ancestor time_invariant accumulates across internal substate
+ * transitions and persists has_invariant_violation() across serialize()/deserialize().
+ */
+TEST(TimedTransitions, CompositeAncestorTimeInvariant_AccumulatesAndSerializes) {
+    using Machine = fsm::fsm<fsm::config<Bug96Table, fsm::with_initial_state<InvSub1>>>;
+    Machine sm;
+    EXPECT_FALSE(sm.has_invariant_violation());
+
+    sm.step(60);
+    EXPECT_FALSE(sm.has_invariant_violation());
+
+    auto res = sm.dispatch(EvInvSub{});
+    EXPECT_TRUE(res.is_success());
+    EXPECT_TRUE(sm.is_in_state<InvSub2>());
+    EXPECT_FALSE(sm.has_invariant_violation());
+
+    sm.step(30);  // 60 + 30 = 90 ms > 80 ms continuously inside InvOuter
+    EXPECT_TRUE(sm.has_invariant_violation());
+
+    std::uint8_t buf[512]{};
+    std::size_t written = 0;
+    ASSERT_TRUE(sm.serialize(buf, sizeof(buf), written));
+    ASSERT_GT(written, 0U);
+
+    Machine restored;
+    EXPECT_FALSE(restored.has_invariant_violation());
+    std::size_t read = 0;
+    ASSERT_TRUE(restored.deserialize(buf, written, read));
+    EXPECT_EQ(read, written);
+    EXPECT_TRUE(restored.is_in_state<InvSub2>());
+    EXPECT_TRUE(restored.has_invariant_violation());
+}
+
+// ============================================================================
+// BUG-103, BUG-105, BUG-108, BUG-109: Orthogonal timers, hierarchical do,
+// empty transition_table<>, and ancestor invariant elapsed serialization
+// ============================================================================
+
+struct DoRegs {
+    int outer_ticks{0};
+    int sub_ticks{0};
+};
+struct DoOuter {
+    static constexpr std::string_view name = "DoOuter";
+    void do_activity(const fsm::no_ports&, fsm::no_ports&, DoRegs& reg, fsm::no_services&) const {
+        reg.outer_ticks += 10;
+    }
+};
+struct DoSub1 {
+    using parent_type = DoOuter;
+    static constexpr std::string_view name = "DoSub1";
+    void do_activity(const fsm::no_ports&, fsm::no_ports&, DoRegs& reg, fsm::no_services&) const { reg.sub_ticks += 1; }
+};
+
+/**
+ * @brief Regression (BUG-105 & BUG-108): An empty transition_table<> compiles cleanly with with_initial_state
+ * and step() executes do_activity along the full active composite ancestor chain (outer-to-inner).
+ */
+TEST(TimedTransitions, EmptyTransitionTableAndHierarchicalDoActivity_ExecutesParentAndLeaf) {
+    using EmptyMachine =
+        fsm::fsm<fsm::config<fsm::transition_table<>, fsm::with_initial_state<DoSub1>, fsm::with_registers<DoRegs>>>;
+    EmptyMachine sm;
+    EXPECT_TRUE(sm.is_in_state<DoSub1>());
+    EXPECT_TRUE(sm.is_in<DoOuter>());
+    sm.step(10);
+    sm.step(10);
+    EXPECT_EQ(sm.registers().outer_ticks, 20);
+    EXPECT_EQ(sm.registers().sub_ticks, 2);
+}
+
+/**
+ * @brief Regression (BUG-109): serialize()/deserialize() preserves in-progress composite ancestor residence
+ * times in invariant_manager so post-restore step() still detects ancestor time_invariant violations.
+ */
+TEST(TimedTransitions, CompositeAncestorTimeInvariant_PersistsElapsedAcrossSerializeDeserialize) {
+    using Machine = fsm::fsm<fsm::config<Bug96Table, fsm::with_initial_state<InvSub1>>>;
+    Machine sm;
+    sm.step(50);
+    ASSERT_TRUE(sm.dispatch(EvInvSub{}).is_success());  // InvOuter elapsed = 50ms, InvSub2 = 0ms
+    EXPECT_FALSE(sm.has_invariant_violation());
+
+    std::uint8_t buf[512]{};
+    std::size_t written = 0;
+    ASSERT_TRUE(sm.serialize(buf, sizeof(buf), written));
+
+    Machine restored;
+    std::size_t read = 0;
+    ASSERT_TRUE(restored.deserialize(buf, written, read));
+    EXPECT_EQ(read, written);
+    EXPECT_FALSE(restored.has_invariant_violation());
+
+    restored.step(40);  // 50 + 40 = 90ms > 80ms continuously in InvOuter
+    EXPECT_TRUE(restored.has_invariant_violation());
+}
+
+struct OrthoParent {
+    static constexpr std::string_view name = "OrthoParent";
+};
+struct OrthoW1W2 {
+    using parent_type = OrthoParent;
+    static constexpr std::string_view name = "OrthoW1W2";
+    static constexpr bool is_orthogonal_product = true;
+};
+struct OrthoD1W2 {
+    using parent_type = OrthoParent;
+    static constexpr std::string_view name = "OrthoD1W2";
+    static constexpr bool is_orthogonal_product = true;
+};
+struct OrthoW1D2 {
+    using parent_type = OrthoParent;
+    static constexpr std::string_view name = "OrthoW1D2";
+    static constexpr bool is_orthogonal_product = true;
+};
+struct OrthoD1D2 {
+    using parent_type = OrthoParent;
+    static constexpr std::string_view name = "OrthoD1D2";
+    static constexpr bool is_orthogonal_product = true;
+};
+
+using OrthoTimerTable = fsm::transition_table<
+    fsm::row<OrthoW1W2, fsm::after_ms<50>, OrthoD1W2>, fsm::row<OrthoW1W2, fsm::after_ms<100>, OrthoW1D2>,
+    fsm::row<OrthoD1W2, fsm::after_ms<100>, OrthoD1D2>, fsm::row<OrthoW1D2, fsm::after_ms<50>, OrthoD1D2>>;
+
+/**
+ * @brief Regression (BUG-103): Orthogonal product transitions preserve in-flight sibling region timers
+ * instead of resetting them when another region transitions.
+ */
+TEST(TimedTransitions, OrthogonalProductTimers_PreserveSiblingRegionElapsedTime) {
+    using Machine = fsm::fsm<fsm::config<OrthoTimerTable, fsm::with_initial_state<OrthoW1W2>>>;
+    Machine sm;
+    sm.step(60);
+    EXPECT_TRUE(sm.is_in_state<OrthoD1W2>());
+    sm.step(50);  // 60 + 50 = 110ms >= 100ms in Region 2
+    EXPECT_TRUE(sm.is_in_state<OrthoD1D2>());
+}
+
+// ============================================================================
+// BUG-115 & BUG-116: Initial Choice pseudostate & cross-region ortho invariant
+// ============================================================================
+
+struct BootChoiceRegs {
+    int boot_mode{1};
+};
+struct BootCheckChoice {
+    static constexpr std::string_view name = "BootCheckChoice";
+    static constexpr bool is_choice_pseudostate = true;
+};
+struct BootRecovery {
+    static constexpr std::string_view name = "BootRecovery";
+};
+struct BootNormal {
+    static constexpr std::string_view name = "BootNormal";
+};
+struct GuardIsRecovery {
+    constexpr bool operator()(const fsm::no_ports&, const BootChoiceRegs& reg) const noexcept {
+        return reg.boot_mode == 1;
+    }
+};
+
+using InitChoiceTable = fsm::transition_table<
+    fsm::row<BootCheckChoice, fsm::anonymous_event, BootRecovery, fsm::no_action, GuardIsRecovery>,
+    fsm::row<BootCheckChoice, fsm::anonymous_event, BootNormal, fsm::no_action, fsm::not_<GuardIsRecovery>>>;
+
+/**
+ * @brief Regression (BUG-115): When the initial state is a Choice pseudostate (`is_choice_pseudostate = true`),
+ * fsm construction immediately resolves outgoing guarded branches so the machine never rests in the pseudostate.
+ */
+TEST(TimedTransitions, InitialChoicePseudostate_ResolvesImmediatelyAtConstruction) {
+    using Machine = fsm::fsm<
+        fsm::config<InitChoiceTable, fsm::with_initial_state<BootCheckChoice>, fsm::with_registers<BootChoiceRegs>>>;
+    Machine sm;
+    EXPECT_TRUE(sm.is_in_state<BootRecovery>());
+    EXPECT_FALSE(sm.is_in_state<BootCheckChoice>());
+}
+
+struct OrthoInvR1AR2A {
+    using parent_type = OrthoParent;
+    static constexpr std::string_view name = "OrthoInvR1AR2A";
+    static constexpr bool is_orthogonal_product = true;
+    static constexpr std::uint64_t max_stay_duration_ms = 80;
+};
+struct OrthoInvR1AR2B {
+    using parent_type = OrthoParent;
+    static constexpr std::string_view name = "OrthoInvR1AR2B";
+    static constexpr bool is_orthogonal_product = true;
+    static constexpr std::uint64_t max_stay_duration_ms = 80;
+};
+struct EvOrthoR2Step {
+    static constexpr std::string_view name = "EvOrthoR2Step";
+};
+
+using OrthoInvCrossTable = fsm::transition_table<fsm::row<OrthoInvR1AR2A, EvOrthoR2Step, OrthoInvR1AR2B>>;
+
+/**
+ * @brief Regression (BUG-116): Transitioning a sibling orthogonal region (R2A -> R2B) preserves the active
+ * residence time for the unchanged region's time_invariant (R1A <= 80ms).
+ */
+TEST(TimedTransitions, OrthogonalProductTimeInvariant_PreservedAcrossSiblingRegionTransition) {
+    using Machine = fsm::fsm<fsm::config<OrthoInvCrossTable, fsm::with_initial_state<OrthoInvR1AR2A>>>;
+    Machine sm;
+    sm.step(50);
+    EXPECT_FALSE(sm.has_invariant_violation());
+    ASSERT_TRUE(sm.dispatch(EvOrthoR2Step{}).is_success());
+    EXPECT_TRUE(sm.is_in_state<OrthoInvR1AR2B>());
+    sm.step(40);  // 50 + 40 = 90ms > 80ms continuously in R1A
+    EXPECT_TRUE(sm.has_invariant_violation());
+}
+
 }  // namespace

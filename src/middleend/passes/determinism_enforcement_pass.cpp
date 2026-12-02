@@ -54,9 +54,13 @@ bool DeterminismEnforcementPass::run(FsmIr& ir, DiagnosticEngine& diag) {
         }
     }
 
-    // Sort entire transition table canonically: (source, event, priority, target)
+    auto is_else_guard = [](const std::optional<std::string>& g) -> bool {
+        return g.has_value() && (*g == "else" || *g == "otherwise" || *g == "default");
+    };
+
+    // Sort entire transition table canonically: (source, event, priority, non-else before else, target)
     std::stable_sort(ir.transitions.begin(), ir.transitions.end(),
-                     [](const TransitionEdge& a, const TransitionEdge& b) {
+                     [&](const TransitionEdge& a, const TransitionEdge& b) {
                          if (a.source != b.source)
                              return a.source < b.source;
                          if (a.event != b.event)
@@ -65,6 +69,10 @@ bool DeterminismEnforcementPass::run(FsmIr& ir, DiagnosticEngine& diag) {
                          auto pb = (b.priority == 0) ? std::numeric_limits<std::uint32_t>::max() : b.priority;
                          if (pa != pb)
                              return pa < pb;  // Canonical precedence: lower non-zero number = higher priority
+                         const bool a_else = is_else_guard(a.guard);
+                         const bool b_else = is_else_guard(b.guard);
+                         if (a_else != b_else)
+                             return !a_else;  // Guarded branches must always evaluate before [else] fallbacks
                          return a.target < b.target;
                      });
 

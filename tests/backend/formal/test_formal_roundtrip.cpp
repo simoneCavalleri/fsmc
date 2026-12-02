@@ -18,6 +18,7 @@
 #include "fsm/frontend/diagram/mermaid/mermaid_parser.hpp"
 #include "fsm/frontend/diagram/plantuml/plantuml_parser.hpp"
 #include "fsm/frontend/diagram/xstate/json_parser.hpp"
+#include "fsm/frontend/directive/ltl_parser.hpp"
 #include "fsm/frontend/formal/cameo_xmi/cameo_xmi_parser.hpp"
 #include "fsm/frontend/formal/scxml/scxml_parser.hpp"
 #include "fsm/frontend/formal/smv/smv_parser.hpp"
@@ -1524,6 +1525,39 @@ TEST(FormalRoundtripTest, SmvSerializer_FlattensStructPortsIntoScalarFields) {
     EXPECT_NE(smv.find("v_x > 0"), std::string::npos) << smv;
     EXPECT_NE(smv.find(": v_x + offset;"), std::string::npos) << smv;
     EXPECT_EQ(smv.find("  x : boolean;"), std::string::npos) << smv;
+}
+
+/**
+ * @brief Regression (BUG-129): SmvSerializer emits bare boolean variables in `LTLSPEC` (not `state = var`),
+ * resolves composite `initial_state` to its initial leaf substate, and applies initial `entry_actions` to `init(var)`.
+ */
+TEST(FormalRoundtripTest, SmvSerializer_BareBoolPropertyCompositeLeafInitAndEntryOverride) {
+    FsmIr ir;
+    ir.name = "SmvCompositeBool";
+    ir.initial_state = "Active";
+    ir.add_variable(VariableDefinition("armed", DataType::boolean(), "false"));
+
+    StateNode active("Active");
+    active.is_composite = true;
+    active.initial_sub_state = "Sub1";
+    ActionSignature ent("ArmOnEnter");
+    ent.assignments.emplace_back(LValueTarget("armed"), "true");
+    active.entry_actions.push_back(ent);
+    ir.add_state(active);
+    ir.add_state("Sub1", "Active");
+    ir.add_state("Sub2", "Active");
+    ir.add_signal(SignalDefinition("EvGo"));
+    ir.add_transition(TransitionEdge("Sub1", "Sub2", "EvGo"));
+
+    FormalProperty prop("p_bool", PropertyKind::Safety, "G(!(Sub1 && armed))");
+    prop.ast = fsm::frontend::directive::LtlPropertyParser::parse(prop.raw_formula);
+    ir.add_property(std::move(prop));
+
+    const std::string smv = fsm::backend::formal::SmvSerializer::serialize(ir);
+    EXPECT_EQ(smv.find("state = armed"), std::string::npos) << smv;
+    EXPECT_NE(smv.find("state = Sub1 & armed"), std::string::npos) << smv;
+    EXPECT_NE(smv.find("init(state) := Sub1;"), std::string::npos) << smv;
+    EXPECT_NE(smv.find("init(armed) := TRUE;"), std::string::npos) << smv;
 }
 
 }  // namespace

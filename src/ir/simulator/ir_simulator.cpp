@@ -461,7 +461,7 @@ SimulationReport IrSimulator::simulate_detailed(const FsmIr& model, const std::s
         return false;
     };
 
-    auto process_event = [&](const SimulatedEvent& ev, bool is_recalled) -> bool {
+    auto process_event = [&](const SimulatedEvent& ev, bool is_recalled, bool silent_if_unhandled = false) -> bool {
         const std::size_t step = step_counter++;
         SimulationTraceStep trace_step;
         trace_step.step_index = step;
@@ -676,6 +676,9 @@ SimulationReport IrSimulator::simulate_detailed(const FsmIr& model, const std::s
                 deferred_queue.push_back(ev);
                 out << "[STEP " << step << "] " << current_state << " --(" << ev.name << ")--> [DEFERRED]\n";
                 trace_step.deferred = true;
+            } else if (silent_if_unhandled) {
+                --step_counter;
+                return false;
             } else {
                 out << "[STEP " << step << "] " << current_state << " --(" << ev.name << ")--> [UNHANDLED]\n";
             }
@@ -888,23 +891,28 @@ SimulationReport IrSimulator::simulate_detailed(const FsmIr& model, const std::s
     auto events = simulator_detail::parse_trace_input(trace_content);
     for (const auto& ev : events) {
         bool changed = process_event(ev, false);
-        // Drain internal run-to-completion raised signals and eventless completion transitions
+        // Drain internal run-to-completion raised signals and eventless completion/sampled-change transitions
+        bool check_completions = changed || !ev.numeric_payload.empty() || !ev.string_payload.empty();
         std::size_t completion_budget = 64;
-        while ((!internal_raise_queue.empty() || (changed && has_eventless_completion())) && completion_budget-- > 0) {
+        while ((!internal_raise_queue.empty() || (check_completions && has_eventless_completion())) &&
+               completion_budget-- > 0) {
             if (!internal_raise_queue.empty()) {
                 SimulatedEvent raised = std::move(internal_raise_queue.front());
                 internal_raise_queue.pop_front();
                 if (process_event(raised, false)) {
                     changed = true;
+                    check_completions = true;
                 }
                 continue;
             }
             SimulatedEvent comp;
             comp.name = "anonymous_event";
             comp.numeric_payload = ev.numeric_payload;
-            if (!process_event(comp, false)) {
+            if (!process_event(comp, false, true)) {
+                check_completions = false;
                 break;
             }
+            changed = true;
         }
         // Recall deferred events whenever state changes (bounded to prevent infinite loops)
         std::size_t recall_budget = 64;

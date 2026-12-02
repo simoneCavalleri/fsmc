@@ -348,4 +348,30 @@ TEST(DirectiveParserTest, VariableDirective_ColonSyntaxPreservesTypeAndInitializ
     EXPECT_EQ(v2->initial_value, "-5");
 }
 
+/**
+ * @brief Regression (BUG-128): `@fsm:port` supports natural colon syntax (`out committed : int32_t`) and
+ * positional C-style syntax (`out int32_t order_val`) without misparsing the direction keyword as the port name.
+ */
+TEST(DirectiveParserTest, PortDirective_ColonAndPositionalSyntaxPreserveDirectionNameAndType) {
+    auto p1 = DirectiveParser::parse_port_directive("port out committed : int32_t");
+    ASSERT_TRUE(p1.has_value());
+    EXPECT_EQ(p1->name, "committed");
+    EXPECT_EQ(p1->direction, PortDirection::Out);
+    EXPECT_EQ(p1->type, DataType::int32());
+
+    auto p2 = DirectiveParser::parse_port_directive("port out int32_t order_val");
+    ASSERT_TRUE(p2.has_value());
+    EXPECT_EQ(p2->name, "order_val");
+    EXPECT_EQ(p2->direction, PortDirection::Out);
+    EXPECT_EQ(p2->type, DataType::int32());
+
+    auto p3 = DirectiveParser::parse_port_directive("port in temp : float min=-40 max=125");
+    ASSERT_TRUE(p3.has_value());
+    EXPECT_EQ(p3->name, "temp");
+    EXPECT_EQ(p3->direction, PortDirection::In);
+    EXPECT_EQ(p3->type, DataType::float32());
+    ASSERT_TRUE(p3->min_value.has_value());
+    EXPECT_DOUBLE_EQ(*p3->min_value, -40.0);
+}
+
 }  // namespace

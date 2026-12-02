@@ -5,7 +5,7 @@
 
 **Total Documented Subsystems**: 12  
 **Total Test Suites & Binaries**: 92  
-**Total Documented Test Cases**: 889  
+**Total Documented Test Cases**: 899  
 
 ---
 
@@ -66,13 +66,13 @@
 
 | Suite File | Source Path | Test Cases | Scope Summary |
 | :--- | :--- | :---: | :--- |
-| [`test_mcdc_harness.cpp`](../../tests/backend/verification/test_mcdc_harness.cpp) | `tests/backend/verification/test_mcdc_harness.cpp` | 5 | Unit test suite for MC/DC test harness generation and independence pair analysis. |
+| [`test_mcdc_harness.cpp`](../../tests/backend/verification/test_mcdc_harness.cpp) | `tests/backend/verification/test_mcdc_harness.cpp` | 6 | Unit test suite for MC/DC test harness generation and independence pair analysis. |
 
 ## Formal Model Checking & nuXmv Subsystem
 
 | Suite File | Source Path | Test Cases | Scope Summary |
 | :--- | :--- | :---: | :--- |
-| [`test_formal_roundtrip.cpp`](../../tests/backend/formal/test_formal_roundtrip.cpp) | `tests/backend/formal/test_formal_roundtrip.cpp` | 28 | Unit test suite verifying lossless roundtrip transpilation across all supported formats. |
+| [`test_formal_roundtrip.cpp`](../../tests/backend/formal/test_formal_roundtrip.cpp) | `tests/backend/formal/test_formal_roundtrip.cpp` | 29 | Unit test suite verifying lossless roundtrip transpilation across all supported formats. |
 
 ## Requirements Traceability (RTM) Subsystem
 
@@ -100,7 +100,7 @@
 | [`test_mermaid_parser.cpp`](../../tests/frontend/diagram/test_mermaid_parser.cpp) | `tests/frontend/diagram/test_mermaid_parser.cpp` | 24 | Unit test suite for the Mermaid stateDiagram-v2 parser and frontend dialect. |
 | [`test_multiline_actions.cpp`](../../tests/frontend/diagram/test_multiline_actions.cpp) | `tests/frontend/diagram/test_multiline_actions.cpp` | 0 | Unit test suite verifying multiline and braced composite action block parsing in diagram frontends (PlantUML, Mermaid). |
 | [`test_plantuml_parser.cpp`](../../tests/frontend/diagram/test_plantuml_parser.cpp) | `tests/frontend/diagram/test_plantuml_parser.cpp` | 23 | Unit test suite for the PlantUML state diagram parser and frontend dialect. |
-| [`test_directive_parser.cpp`](../../tests/frontend/directive/test_directive_parser.cpp) | `tests/frontend/directive/test_directive_parser.cpp` | 14 | Unit tests for front-end directive parser (@fsm:state, @fsm:defer, @fsm:signal, @fsm:port, @fsm:enum, |
+| [`test_directive_parser.cpp`](../../tests/frontend/directive/test_directive_parser.cpp) | `tests/frontend/directive/test_directive_parser.cpp` | 15 | Unit tests for front-end directive parser (@fsm:state, @fsm:defer, @fsm:signal, @fsm:port, @fsm:enum, |
 | [`test_cameo_parser.cpp`](../../tests/frontend/formal/test_cameo_parser.cpp) | `tests/frontend/formal/test_cameo_parser.cpp` | 24 | Unit test suite for the Cameo Systems Modeler (OMG XMI 2.x) frontend parser. |
 | [`test_scxml_parser.cpp`](../../tests/frontend/formal/test_scxml_parser.cpp) | `tests/frontend/formal/test_scxml_parser.cpp` | 21 | Unit test suite for the W3C SCXML (State Chart XML) frontend parser. |
 | [`test_scxml_semantic_completeness.cpp`](../../tests/frontend/formal/test_scxml_semantic_completeness.cpp) | `tests/frontend/formal/test_scxml_semantic_completeness.cpp` | 5 | Unit test suite verifying W3C SCXML semantic completeness (parallel regions, final states, events). |
@@ -130,10 +130,10 @@
 | [`test_inlining_passes.cpp`](../../tests/middleend/canonicalization/test_inlining_passes.cpp) | `tests/middleend/canonicalization/test_inlining_passes.cpp` | 15 | Unit tests for submachine and choice pseudo-state inlining canonicalization passes. |
 | [`test_orthogonal_product.cpp`](../../tests/middleend/canonicalization/test_orthogonal_product.cpp) | `tests/middleend/canonicalization/test_orthogonal_product.cpp` | 19 | Unit tests for OrthogonalProductPass Cartesian product canonicalization. |
 | [`test_pass_manager.cpp`](../../tests/middleend/canonicalization/test_pass_manager.cpp) | `tests/middleend/canonicalization/test_pass_manager.cpp` | 9 | Unit tests for PassManager execution pipeline, pass chaining, and statistical profiling. |
-| [`test_structural_lowering.cpp`](../../tests/middleend/canonicalization/test_structural_lowering.cpp) | `tests/middleend/canonicalization/test_structural_lowering.cpp` | 25 | Unit tests for Category A Structural Lowering Suite: HistoryLoweringPass, DeferredEventLoweringPass, BoundaryActionFusionPass, ForkJoinLoweringPass. |
-| [`test_common_action_factoring.cpp`](../../tests/middleend/optimization/test_common_action_factoring.cpp) | `tests/middleend/optimization/test_common_action_factoring.cpp` | 6 | Unit tests for CommonActionFactoringPass redundant action hoist and sink optimizations. |
-| [`test_constant_folding_and_minimization.cpp`](../../tests/middleend/optimization/test_constant_folding_and_minimization.cpp) | `tests/middleend/optimization/test_constant_folding_and_minimization.cpp` | 9 | Unit tests for ConstantFoldingPass guard evaluation and StateMinimizationPass equivalence partitioning. |
-| [`test_datapath_optimizations.cpp`](../../tests/middleend/optimization/test_datapath_optimizations.cpp) | `tests/middleend/optimization/test_datapath_optimizations.cpp` | 18 | Unit tests for Category B Data-Path Optimizations: DeadActionEliminationPass, RegisterLivenessPass, TransitionFusionPass, CommonActionFactoringPass. |
+| [`test_structural_lowering.cpp`](../../tests/middleend/canonicalization/test_structural_lowering.cpp) | `tests/middleend/canonicalization/test_structural_lowering.cpp` | 27 | Unit tests for Category A Structural Lowering Suite: HistoryLoweringPass, DeferredEventLoweringPass, BoundaryActionFusionPass, ForkJoinLoweringPass. |
+| [`test_common_action_factoring.cpp`](../../tests/middleend/optimization/test_common_action_factoring.cpp) | `tests/middleend/optimization/test_common_action_factoring.cpp` | 7 | Unit tests for CommonActionFactoringPass redundant action hoist and sink optimizations. |
+| [`test_constant_folding_and_minimization.cpp`](../../tests/middleend/optimization/test_constant_folding_and_minimization.cpp) | `tests/middleend/optimization/test_constant_folding_and_minimization.cpp` | 10 | Unit tests for ConstantFoldingPass guard evaluation and StateMinimizationPass equivalence partitioning. |
+| [`test_datapath_optimizations.cpp`](../../tests/middleend/optimization/test_datapath_optimizations.cpp) | `tests/middleend/optimization/test_datapath_optimizations.cpp` | 20 | Unit tests for Category B Data-Path Optimizations: DeadActionEliminationPass, RegisterLivenessPass, TransitionFusionPass, CommonActionFactoringPass. |
 | [`test_dead_state_pruning.cpp`](../../tests/middleend/optimization/test_dead_state_pruning.cpp) | `tests/middleend/optimization/test_dead_state_pruning.cpp` | 5 | Unit tests for DeadStatePruningPass reachability and dead transition analysis. |
 | [`test_guard_simplification.cpp`](../../tests/middleend/optimization/test_guard_simplification.cpp) | `tests/middleend/optimization/test_guard_simplification.cpp` | 2 | Unit tests for GuardSimplificationPass boolean algebra reductions. |
 | [`test_adversarial_qa.cpp`](../../tests/middleend/verification/test_adversarial_qa.cpp) | `tests/middleend/verification/test_adversarial_qa.cpp` | 0 | Adversarial, Chaos & Edge-Case QA Test Suite for fsmc. |
@@ -143,7 +143,7 @@
 | [`test_guard_satisfiability.cpp`](../../tests/middleend/verification/test_guard_satisfiability.cpp) | `tests/middleend/verification/test_guard_satisfiability.cpp` | 9 | Unit tests for GuardSatisfiabilityPass interval analysis, dead guards, and mutual exclusivity. |
 | [`test_ltl_model_checker_extended.cpp`](../../tests/middleend/verification/test_ltl_model_checker_extended.cpp) | `tests/middleend/verification/test_ltl_model_checker_extended.cpp` | 0 | Unit tests for extended LTL model checking operators and EFSM interval integration. |
 | [`test_model_checker_reachability.cpp`](../../tests/middleend/verification/test_model_checker_reachability.cpp) | `tests/middleend/verification/test_model_checker_reachability.cpp` | 11 | Unit tests for FSM formal validator, graph reachability, livelock cycles, and EFSM interval analysis. |
-| [`test_model_checker_temporal_logic.cpp`](../../tests/middleend/verification/test_model_checker_temporal_logic.cpp) | `tests/middleend/verification/test_model_checker_temporal_logic.cpp` | 16 | Unit tests for LTL/CTL temporal logic parser, ModelChecker solver, and SMV formal specification generation. |
+| [`test_model_checker_temporal_logic.cpp`](../../tests/middleend/verification/test_model_checker_temporal_logic.cpp) | `tests/middleend/verification/test_model_checker_temporal_logic.cpp` | 17 | Unit tests for LTL/CTL temporal logic parser, ModelChecker solver, and SMV formal specification generation. |
 | [`test_timed_automata_verification.cpp`](../../tests/middleend/verification/test_timed_automata_verification.cpp) | `tests/middleend/verification/test_timed_automata_verification.cpp` | 5 | Unit tests for timed automata deadlock pass, SMV clock emission, and deterministic runtime timer management. |
 | [`test_wcet_analysis.cpp`](../../tests/middleend/verification/test_wcet_analysis.cpp) | `tests/middleend/verification/test_wcet_analysis.cpp` | 4 | Unit tests for WcetAnalysisPass static execution time bounding and Zeno cycle detection. |
 

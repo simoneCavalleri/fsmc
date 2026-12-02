@@ -177,42 +177,56 @@ std::string to_smv_predicate(std::string_view expr) {
     return s;
 }
 
-std::string format_ast_for_smv(const PropertyAstNode& node, const std::vector<std::string>& event_names) {
-    if (node.op == TemporalOp::Atom) {
-        if (node.atom.find('=') != std::string::npos || node.atom.find('<') != std::string::npos ||
-            node.atom.find('>') != std::string::npos) {
-            return to_smv_predicate(node.atom);
+std::string format_ast_for_smv(const PropertyAstNode& node, const std::vector<std::string>& event_names,
+                               const std::set<std::string>& data_var_names) {
+    auto format_bare_atom = [&](const std::string& atom) -> std::string {
+        if (atom.find('=') != std::string::npos || atom.find('<') != std::string::npos ||
+            atom.find('>') != std::string::npos) {
+            return to_smv_predicate(atom);
         }
-        std::string sanitized = sanitize_smv_ident(node.atom);
-        if (std::find(event_names.begin(), event_names.end(), node.atom) != event_names.end() ||
+        std::string sanitized = sanitize_smv_ident(atom);
+        if (sanitized == "true" || sanitized == "TRUE") {
+            return "TRUE";
+        }
+        if (sanitized == "false" || sanitized == "FALSE") {
+            return "FALSE";
+        }
+        if (std::find(event_names.begin(), event_names.end(), atom) != event_names.end() ||
             std::find(event_names.begin(), event_names.end(), sanitized) != event_names.end()) {
             return "event = " + sanitized;
         }
+        if (data_var_names.count(sanitized) != 0U) {
+            return sanitized;
+        }
         return "state = " + sanitized;
+    };
+
+    if (node.op == TemporalOp::Atom) {
+        return format_bare_atom(node.atom);
     }
     if (node.op == TemporalOp::Not) {
         if (!node.children.empty()) {
-            return "!(" + format_ast_for_smv(node.children[0], event_names) + ")";
+            return "!(" + format_ast_for_smv(node.children[0], event_names, data_var_names) + ")";
         }
-        return "!(state = " + sanitize_smv_ident(node.atom) + ")";
+        return "!(" + format_bare_atom(node.atom) + ")";
     }
     if (node.op == TemporalOp::Globally) {
         if (!node.children.empty()) {
-            return "G (" + format_ast_for_smv(node.children[0], event_names) + ")";
+            return "G (" + format_ast_for_smv(node.children[0], event_names, data_var_names) + ")";
         }
-        return "G (state = " + sanitize_smv_ident(node.atom) + ")";
+        return "G (" + format_bare_atom(node.atom) + ")";
     }
     if (node.op == TemporalOp::Finally) {
         if (!node.children.empty()) {
-            return "F (" + format_ast_for_smv(node.children[0], event_names) + ")";
+            return "F (" + format_ast_for_smv(node.children[0], event_names, data_var_names) + ")";
         }
-        return "F (state = " + sanitize_smv_ident(node.atom) + ")";
+        return "F (" + format_bare_atom(node.atom) + ")";
     }
     if (node.op == TemporalOp::Next) {
         if (!node.children.empty()) {
-            return "X (" + format_ast_for_smv(node.children[0], event_names) + ")";
+            return "X (" + format_ast_for_smv(node.children[0], event_names, data_var_names) + ")";
         }
-        return "X (state = " + sanitize_smv_ident(node.atom) + ")";
+        return "X (" + format_bare_atom(node.atom) + ")";
     }
     if (node.op == TemporalOp::AG || node.op == TemporalOp::EG || node.op == TemporalOp::AF ||
         node.op == TemporalOp::EF || node.op == TemporalOp::AX || node.op == TemporalOp::EX) {
@@ -240,15 +254,15 @@ std::string format_ast_for_smv(const PropertyAstNode& node, const std::vector<st
                 break;
         }
         if (!node.children.empty()) {
-            return op_name + " (" + format_ast_for_smv(node.children[0], event_names) + ")";
+            return op_name + " (" + format_ast_for_smv(node.children[0], event_names, data_var_names) + ")";
         }
-        return op_name + " (state = " + sanitize_smv_ident(node.atom) + ")";
+        return op_name + " (" + format_bare_atom(node.atom) + ")";
     }
     if (node.op == TemporalOp::AU || node.op == TemporalOp::EU) {
         std::string path_q = (node.op == TemporalOp::AU) ? "A" : "E";
         if (node.children.size() >= 2) {
-            return path_q + " [" + format_ast_for_smv(node.children[0], event_names) + " U " +
-                   format_ast_for_smv(node.children[1], event_names) + "]";
+            return path_q + " [" + format_ast_for_smv(node.children[0], event_names, data_var_names) + " U " +
+                   format_ast_for_smv(node.children[1], event_names, data_var_names) + "]";
         }
     }
     if (node.op == TemporalOp::Until || node.op == TemporalOp::Implies || node.op == TemporalOp::Equivalent ||
@@ -277,17 +291,18 @@ std::string format_ast_for_smv(const PropertyAstNode& node, const std::vector<st
         for (std::size_t i = 0; i < node.children.size(); ++i) {
             if (i > 0)
                 result += op_str;
-            result += format_ast_for_smv(node.children[i], event_names);
+            result += format_ast_for_smv(node.children[i], event_names, data_var_names);
         }
         result += ")";
         return result;
     }
-    return "state = " + sanitize_smv_ident(node.atom);
+    return format_bare_atom(node.atom);
 }
 
-std::string to_smv_formula(const FormalProperty& prop, const std::vector<std::string>& event_names) {
+std::string to_smv_formula(const FormalProperty& prop, const std::vector<std::string>& event_names,
+                           const std::set<std::string>& data_var_names) {
     if (prop.ast.has_value()) {
-        return format_ast_for_smv(*prop.ast, event_names);
+        return format_ast_for_smv(*prop.ast, event_names, data_var_names);
     }
     return to_smv_predicate(prop.raw_formula);
 }
@@ -633,7 +648,20 @@ std::string SmvSerializer::serialize(const FsmIr& model) {
     // 2. ASSIGN declarations
     out << "ASSIGN\n";
 
-    // Initial state
+    // Initial state (resolve composite states to their initial leaf substate so nuXmv does not stall in parent)
+    auto resolve_initial_leaf = [&](const std::string& st_name) -> std::string {
+        std::string cur = st_name;
+        std::set<std::string> visited;
+        while (!cur.empty() && visited.insert(cur).second) {
+            const auto* s = model.find_state(cur);
+            if (s == nullptr || !s->is_composite || s->initial_sub_state.empty()) {
+                break;
+            }
+            cur = s->initial_sub_state;
+        }
+        return cur;
+    };
+
     std::string init_st = model.initial_state;
     if (init_st.empty()) {
         if (const auto* s = model.find_state_by_id(model.initial_state_id)) {
@@ -648,11 +676,49 @@ std::string SmvSerializer::serialize(const FsmIr& model) {
     if (init_st.empty()) {
         init_st = "Idle";
     }
-    out << "  init(state) := " << sanitize_smv_ident(init_st) << ";\n";
+    const std::string init_leaf = resolve_initial_leaf(init_st);
+    out << "  init(state) := " << sanitize_smv_ident(init_leaf) << ";\n";
+
+    // Collect initial entry-action overrides along initial state ancestry (top-down)
+    std::map<std::string, std::string> init_entry_overrides;
+    {
+        std::vector<const StateNode*> init_chain;
+        std::set<std::string> visited;
+        std::string cur = init_leaf;
+        while (!cur.empty() && visited.insert(cur).second) {
+            const auto* s = model.find_state(cur);
+            if (s == nullptr) {
+                break;
+            }
+            init_chain.push_back(s);
+            cur = s->parent_state;
+        }
+        std::reverse(init_chain.begin(), init_chain.end());
+        for (const auto* s : init_chain) {
+            for (const auto& ea : s->entry_actions) {
+                for (const auto& asgn : ea.assignments) {
+                    if (asgn.op == AssignmentOp::Assign && !asgn.expression.empty()) {
+                        init_entry_overrides[asgn.target.name] = asgn.expression;
+                    }
+                }
+                if (ea.assignments.empty()) {
+                    for (const auto& inst : ea.instructions) {
+                        if (const auto* st = std::get_if<StoreOp>(&inst.op);
+                            st != nullptr && st->op == AssignmentOp::Assign && !st->expression.empty()) {
+                            init_entry_overrides[st->target.name] = st->expression;
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     // Initial variables
     for (const auto& var : model.variables) {
         std::string val = var.initial_value.empty() ? "0" : var.initial_value;
+        if (auto oit = init_entry_overrides.find(var.name); oit != init_entry_overrides.end()) {
+            val = oit->second;
+        }
         if (var.type.is_boolean()) {
             if (val == "1" || val == "true" || val == "TRUE") {
                 val = "TRUE";
@@ -687,7 +753,8 @@ std::string SmvSerializer::serialize(const FsmIr& model) {
 
     for (const auto& t : sorted_transitions) {
         const std::string& src = t.source;
-        const std::string& dst = t.target;
+        const std::string dst =
+            (t.target_is_history || t.target_is_deep_history) ? t.target : resolve_initial_leaf(t.target);
         std::string evt = t.event.empty() ? t.get_trigger_name() : t.event;
 
         if (src.empty() || dst.empty())
@@ -821,6 +888,19 @@ std::string SmvSerializer::serialize(const FsmIr& model) {
     }
 
     // 3. Formal Properties (LTLSPEC & INVARSPEC)
+    std::set<std::string> data_var_names;
+    for (const auto& var : model.variables) {
+        const std::string vn = sanitize_smv_ident(var.name);
+        if (std::find(state_names.begin(), state_names.end(), vn) == state_names.end()) {
+            data_var_names.insert(vn);
+        }
+    }
+    for (const auto& port : model.ports) {
+        const std::string pn = sanitize_smv_ident(port.name);
+        if (std::find(state_names.begin(), state_names.end(), pn) == state_names.end()) {
+            data_var_names.insert(pn);
+        }
+    }
     if (!model.properties.empty()) {
         out << "-- ============================================================================\n";
         out << "-- Formal Specifications & Verification Goals\n";
@@ -828,7 +908,7 @@ std::string SmvSerializer::serialize(const FsmIr& model) {
 
         for (const auto& prop : model.properties) {
             std::string prop_name = sanitize_smv_ident(prop.name);
-            std::string smv_formula = to_smv_formula(prop, event_names);
+            std::string smv_formula = to_smv_formula(prop, event_names, data_var_names);
 
             auto ast_has_ctl = [](auto& self, const PropertyAstNode& n) -> bool {
                 if (n.op == TemporalOp::AG || n.op == TemporalOp::EG || n.op == TemporalOp::AF ||

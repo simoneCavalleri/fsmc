@@ -206,6 +206,74 @@ bool TransitionFusionPass::run(FsmIr& ir, DiagnosticEngine& diag) {
                 continue;
             }
 
+            // Do not fuse across composite hierarchy boundaries whose entered/exited ancestors carry
+            // lifecycle actions, invariants, do_activity, or history semantics.
+            auto crosses_stateful_boundary = [&](const std::string& other_name, const std::string& other_id) -> bool {
+                const auto* other_st = !other_name.empty() ? ir.find_state(other_name) : nullptr;
+                if (other_st == nullptr && !other_id.empty()) {
+                    other_st = ir.find_state_by_id(other_id);
+                }
+                const std::string other_parent = (other_st != nullptr) ? other_st->parent_state : "";
+                if (other_parent == state.parent_state) {
+                    return false;
+                }
+                auto collect_ancestors = [&](const std::string& start) {
+                    std::vector<const ir::StateNode*> chain;
+                    std::unordered_set<std::string> visited;
+                    std::string cur = start;
+                    while (!cur.empty() && visited.insert(cur).second) {
+                        const auto* st = ir.find_state(cur);
+                        if (st == nullptr) {
+                            break;
+                        }
+                        chain.push_back(st);
+                        cur = st->parent_state;
+                    }
+                    return chain;
+                };
+                auto mid_anc = collect_ancestors(state.parent_state);
+                auto oth_anc = collect_ancestors(other_parent);
+                std::unordered_set<std::string> oth_names;
+                for (const auto* a : oth_anc) {
+                    oth_names.insert(a->name);
+                }
+                std::unordered_set<std::string> mid_names;
+                for (const auto* a : mid_anc) {
+                    mid_names.insert(a->name);
+                }
+                auto is_stateful_anc = [](const ir::StateNode* a) {
+                    return !a->entry_actions.empty() || !a->exit_actions.empty() || !a->invariants.empty() ||
+                           (a->time_invariant.has_value() && !a->time_invariant->empty()) ||
+                           (a->do_activity.has_value() && !a->do_activity->empty()) ||
+                           a->do_activity_action.has_value() || a->has_history || a->has_deep_history ||
+                           !a->deferred_events.empty();
+                };
+                for (const auto* a : mid_anc) {
+                    if (oth_names.count(a->name) == 0 && is_stateful_anc(a)) {
+                        return true;
+                    }
+                }
+                for (const auto* a : oth_anc) {
+                    if (mid_names.count(a->name) == 0 && is_stateful_anc(a)) {
+                        return true;
+                    }
+                }
+                return false;
+            };
+            bool boundary_unsafe = crosses_stateful_boundary(out_edge.target, out_edge.target_id);
+            for (std::size_t in_idx : incoming_indices) {
+                if (boundary_unsafe) {
+                    break;
+                }
+                const auto& in_edge = ir.transitions[in_idx];
+                if (crosses_stateful_boundary(in_edge.source, in_edge.source_id)) {
+                    boundary_unsafe = true;
+                }
+            }
+            if (boundary_unsafe) {
+                continue;
+            }
+
             std::string mid_state_id = state.id;
             auto mid_entry = flatten_actions(state.entry_actions);
             auto mid_exit = flatten_actions(state.exit_actions);

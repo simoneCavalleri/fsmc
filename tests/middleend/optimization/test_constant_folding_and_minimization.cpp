@@ -366,4 +366,40 @@ TEST(ConstantFolding, VariableArithmeticInitialValue_FoldedToNumericLiteral) {
     EXPECT_EQ(vy->initial_value, "12");
 }
 
+/**
+ * @brief Regression (BUG-132): When ConstantFoldingPass folds a Choice pseudostate branch to unconditional
+ * `true`, shadowed sibling/else branches on that Choice are pruned so no duplicate fallback `W0104` occurs.
+ */
+TEST(ConstantFolding, ChoiceConstantTrueBranch_PrunesShadowedElseBranch) {
+    FsmIr model;
+    model.name = "ChoiceFold";
+    model.initial_state = "Idle";
+    model.add_state("Idle");
+    model.add_state("PathA");
+    model.add_state("PathB");
+    model.add_choice_node("Check");
+
+    model.add_transition(TransitionEdge("Idle", "Check", "EvGo"));
+    TransitionEdge b1("Check", "PathA", "");
+    b1.set_guard("1 == 1");
+    model.add_transition(b1);
+    TransitionEdge b2("Check", "PathB", "");
+    b2.set_guard("else");
+    model.add_transition(b2);
+
+    ConstantFoldingPass pass;
+    DiagnosticEngine diag;
+    EXPECT_TRUE(pass.run(model, diag));
+
+    std::size_t check_out = 0;
+    for (const auto& t : model.transitions) {
+        if (t.source == "Check") {
+            ++check_out;
+            EXPECT_EQ(t.target, "PathA");
+            EXPECT_FALSE(t.guard.has_value());
+        }
+    }
+    EXPECT_EQ(check_out, 1U);
+}
+
 }  // namespace

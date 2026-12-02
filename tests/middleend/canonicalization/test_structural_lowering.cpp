@@ -676,9 +676,12 @@ TEST(SampledChangeTrigger, RisingEdgeTrigger_LowersToShadowRegisterAndEdgeGuard)
     bool res = pass.run(ir, diag);
     EXPECT_TRUE(res);
 
-    // 1. Trigger lowered to AnonymousTrigger
-    ASSERT_EQ(ir.transitions.size(), 1U);
+    // 1. Trigger lowered to AnonymousTrigger + internal shadow-reset edge (BUG-124)
+    ASSERT_EQ(ir.transitions.size(), 2U);
     EXPECT_TRUE(std::holds_alternative<AnonymousTrigger>(ir.transitions[0].trigger));
+    EXPECT_EQ(ir.transitions[1].kind, TransitionEdgeKind::Internal);
+    EXPECT_EQ(ir.transitions[1].source, "Monitoring");
+    EXPECT_EQ(ir.transitions[1].target, "Monitoring");
 
     // 2. Guard references registered edge-detection GuardModel
     ASSERT_TRUE(ir.transitions[0].guard.has_value());
@@ -1420,4 +1423,81 @@ TEST(StructuralLowering, DeferredEventLowering_SynthesizesReplayCompletionTransi
         }
     }
     EXPECT_TRUE(found_replay);
+}
+
+/**
+ * @brief Regression (BUG-130): DeferredEventLoweringPass synthesizes recall transitions when exiting a
+ * composite deferring state via a substate transition and uses a zero-alloc uint32_t `__deferred_buffer`.
+ */
+TEST(StructuralLowering, DeferredEventLowering_CompositeSubstateExitSynthesizesRecallAndZeroAllocBuffer) {
+    FsmIr ir;
+    ir.name = "DeferCompositeExit";
+    ir.initial_state = "Busy";
+
+    StateNode busy("Busy");
+    busy.is_composite = true;
+    busy.initial_sub_state = "Step1";
+    busy.deferred_events.push_back("EvWork");
+    ir.add_state(std::move(busy));
+    ir.add_state("Step1", "Busy");
+    ir.add_state("Idle");
+    ir.add_state("Working");
+    ir.add_event("EvWork");
+    ir.add_event("EvFinish");
+
+    ir.add_transition(TransitionEdge("Step1", "Idle", "EvFinish"));
+    ir.add_transition(TransitionEdge("Idle", "Working", "EvWork"));
+
+    DeferredEventLoweringPass pass;
+    DiagnosticEngine diag;
+    ASSERT_TRUE(pass.run(ir, diag));
+
+    const auto* buf_var = ir.find_variable("__deferred_buffer");
+    ASSERT_NE(buf_var, nullptr);
+    EXPECT_FALSE(buf_var->type.is_string());
+
+    bool found_recall = false;
+    for (const auto& t : ir.transitions) {
+        if (t.source == "Idle" && t.target == "Working" && std::holds_alternative<AnonymousTrigger>(t.trigger) &&
+            t.guard.has_value() && t.guard->find("__deferred_pending_EvWork == true") != std::string::npos) {
+            found_recall = true;
+        }
+    }
+    EXPECT_TRUE(found_recall);
+}
+
+/**
+ * @brief Regression (BUG-124): SampledChangeTriggerPass resolves symbolic guard names against `ir.guards`
+ * and synthesizes an internal shadow-reset edge so `true -> false -> true` re-arms rising-edge detection.
+ */
+TEST(SampledChangeTrigger, RisingEdgeWithSymbolicGuard_ResolvesGuardAndSynthesizesResetEdge) {
+    FsmIr ir;
+    DiagnosticEngine diag;
+    ir.add_state("Armed");
+    ir.add_state("Alarm");
+    ir.add_guard("Guard_0", "", std::optional<std::string>{"enabled == true"},
+                 std::optional<std::string>{"enabled == true"});
+
+    TransitionEdge t("Armed", "Alarm", "");
+    t.trigger = ChangeTrigger("temp > 100", true);
+    t.set_guard("Guard_0");
+    ir.transitions.push_back(t);
+
+    SampledChangeTriggerPass pass;
+    ASSERT_TRUE(pass.run(ir, diag));
+    ASSERT_EQ(ir.transitions.size(), 2U);
+
+    // Guard expression must contain resolved `enabled == true`, not raw `Guard_0`
+    const auto* edge_gm = ir.find_guard("__change_Armed_0_prev_edge");
+    ASSERT_NE(edge_gm, nullptr);
+    ASSERT_TRUE(edge_gm->raw_expression.has_value());
+    EXPECT_NE(edge_gm->raw_expression->find("enabled == true"), std::string::npos);
+    EXPECT_EQ(edge_gm->raw_expression->find("Guard_0"), std::string::npos);
+
+    // Internal shadow-reset edge must exist on Armed
+    EXPECT_EQ(ir.transitions[1].kind, TransitionEdgeKind::Internal);
+    const auto* reset_gm = ir.find_guard("__change_Armed_0_prev_reset");
+    ASSERT_NE(reset_gm, nullptr);
+    ASSERT_TRUE(reset_gm->raw_expression.has_value());
+    EXPECT_NE(reset_gm->raw_expression->find("(__change_Armed_0_prev && !(temp > 100))"), std::string::npos);
 }

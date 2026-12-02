@@ -663,4 +663,52 @@ TEST(ModelChecker, DescriptionNoFalseMatch_NegatedCtlAndTerminalEG) {
     EXPECT_TRUE(checker.verify_property(prop_not_ag).passed);
 }
 
+/**
+ * @brief Regression (BUG-123): ModelChecker evaluates bare boolean variables/ports (`G(!alarm)`),
+ * boolean equalities (`G(alarm == false)`, `G(!(alarm == true))`), and enum literal comparisons
+ * (`G(mode == Mode::Ok)`, `G(mode != Mode::Error)`) soundly without false positives or false negatives.
+ */
+TEST(ModelChecker, BooleanAndEnumInvariants_EvaluatedSoundlyInBothDirections) {
+    auto build_model = [](const char* alarm_init, const char* mode_init) {
+        FsmIr ir;
+        ir.name = "BoolEnumSoundness";
+        ir.initial_state = "Idle";
+        ir.add_state("Idle");
+        EnumDefinition mode_enum("Mode", "uint8_t");
+        mode_enum.add_literal("Ok", 0);
+        mode_enum.add_literal("Error", 1);
+        ir.add_enum(std::move(mode_enum));
+        ir.add_variable(VariableDefinition("alarm", DataType::boolean(), alarm_init));
+        ir.add_variable(VariableDefinition("mode", DataType::from_string("Mode"), mode_init));
+        return ir;
+    };
+
+    auto check = [](ModelChecker& mc, const char* name, const char* formula) {
+        FormalProperty p(name, PropertyKind::Safety, formula);
+        p.ast = LtlPropertyParser::parse(formula);
+        return mc.verify_property(p).passed;
+    };
+
+    // Case 1: alarm == true, mode == Mode::Error -> all 4 safety properties MUST VIOLATE
+    {
+        FsmIr ir = build_model("true", "Mode::Error");
+        ModelChecker mc(ir);
+        EXPECT_FALSE(check(mc, "p_bare", "G(!alarm)"));
+        EXPECT_FALSE(check(mc, "p_eq_false", "G(alarm == false)"));
+        EXPECT_FALSE(check(mc, "p_not_eq_true", "G(!(alarm == true))"));
+        EXPECT_FALSE(check(mc, "p_enum_safe", "G(mode != Mode::Error)"));
+    }
+
+    // Case 2: alarm == false, mode == Mode::Ok -> all 5 safety properties MUST PASS
+    {
+        FsmIr ir = build_model("false", "Mode::Ok");
+        ModelChecker mc(ir);
+        EXPECT_TRUE(check(mc, "p_bare", "G(!alarm)"));
+        EXPECT_TRUE(check(mc, "p_eq_false", "G(alarm == false)"));
+        EXPECT_TRUE(check(mc, "p_not_eq_true", "G(!(alarm == true))"));
+        EXPECT_TRUE(check(mc, "p_enum_safe", "G(mode != Mode::Error)"));
+        EXPECT_TRUE(check(mc, "p_enum_ok", "G(mode == Mode::Ok)"));
+    }
+}
+
 }  // namespace

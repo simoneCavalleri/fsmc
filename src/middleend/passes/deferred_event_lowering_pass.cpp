@@ -42,7 +42,7 @@ bool DeferredEventLoweringPass::run(FsmIr& ir, DiagnosticEngine& diag) {
     };
 
     ensure_var("__deferred_count", "uint32_t", "0", "Count of currently buffered deferred events");
-    ensure_var("__deferred_buffer", "string", "\"\"", "Bounded buffer storing deferred event descriptors");
+    ensure_var("__deferred_buffer", "uint32_t", "0", "Bounded zero-alloc bitmask storing deferred event descriptors");
 
     // Snapshot original deferred sets and transitions before mutating ir.
     std::unordered_map<std::string, std::unordered_set<std::string>> orig_deferred;
@@ -147,10 +147,26 @@ bool DeferredEventLoweringPass::run(FsmIr& ir, DiagnosticEngine& diag) {
             }
         }
 
-        // On state exit: reset count and synthesize direct recall completion transitions on each destination state
+        auto is_state_or_descendant = [&](const std::string& candidate, const std::string& ancestor) -> bool {
+            std::string cur = candidate;
+            for (int depth = 0; depth < 32 && !cur.empty(); ++depth) {
+                if (cur == ancestor) {
+                    return true;
+                }
+                const auto* st = ir.find_state(cur);
+                if (st == nullptr) {
+                    break;
+                }
+                cur = st->parent_state;
+            }
+            return false;
+        };
+
+        // On state exit (directly from `s` or from any descendant of composite state `s` leaving `s`):
+        // reset count and synthesize direct recall completion transitions on each destination state.
         for (auto& t : ir.transitions) {
-            if (t.source == s.name && t.target != s.name && t.kind != TransitionEdgeKind::Internal &&
-                t.kind != TransitionEdgeKind::Local) {
+            if (is_state_or_descendant(t.source, s.name) && !is_state_or_descendant(t.target, s.name) &&
+                t.kind != TransitionEdgeKind::Internal && t.kind != TransitionEdgeKind::Local) {
                 append_store(t.transition_action, "__recall_deferred", "__deferred_count", "0",
                              "Drain and recall deferred events");
 

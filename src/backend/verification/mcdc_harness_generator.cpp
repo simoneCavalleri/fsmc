@@ -326,8 +326,49 @@ std::string McdcHarnessGenerator::generate_gtest_harness(const FsmIr& ir, std::s
 
         // When the generated FSM header is linked, also synthesize concrete FSM dispatch MC/DC vectors
         // for transitions originating from the initial state whose conditions map to InPorts.
-        if (!fsm_header_include.empty() && t.source == ir.initial_state && !t.event.empty() &&
-            !std::holds_alternative<ir::TimeTrigger>(t.trigger) &&
+        auto resolve_leaf_state = [&](const std::string& st_name) -> std::string {
+            std::string cur = st_name;
+            for (int depth = 0; depth < 32; ++depth) {
+                const auto* st = ir.find_state(cur);
+                if (st == nullptr || !st->is_composite || st->initial_sub_state.empty()) {
+                    break;
+                }
+                cur = st->initial_sub_state;
+            }
+            return cur;
+        };
+        const std::string init_leaf = resolve_leaf_state(ir.initial_state);
+        const std::string tgt_leaf = resolve_leaf_state(t.target);
+        std::string safe_model_name;
+        {
+            bool cap_next = true;
+            for (char c : ir.name) {
+                if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_') {
+                    safe_model_name.push_back(cap_next && c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c);
+                    cap_next = false;
+                } else {
+                    cap_next = true;
+                }
+            }
+            if (safe_model_name.empty()) {
+                safe_model_name = "GeneratedFsm";
+            }
+            if (ir.find_state(safe_model_name) != nullptr) {
+                safe_model_name += "Fsm";
+            }
+        }
+
+        // Check whether sibling transitions exist on the same (source, event) (e.g. [else] or complementary guards)
+        bool has_sibling_on_same_event = false;
+        for (const auto& other : ir.transitions) {
+            if (&other != &t && other.source == t.source && other.event == t.event) {
+                has_sibling_on_same_event = true;
+                break;
+            }
+        }
+
+        if (!fsm_header_include.empty() && (t.source == ir.initial_state || t.source == init_leaf) &&
+            !t.event.empty() && !std::holds_alternative<ir::TimeTrigger>(t.trigger) &&
             !std::holds_alternative<ir::ChangeTrigger>(t.trigger)) {
             bool all_ports_solvable = true;
             for (const auto& cond : conditions) {
@@ -344,9 +385,9 @@ std::string McdcHarnessGenerator::generate_gtest_harness(const FsmIr& ir, std::s
                     for (int vec_idx = 0; vec_idx < 2; ++vec_idx) {
                         const auto& vec = (vec_idx == 0) ? pair.vector_true : pair.vector_false;
                         out << "    {\n";
-                        out << "        " << ns << "::" << ir.name << " sm;\n";
-                        out << "        " << ns << "::" << ir.name << "::in_ports_type in{};\n";
-                        out << "        " << ns << "::" << ir.name << "::out_ports_type out{};\n";
+                        out << "        " << ns << "::" << safe_model_name << " sm;\n";
+                        out << "        " << ns << "::" << safe_model_name << "::in_ports_type in{};\n";
+                        out << "        " << ns << "::" << safe_model_name << "::out_ports_type out{};\n";
                         for (const auto& cond : conditions) {
                             std::string assign_stmt;
                             synthesize_port_assignment(cond, vec.condition_values.at(cond), assign_stmt);
@@ -355,10 +396,13 @@ std::string McdcHarnessGenerator::generate_gtest_harness(const FsmIr& ir, std::s
                         out << "        auto res = sm.dispatch(" << ns << "::" << t.event << "{}, in, out);\n";
                         if (vec.decision_outcome) {
                             out << "        EXPECT_TRUE(res.is_success());\n";
-                            out << "        EXPECT_TRUE(sm.is_in<" << ns << "::" << t.target << ">());\n";
+                            out << "        EXPECT_TRUE(sm.is_in<" << ns << "::" << tgt_leaf << ">());\n";
+                        } else if (has_sibling_on_same_event) {
+                            out << "        (void)res;\n";
+                            out << "        EXPECT_FALSE(sm.is_in<" << ns << "::" << tgt_leaf << ">());\n";
                         } else {
                             out << "        EXPECT_FALSE(res.is_success());\n";
-                            out << "        EXPECT_TRUE(sm.is_in<" << ns << "::" << t.source << ">());\n";
+                            out << "        EXPECT_TRUE(sm.is_in<" << ns << "::" << init_leaf << ">());\n";
                         }
                         out << "    }\n";
                     }

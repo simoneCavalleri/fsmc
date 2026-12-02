@@ -59,6 +59,7 @@ std::optional<int> handle_auxiliary_modes(const FsmcOptions& opts, const fsm::ir
             sim_pm.add_pass(PassManager::create_pass_by_name("choice-inlining"));
             sim_pm.add_pass(PassManager::create_pass_by_name("fork-join-lowering"));
             sim_pm.add_pass(PassManager::create_pass_by_name("orthogonal-product"));
+            sim_pm.add_pass(PassManager::create_pass_by_name("sampled-change-trigger"));
             DiagnosticEngine sim_diag;
             sim_pm.run(sim_model, sim_diag);
         }
@@ -217,6 +218,7 @@ int emit_cpp_target(const FsmcOptions& opts, const std::string& content, fsm::ir
         lowering_pm.add_pass(PassManager::create_pass_by_name("choice-inlining"));
         lowering_pm.add_pass(PassManager::create_pass_by_name("fork-join-lowering"));
         lowering_pm.add_pass(PassManager::create_pass_by_name("orthogonal-product"));
+        lowering_pm.add_pass(PassManager::create_pass_by_name("sampled-change-trigger"));
         DiagnosticEngine lowering_diag;
         if (!lowering_pm.run(model, lowering_diag)) {
             std::cerr << lowering_diag.render_to_format(diag_fmt, content);

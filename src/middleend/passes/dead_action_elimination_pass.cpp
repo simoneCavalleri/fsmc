@@ -228,17 +228,49 @@ bool DeadActionEliminationPass::run(FsmIr& ir, DiagnosticEngine& diag) {
         }
     };
 
+    for (const auto& sig : ir.signals) {
+        for (const auto& val_expr : sig.validators) {
+            for (const auto& ident : extract_identifiers(val_expr)) {
+                if (known_vars.count(ident)) {
+                    read_vars.insert(ident);
+                }
+            }
+        }
+    }
+
     for (const auto& state : ir.states) {
         for (const auto& act : state.entry_actions)
             collect_action_reads(act);
         for (const auto& act : state.exit_actions)
             collect_action_reads(act);
+        if (state.do_activity_action.has_value()) {
+            collect_action_reads(*state.do_activity_action);
+        }
     }
     for (const auto& edge : ir.transitions) {
         if (edge.transition_action)
             collect_action_reads(*edge.transition_action);
         if (edge.condition_action)
             collect_action_reads(*edge.condition_action);
+    }
+    for (const auto& cn : ir.choice_nodes) {
+        for (const auto& br : cn.outgoing_branches) {
+            if (br.guard_ast) {
+                for (const auto& ident : extract_identifiers(br.guard_ast->to_string())) {
+                    if (known_vars.count(ident))
+                        read_vars.insert(ident);
+                }
+            } else if (br.guard) {
+                for (const auto& ident : extract_identifiers(*br.guard)) {
+                    if (known_vars.count(ident))
+                        read_vars.insert(ident);
+                }
+            }
+            if (br.transition_action)
+                collect_action_reads(*br.transition_action);
+            if (br.condition_action)
+                collect_action_reads(*br.condition_action);
+        }
     }
 
     // 2. Eliminate dead stores
@@ -370,6 +402,9 @@ bool DeadActionEliminationPass::run(FsmIr& ir, DiagnosticEngine& diag) {
             optimize_action(act);
         for (auto& act : state.exit_actions)
             optimize_action(act);
+        if (state.do_activity_action.has_value()) {
+            optimize_action(*state.do_activity_action);
+        }
     }
     for (auto& edge : ir.transitions) {
         if (edge.transition_action)

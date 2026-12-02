@@ -121,11 +121,33 @@ bool ConstantFoldingPass::run(FsmIr& ir, DiagnosticEngine& diag) {
         }
     }
 
-    // 2. Prune transitions with guard == "false"
+    // 2. Prune transitions with guard == "false", and prune shadowed sibling branches on Choice
+    //    pseudostates when an earlier branch folded to unconditional `true`.
+    std::unordered_set<std::string> choice_with_folded_true;
+    for (const auto& t : ir.transitions) {
+        if (!t.guard.has_value() && !t.source.empty()) {
+            const auto* src_st = ir.find_state(t.source);
+            if (ir.is_choice_node(t.source) || (src_st != nullptr && src_st->kind == StateKind::Choice)) {
+                choice_with_folded_true.insert(t.source);
+            }
+        }
+    }
+    std::unordered_set<std::string> kept_choice_winner;
     std::size_t initial_trans = ir.transitions.size();
     ir.transitions.erase(
         std::remove_if(ir.transitions.begin(), ir.transitions.end(),
-                       [](const TransitionEdge& t) { return t.guard.has_value() && *t.guard == "false"; }),
+                       [&](const TransitionEdge& t) {
+                           if (t.guard.has_value() && *t.guard == "false") {
+                               return true;
+                           }
+                           if (choice_with_folded_true.count(t.source) != 0U) {
+                               if (!t.guard.has_value() && kept_choice_winner.insert(t.source).second) {
+                                   return false;
+                               }
+                               return true;
+                           }
+                           return false;
+                       }),
         ir.transitions.end());
 
     if (ir.transitions.size() < initial_trans) {

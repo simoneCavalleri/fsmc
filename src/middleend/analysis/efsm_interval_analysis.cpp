@@ -228,16 +228,30 @@ EFSMIntervalAnalyzer::compute_state_intervals() {
     std::unordered_map<std::string, Interval> init_env;
 
     for (const auto& var : ir_.variables) {
-        if (auto val = parse_double(var.initial_value); val.has_value()) {
+        if (var.initial_value == "true" || var.initial_value == "TRUE") {
+            init_env[var.name] = Interval(1.0, 1.0);
+        } else if (var.initial_value == "false" || var.initial_value == "FALSE") {
+            init_env[var.name] = Interval(0.0, 0.0);
+        } else if (auto val = parse_double(var.initial_value); val.has_value()) {
             init_env[var.name] = Interval(*val, *val);
         } else if (auto ev = resolve_enum_literal_value(&ir_, var.initial_value); ev.has_value()) {
             init_env[var.name] = Interval(*ev, *ev);
+        } else if (var.type.is_boolean() && var.initial_value.empty()) {
+            init_env[var.name] = Interval(0.0, 0.0);
         } else {
             init_env[var.name] = Interval();
         }
     }
 
     for (const auto& port : ir_.ports) {
+        if (port.default_value == "true" || port.default_value == "TRUE") {
+            init_env[port.name] = Interval(1.0, 1.0);
+            continue;
+        }
+        if (port.default_value == "false" || port.default_value == "FALSE") {
+            init_env[port.name] = Interval(0.0, 0.0);
+            continue;
+        }
         if (auto val = parse_double(port.default_value); val.has_value()) {
             init_env[port.name] = Interval(*val, *val);
             continue;
@@ -250,6 +264,8 @@ EFSMIntervalAnalyzer::compute_state_intervals() {
             double lo = port.min_value.value_or(-std::numeric_limits<double>::infinity());
             double hi = port.max_value.value_or(std::numeric_limits<double>::infinity());
             init_env[port.name] = Interval(lo, hi);
+        } else if (port.type.is_boolean()) {
+            init_env[port.name] = Interval(0.0, 1.0);
         } else {
             init_env[port.name] = Interval();
         }

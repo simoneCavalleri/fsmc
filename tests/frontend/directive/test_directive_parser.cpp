@@ -374,4 +374,36 @@ TEST(DirectiveParserTest, PortDirective_ColonAndPositionalSyntaxPreserveDirectio
     EXPECT_DOUBLE_EQ(*p3->min_value, -40.0);
 }
 
+/**
+ * @brief Regression (BUG-134): `@fsm:enum` and `@fsm:struct` support brace syntax `{ ... }`, and
+ * `@fsm:port` separates `= <default>` from the type in colon and positional syntax.
+ */
+TEST(DirectiveParserTest, BraceSyntaxEnumStructAndPortDefaultValue) {
+    auto en = DirectiveParser::parse_enum_directive("enum Mode { IdleMode = 0, ActiveMode = 1 }");
+    ASSERT_TRUE(en.has_value());
+    EXPECT_EQ(en->name, "Mode");
+    ASSERT_EQ(en->literals.size(), 2U);
+    EXPECT_EQ(en->literals[0].name, "IdleMode");
+    EXPECT_EQ(en->literals[0].value, 0);
+    EXPECT_EQ(en->literals[1].name, "ActiveMode");
+    EXPECT_EQ(en->literals[1].value, 1);
+
+    auto st = DirectiveParser::parse_struct_directive("struct Vec2 { int32_t x = 0; int32_t y = 5; }");
+    ASSERT_TRUE(st.has_value());
+    EXPECT_EQ(st->name, "Vec2");
+    ASSERT_EQ(st->fields.size(), 2U);
+    EXPECT_EQ(st->fields[0].name, "x");
+    EXPECT_EQ(st->fields[0].type, DataType::int32());
+    EXPECT_EQ(st->fields[0].default_value, "0");
+    EXPECT_EQ(st->fields[1].name, "y");
+    EXPECT_EQ(st->fields[1].default_value, "5");
+
+    auto pt = DirectiveParser::parse_port_directive("port inout bus_val : int32_t = 7");
+    ASSERT_TRUE(pt.has_value());
+    EXPECT_EQ(pt->name, "bus_val");
+    EXPECT_EQ(pt->direction, PortDirection::InOut);
+    EXPECT_EQ(pt->type, DataType::int32());
+    EXPECT_EQ(pt->default_value, "7");
+}
+
 }  // namespace

@@ -1560,4 +1560,75 @@ TEST(FormalRoundtripTest, SmvSerializer_BareBoolPropertyCompositeLeafInitAndEntr
     EXPECT_NE(smv.find("init(armed) := TRUE;"), std::string::npos) << smv;
 }
 
+/**
+ * @brief Regression (BUG-141): SysML v2, Cameo XMI, Stateflow, PlantUML, Mermaid, and DOT serializers
+ * preserve `SignalEmitOp` (`send Ev...`) actions without emitting a nonexistent `via out_port`.
+ */
+TEST(FormalRoundtripTest, SerializersPreserveSignalEmitOpWithoutPhantomPort) {
+    FsmIr ir;
+    ir.name = "SigEmitRt";
+    ir.initial_state = "Off";
+    ir.add_port(PortDefinition("led", DataType::int32(), PortDirection::Out));
+    ir.add_signal(SignalDefinition("EvToggle"));
+    ir.add_signal(SignalDefinition("EvTurnedOn"));
+
+    ir.add_state("Off");
+    StateNode on("On");
+    ActionSignature ent("On_entry");
+    ent.assignments.emplace_back(LValueTarget("led", LValueScope::OutPort), "1");
+    ent.instructions.emplace_back(PortWriteOp{"led", "1", std::nullopt});
+    SignalEmitOp em;
+    em.signal_name = "EvTurnedOn";
+    ent.instructions.emplace_back(em);
+    on.entry_actions.push_back(ent);
+    ir.add_state(on);
+    ir.add_transition(TransitionEdge("Off", "On", "EvToggle"));
+
+    const std::string sysml = Sysml2Serializer::serialize(ir);
+    EXPECT_EQ(sysml.find("via out_port"), std::string::npos) << sysml;
+    EXPECT_NE(sysml.find("send new EvTurnedOn();"), std::string::npos) << sysml;
+
+    EXPECT_NE(CameoSerializer::serialize(ir).find("send EvTurnedOn"), std::string::npos);
+    EXPECT_NE(StateflowSerializer::serialize(ir).find("send EvTurnedOn"), std::string::npos);
+    EXPECT_NE(PlantUmlSerializer::serialize(ir).find("send EvTurnedOn"), std::string::npos);
+    EXPECT_NE(MermaidSerializer::serialize(ir).find("send EvTurnedOn"), std::string::npos);
+    EXPECT_NE(DotSerializer::serialize(ir).find("send EvTurnedOn"), std::string::npos);
+}
+
+/**
+ * @brief Regression (BUG-142): XStateSerializer preserves ChangeTrigger guards on `always` transitions,
+ * emits standalone `choice_nodes` in `states`, preserves `inout` port direction, and does not duplicate
+ * `meta.actions` entries when both `assignments` and `instructions` are populated.
+ */
+TEST(FormalRoundtripTest, XStateSerializer_ChangeTriggerChoiceInoutAndDeduplicatedActions) {
+    FsmIr ir;
+    ir.name = "XStateFix";
+    ir.initial_state = "Idle";
+    ir.add_port(PortDefinition("bus_val", DataType::int32(), PortDirection::InOut));
+    ir.add_variable(VariableDefinition("temp", DataType::int32(), "25"));
+    ir.add_state("Idle");
+    ir.add_state("Hot");
+    ir.add_state("Cold");
+    ir.add_choice_node("c1");
+    ir.add_signal(SignalDefinition("EvDecide"));
+
+    TransitionEdge t_when("Idle", "Hot", "");
+    t_when.trigger = ChangeTrigger("temp > 100");
+    ActionSignature act("ResetTemp");
+    act.assignments.emplace_back(LValueTarget("temp", LValueScope::Register), "0");
+    act.instructions.emplace_back(
+        StoreOp{LValueTarget("temp", LValueScope::Register), AssignmentOp::Assign, "0", std::nullopt});
+    t_when.transition_action = act;
+    ir.add_transition(t_when);
+    ir.add_transition(TransitionEdge("Idle", "c1", "EvDecide"));
+    ir.add_transition(TransitionEdge("c1", "Hot", "", "temp > 50"));
+    ir.add_transition(TransitionEdge("c1", "Cold", "", "else"));
+
+    const std::string xs = fsm::backend::formal::XStateSerializer::serialize(ir);
+    EXPECT_NE(xs.find("\"guard\": \"temp > 100\""), std::string::npos) << xs;
+    EXPECT_NE(xs.find("\"c1\":"), std::string::npos) << xs;
+    EXPECT_NE(xs.find("\"direction\": \"inout\""), std::string::npos) << xs;
+    EXPECT_NE(xs.find("\"ResetTemp\": [\"temp = 0\"]"), std::string::npos) << xs;
+}
+
 }  // namespace

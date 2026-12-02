@@ -145,7 +145,57 @@ std::string clean_number_local(std::string s) {
     return s;
 }
 
-BranchConstraints extract_branch_constraints(const std::string& branch_str) {
+bool is_integer_symbol(const FsmIr* ir, const std::string& var_name) {
+    if (ir == nullptr) {
+        return false;
+    }
+    if (const auto* v = ir->find_variable(var_name); v != nullptr) {
+        return v->type.is_integer();
+    }
+    if (const auto* p = ir->find_port(var_name); p != nullptr) {
+        return p->type.is_integer();
+    }
+    return false;
+}
+
+std::string resolve_guard_ast_expr(const GuardAstNode& node, const FsmIr& ir) {
+    if (node.op == GuardOp::None) {
+        return ir.resolve_guard_expression(node.expression);
+    }
+    if (node.op == GuardOp::Not && !node.children.empty()) {
+        std::string inner = resolve_guard_ast_expr(node.children[0], ir);
+        return "!(" + inner + ")";
+    }
+    const char* sep = (node.op == GuardOp::Or) ? " || " : " && ";
+    std::string out;
+    for (std::size_t i = 0; i < node.children.size(); ++i) {
+        if (i > 0) {
+            out += sep;
+        }
+        std::string child_str = resolve_guard_ast_expr(node.children[i], ir);
+        if (node.children[i].op == GuardOp::Or && node.op == GuardOp::And) {
+            out += "(" + child_str + ")";
+        } else {
+            out += child_str;
+        }
+    }
+    return out;
+}
+
+std::string resolve_transition_guard(const TransitionEdge& t, const FsmIr& ir) {
+    if (t.guard_ast.has_value()) {
+        std::string resolved = resolve_guard_ast_expr(*t.guard_ast, ir);
+        if (!resolved.empty()) {
+            return resolved;
+        }
+    }
+    if (t.guard.has_value() && !t.guard->empty()) {
+        return ir.resolve_guard_expression(*t.guard);
+    }
+    return {};
+}
+
+BranchConstraints extract_branch_constraints(const std::string& branch_str, const FsmIr* ir = nullptr) {
     BranchConstraints result;
 
     static const std::regex and_split(R"(\s*(?:&&|\band\b)\s*)");
@@ -153,12 +203,15 @@ BranchConstraints extract_branch_constraints(const std::string& branch_str) {
         R"((?:(?:in|reg|out|cmd|event|payload)\.)?([a-zA-Z_]\w*)\s*(==|!=|>=|<=|>|<)\s*([+-]?\d+(?:\.\d+)?[fFuUlL]*))");
     static const std::regex bool_eq_re(
         R"((?:(?:in|reg|out|cmd|event|payload)\.)?([a-zA-Z_]\w*)\s*(==|!=)\s*(true|false))");
+    static const std::regex bare_bool_re(
+        R"(^\s*(!|\bnot\s+)?\s*\(?\s*(?:(?:in|reg|out|cmd|event|payload)\.)?([a-zA-Z_]\w*)\s*\)?\s*$)");
 
     std::sregex_token_iterator iter(branch_str.begin(), branch_str.end(), and_split, -1);
     std::sregex_token_iterator end;
 
     for (; iter != end; ++iter) {
-        std::string clause = *iter;
+        std::string raw_clause = *iter;
+        std::string clause(strip_outer_parens(raw_clause));
         // Skip nested disjunctions inside conjunctions (conservative: cannot flatten without full DNF expansion)
         if (contains_or_operator(clause)) {
             continue;
@@ -172,6 +225,7 @@ BranchConstraints extract_branch_constraints(const std::string& branch_str) {
                 continue;
             }
             const double val = *val_opt;
+            const bool is_int = is_integer_symbol(ir, var);
 
             if (op == "!=") {
                 result[var].excluded_values.push_back(val);
@@ -184,11 +238,13 @@ BranchConstraints extract_branch_constraints(const std::string& branch_str) {
             } else if (op == ">=") {
                 clause_interval = Interval(val, std::numeric_limits<double>::infinity());
             } else if (op == ">") {
-                clause_interval = Interval(val + 1e-6, std::numeric_limits<double>::infinity());
+                const double lo = is_int ? (std::floor(val) + 1.0) : (val + 1e-6);
+                clause_interval = Interval(lo, std::numeric_limits<double>::infinity());
             } else if (op == "<=") {
                 clause_interval = Interval(-std::numeric_limits<double>::infinity(), val);
             } else if (op == "<") {
-                clause_interval = Interval(-std::numeric_limits<double>::infinity(), val - 1e-6);
+                const double hi = is_int ? (std::ceil(val) - 1.0) : (val - 1e-6);
+                clause_interval = Interval(-std::numeric_limits<double>::infinity(), hi);
             }
 
             if (result.count(var)) {
@@ -210,18 +266,29 @@ BranchConstraints extract_branch_constraints(const std::string& branch_str) {
             } else {
                 result[var].interval = bool_interval;
             }
+        } else if (std::regex_match(clause, match, bare_bool_re)) {
+            bool negated = match[1].matched;
+            std::string var = match[2].str();
+            if (var != "true" && var != "false" && var != "else" && var != "otherwise" && var != "default") {
+                Interval bool_interval = negated ? Interval(0.0, 0.0) : Interval(1.0, 1.0);
+                if (result.count(var)) {
+                    result[var].interval = result[var].interval.intersect_with(bool_interval);
+                } else {
+                    result[var].interval = bool_interval;
+                }
+            }
         }
     }
 
     return result;
 }
 
-std::vector<BranchConstraints> extract_dnf_constraints(const std::string& guard_str) {
+std::vector<BranchConstraints> extract_dnf_constraints(const std::string& guard_str, const FsmIr* ir = nullptr) {
     auto branches = split_top_level_or(guard_str);
     std::vector<BranchConstraints> dnf;
     dnf.reserve(branches.size());
     for (const auto& b : branches) {
-        dnf.push_back(extract_branch_constraints(b));
+        dnf.push_back(extract_branch_constraints(b, ir));
     }
     return dnf;
 }
@@ -278,11 +345,11 @@ bool GuardSatisfiabilityPass::run(FsmIr& ir, DiagnosticEngine& diag) {
 
         // 1. Evaluate single-guard satisfiability (W0302): a DNF guard is dead iff ALL branches are unsatisfiable
         for (const auto* t : trans_list) {
-            if (!t->guard.has_value() || t->guard->empty()) {
+            const std::string g_str = resolve_transition_guard(*t, ir);
+            if (g_str.empty()) {
                 continue;
             }
-            const std::string g_str = ir.resolve_guard_expression(*t->guard);
-            auto dnf = extract_dnf_constraints(g_str);
+            auto dnf = extract_dnf_constraints(g_str, &ir);
             bool all_branches_unsat = !dnf.empty();
             for (const auto& branch : dnf) {
                 if (!is_branch_unsat(branch)) {
@@ -304,16 +371,17 @@ bool GuardSatisfiabilityPass::run(FsmIr& ir, DiagnosticEngine& diag) {
 
         for (std::size_t i = 0; i < trans_list.size(); ++i) {
             const auto* t1 = trans_list[i];
-            if (!t1->guard.has_value() || t1->guard->empty()) {
+            const std::string g1 = resolve_transition_guard(*t1, ir);
+            if (g1.empty()) {
                 continue;
             }
 
-            const std::string g1 = ir.resolve_guard_expression(*t1->guard);
-            auto dnf1 = extract_dnf_constraints(g1);
+            auto dnf1 = extract_dnf_constraints(g1, &ir);
 
             for (std::size_t j = i + 1; j < trans_list.size(); ++j) {
                 const auto* t2 = trans_list[j];
-                if (!t2->guard.has_value() || t2->guard->empty()) {
+                const std::string g2 = resolve_transition_guard(*t2, ir);
+                if (g2.empty()) {
                     continue;
                 }
 
@@ -321,8 +389,6 @@ bool GuardSatisfiabilityPass::run(FsmIr& ir, DiagnosticEngine& diag) {
                 if (t1->priority != t2->priority) {
                     continue;
                 }
-
-                const std::string g2 = ir.resolve_guard_expression(*t2->guard);
 
                 // If identical guard strings -> always overlapping
                 if (g1 == g2) {
@@ -332,7 +398,7 @@ bool GuardSatisfiabilityPass::run(FsmIr& ir, DiagnosticEngine& diag) {
                     continue;
                 }
 
-                auto dnf2 = extract_dnf_constraints(g2);
+                auto dnf2 = extract_dnf_constraints(g2, &ir);
 
                 // Two DNF guards overlap iff there exists a satisfiable pair of branches (b1, b2)
                 // that share at least one constrained variable and are not mutually exclusive.

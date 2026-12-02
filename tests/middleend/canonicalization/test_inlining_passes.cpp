@@ -834,4 +834,76 @@ TEST(InliningPasses, ChoiceInlining_PreservesTransitionTraceabilityReqs) {
     EXPECT_TRUE(checked_ok);
 }
 
+/**
+ * @brief Regression (BUG-139): SubmachineInliningPass keeps event-triggered host abort transitions on the
+ * host composite state (retargeting only eventless completion transitions to exit points) and imports
+ * submachine clocks with per-instance prefixes, rewriting `clock_resets` and `time_invariant`.
+ */
+TEST(InliningPasses, SubmachineInlining_PreservesHostEventAbortAndPrefixesClocks) {
+    FsmIr sub;
+    sub.name = "WorkerSub";
+    sub.initial_state = "Step1";
+    sub.clocks.emplace_back("c_step");
+    StateNode step1("Step1");
+    step1.time_invariant = StateTimeInvariant("c_step <= 100ms");
+    sub.add_state(step1);
+    sub.add_state("exit_done", "", StateKind::ExitPoint);
+    TransitionEdge ts("Step1", "exit_done", "EvStepDone");
+    ts.clock_resets.push_back("c_step");
+    sub.add_transition(ts);
+
+    FsmIr host;
+    host.name = "HostAbort";
+    host.initial_state = "JobA";
+    auto& job_a = host.add_or_get_state("JobA", "", StateKind::Composite);
+    SubmachineRef ref("WorkerSub");
+    ref.port_mappings.emplace_back("", "exit_done");
+    job_a.submachine = ref;
+    host.add_state("Done");
+    host.add_state("EmergencyStop");
+
+    TransitionEdge comp("JobA", "Done", "");
+    comp.trigger = AnonymousTrigger{};
+    host.add_transition(comp);
+    host.add_transition(TransitionEdge("JobA", "EmergencyStop", "EvEmergency"));
+
+    SubmachineInliningPass pass(
+        [&](const std::string& n) -> const FsmIr* { return n == "WorkerSub" ? &sub : nullptr; });
+    DiagnosticEngine diag;
+    ASSERT_TRUE(pass.run(host, diag));
+
+    bool found_clock = false;
+    for (const auto& clk : host.clocks) {
+        if (clk.name == "JobA_c_step") {
+            found_clock = true;
+        }
+    }
+    EXPECT_TRUE(found_clock);
+
+    const StateNode* inl_step = host.find_state("JobA_Step1");
+    ASSERT_NE(inl_step, nullptr);
+    ASSERT_TRUE(inl_step->time_invariant.has_value());
+    EXPECT_EQ(inl_step->time_invariant->clock, "JobA_c_step");
+
+    bool abort_preserved_on_host = false;
+    bool completion_retargeted = false;
+    bool clock_reset_prefixed = false;
+    for (const auto& t : host.transitions) {
+        if (t.event == "EvEmergency" && t.target == "EmergencyStop") {
+            EXPECT_EQ(t.source, "JobA");
+            abort_preserved_on_host = (t.source == "JobA");
+        }
+        if (t.event.empty() && t.target == "Done") {
+            EXPECT_EQ(t.source, "JobA_exit_done");
+            completion_retargeted = (t.source == "JobA_exit_done");
+        }
+        if (t.source == "JobA_Step1" && !t.clock_resets.empty()) {
+            clock_reset_prefixed = (t.clock_resets[0] == "JobA_c_step");
+        }
+    }
+    EXPECT_TRUE(abort_preserved_on_host);
+    EXPECT_TRUE(completion_retargeted);
+    EXPECT_TRUE(clock_reset_prefixed);
+}
+
 }  // namespace

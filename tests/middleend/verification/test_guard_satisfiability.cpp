@@ -343,4 +343,63 @@ TEST(GuardSatisfiability, InequalityAndDisjunction_SoundExclusivityAndSatisfiabi
     EXPECT_TRUE(found_w0302);
 }
 
+/**
+ * @brief Regression (BUG-137): GuardSatisfiabilityPass resolves compound symbolic guard ASTs
+ * (`x_gt_5 && x_lt_6` on integers -> `W0302`), uses discrete integer bounds (`x < 10` vs `x > 9`
+ * without false `W0301`), and evaluates bare boolean clauses (`ready && x > 0` vs `!ready && x > 0`).
+ */
+TEST(GuardSatisfiability, CompoundSymbolicGuardsDiscreteIntsAndBareBools) {
+    FsmIr ir;
+    ir.add_port(PortDefinition("x", DataType::int32(), PortDirection::In));
+    ir.add_port(PortDefinition("ready", DataType::boolean(), PortDirection::In));
+    ir.add_state("Idle");
+    ir.add_state("Low");
+    ir.add_state("High");
+    ir.add_state("ReadyB");
+    ir.add_state("NotReadyB");
+
+    ir.add_guard("x_lt_10", "", "x < 10", "x < 10");
+    ir.add_guard("x_gt_9", "", "x > 9", "x > 9");
+    ir.add_guard("x_gt_0", "", "x > 0", "x > 0");
+    ir.add_guard("ready", "", "ready", "ready");
+
+    ir.transitions.emplace_back("Idle", "Low", "EvStep", "x_lt_10");
+    ir.transitions.emplace_back("Idle", "High", "EvStep", "x_gt_9");
+
+    TransitionEdge tb1("Idle", "ReadyB", "EvBool");
+    tb1.set_guard_ast(GuardAstNode(GuardOp::And, {GuardAstNode("ready"), GuardAstNode("x_gt_0")}));
+    ir.transitions.push_back(tb1);
+
+    TransitionEdge tb2("Idle", "NotReadyB", "EvBool");
+    tb2.set_guard_ast(
+        GuardAstNode(GuardOp::And, {GuardAstNode(GuardOp::Not, {GuardAstNode("ready")}), GuardAstNode("x_gt_0")}));
+    ir.transitions.push_back(tb2);
+
+    DiagnosticEngine diag;
+    GuardSatisfiabilityPass pass;
+    EXPECT_TRUE(pass.run(ir, diag));
+    EXPECT_FALSE(diag.has_warnings()) << diag.render_to_string();
+
+    // Dead discrete integer compound symbolic guard: x > 5 && x < 6 -> MUST emit W0302
+    FsmIr ir_dead;
+    ir_dead.add_port(PortDefinition("x", DataType::int32(), PortDirection::In));
+    ir_dead.add_state("Idle");
+    ir_dead.add_state("Dead");
+    ir_dead.add_guard("x_gt_5", "", "x > 5", "x > 5");
+    ir_dead.add_guard("x_lt_6", "", "x < 6", "x < 6");
+    TransitionEdge td("Idle", "Dead", "EvDead");
+    td.set_guard_ast(GuardAstNode(GuardOp::And, {GuardAstNode("x_gt_5"), GuardAstNode("x_lt_6")}));
+    ir_dead.transitions.push_back(td);
+
+    DiagnosticEngine diag_dead;
+    EXPECT_TRUE(pass.run(ir_dead, diag_dead));
+    bool has_w0302 = false;
+    for (const auto& d : diag_dead.get_diagnostics()) {
+        if (d.code == "W0302") {
+            has_w0302 = true;
+        }
+    }
+    EXPECT_TRUE(has_w0302);
+}
+
 }  // namespace

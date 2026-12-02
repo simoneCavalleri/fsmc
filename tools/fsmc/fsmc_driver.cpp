@@ -286,6 +286,9 @@ bool run_middleend_pipeline(const FsmcOptions& opts, const std::string& content,
         if (opts.export_diagram_format.empty() || opts.opt_level > 0) {
             pm.add_pass(PassManager::create_pass_by_name("hierarchy-canonicalization"));
         }
+        if (opts.verify_mode || opts.export_diagram_format.empty()) {
+            pm.add_pass(PassManager::create_pass_by_name("semantic-validation"));
+        }
         if (opts.opt_level > 0 && opts.simplify_guards) {
             pm.add_pass(PassManager::create_pass_by_name("guard-simplification"));
         }

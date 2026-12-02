@@ -187,6 +187,9 @@ std::string emit_c99_source(const C99EmitPlan& plan) {
     if (ctx.has_composite_timers) {
         src << " + sizeof(fsm->composite_elapsed_ms)";
     }
+    if (!ctx.ortho_components.empty()) {
+        src << " + sizeof(fsm->ortho_elapsed_ms)";
+    }
     if (plan.has_deferred) {
         src << " + sizeof(fsm->deferred_queue)";
     }
@@ -222,6 +225,10 @@ std::string emit_c99_source(const C99EmitPlan& plan) {
         src << "    memcpy(out_buf + offset, fsm->composite_elapsed_ms, sizeof(fsm->composite_elapsed_ms)); offset += "
                "sizeof(fsm->composite_elapsed_ms);\n";
     }
+    if (!ctx.ortho_components.empty()) {
+        src << "    memcpy(out_buf + offset, fsm->ortho_elapsed_ms, sizeof(fsm->ortho_elapsed_ms)); offset += "
+               "sizeof(fsm->ortho_elapsed_ms);\n";
+    }
     src << "    memcpy(out_buf + offset, &fsm->regs, sizeof(fsm->regs)); offset += sizeof(fsm->regs);\n";
     if (plan.has_deferred) {
         src << "    def_count_u32 = (uint32_t)fsm->deferred_count;\n";
@@ -248,6 +255,9 @@ std::string emit_c99_source(const C99EmitPlan& plan) {
     if (ctx.has_composite_timers) {
         src << "    uint64_t tmp_comp_elapsed[" << ctx.upper_prefix << "_STATE_COUNT];\n";
     }
+    if (!ctx.ortho_components.empty()) {
+        src << "    uint64_t tmp_ortho_elapsed[" << ctx.ortho_components.size() << "U];\n";
+    }
     src << "    " << ctx.prefix << "_registers_t tmp_regs;\n";
     if (plan.has_deferred) {
         src << "    uint32_t def_count_u32 = 0U;\n";
@@ -270,6 +280,10 @@ std::string emit_c99_source(const C99EmitPlan& plan) {
     if (ctx.has_composite_timers) {
         src << "    memcpy(tmp_comp_elapsed, buf + offset, sizeof(tmp_comp_elapsed)); offset += "
                "sizeof(tmp_comp_elapsed);\n";
+    }
+    if (!ctx.ortho_components.empty()) {
+        src << "    memcpy(tmp_ortho_elapsed, buf + offset, sizeof(tmp_ortho_elapsed)); offset += "
+               "sizeof(tmp_ortho_elapsed);\n";
     }
     src << "    memcpy(&tmp_regs, buf + offset, sizeof(tmp_regs)); offset += sizeof(tmp_regs);\n";
     if (plan.has_deferred) {
@@ -295,11 +309,17 @@ std::string emit_c99_source(const C99EmitPlan& plan) {
     if (ctx.has_composite_timers) {
         src << "    memcpy(fsm->composite_elapsed_ms, tmp_comp_elapsed, sizeof(tmp_comp_elapsed));\n";
     }
+    if (!ctx.ortho_components.empty()) {
+        src << "    memcpy(fsm->ortho_elapsed_ms, tmp_ortho_elapsed, sizeof(tmp_ortho_elapsed));\n";
+    }
     src << "    fsm->regs = tmp_regs;\n";
     if (plan.has_deferred) {
         src << "    fsm->deferred_count = (size_t)def_count_u32;\n";
         src << "    memcpy(fsm->deferred_queue, tmp_def, sizeof(tmp_def));\n";
         src << "    fsm->recalling_deferred = false;\n";
+    }
+    if (!ctx.internal_emitted_signals.empty()) {
+        src << "    fsm->draining_internal = false;\n";
     }
     src << "    if (bytes_read != NULL) {\n";
     src << "        *bytes_read = offset;\n";

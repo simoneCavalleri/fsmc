@@ -209,6 +209,9 @@ bool SemanticAnalyzer::validate(const FsmIr& ir, std::vector<std::string>& error
         for (const auto& act : st.exit_actions) {
             validate_action_signature(act, "state '" + st.name + "' exit action");
         }
+        if (st.do_activity_action.has_value()) {
+            validate_action_signature(*st.do_activity_action, "state '" + st.name + "' do activity");
+        }
     }
 
     // 6. Verify Guard Purity (Prohibit mutating operators ++, --, assignments in guards)
@@ -389,6 +392,9 @@ bool SemanticAnalyzer::validate(const FsmIr& ir, std::vector<std::string>& error
         }
         for (const auto& act : st.exit_actions) {
             check_action_payloads(act, nullptr, "state '" + st.name + "' exit action");
+        }
+        if (st.do_activity_action.has_value()) {
+            check_action_payloads(*st.do_activity_action, nullptr, "state '" + st.name + "' do activity");
         }
     }
 

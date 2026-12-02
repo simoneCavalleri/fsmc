@@ -245,7 +245,14 @@ void emit_transition_object(std::ostringstream& out, const TransitionEdge& tr, c
         out << ind1 << "\"target\": " << json_string(compute_xstate_target(tr, model.name, state_map));
     }
 
-    const std::string guard_label = resolve_guard_label(tr, model);
+    std::string guard_label = resolve_guard_label(tr, model);
+    if (const auto* ct = std::get_if<ChangeTrigger>(&tr.trigger); ct != nullptr && !ct->raw_expression.empty()) {
+        if (guard_label.empty()) {
+            guard_label = ct->raw_expression;
+        } else {
+            guard_label = "(" + ct->raw_expression + ") && (" + guard_label + ")";
+        }
+    }
     if (!guard_label.empty()) {
         sep();
         out << ind1 << "\"guard\": " << json_string(guard_label);
@@ -545,9 +552,31 @@ std::string XStateSerializer::serialize(const FsmIr& model) {
         }
     }
 
+    // Include standalone choice pseudostates (when not yet inlined) so transition targets are never dangling
+    std::vector<StateNode> synthetic_choice_states;
+    synthetic_choice_states.reserve(canonical.choice_nodes.size());
+    for (const auto& cn : canonical.choice_nodes) {
+        if (state_map.count(cn.name) == 0U) {
+            StateNode ch(cn.name);
+            ch.kind = StateKind::Choice;
+            synthetic_choice_states.push_back(std::move(ch));
+        }
+    }
+    for (const auto& ch : synthetic_choice_states) {
+        state_map[ch.name] = &ch;
+        root_states.push_back(&ch);
+    }
+
     std::unordered_map<std::string, std::vector<const TransitionEdge*>> trans_by_src;
     for (const auto& tr : canonical.transitions) {
         trans_by_src[tr.source].push_back(&tr);
+    }
+    for (const auto& cn : canonical.choice_nodes) {
+        if (trans_by_src.count(cn.name) == 0U) {
+            for (const auto& br : cn.outgoing_branches) {
+                trans_by_src[cn.name].push_back(&br);
+            }
+        }
     }
 
     const std::string machine_id = canonical.name.empty() ? "Fsm" : canonical.name;
@@ -614,9 +643,18 @@ std::string XStateSerializer::serialize(const FsmIr& model) {
             return;
         }
         std::vector<std::string> stmts;
-        for (const auto& a : act.assignments) {
-            stmts.push_back(a.target.full_path() + " " + std::string(assignment_op_to_string(a.op)) + " " +
-                            a.expression);
+        bool has_inst_writes = false;
+        for (const auto& inst : act.instructions) {
+            if (std::holds_alternative<StoreOp>(inst.op) || std::holds_alternative<PortWriteOp>(inst.op)) {
+                has_inst_writes = true;
+                break;
+            }
+        }
+        if (!has_inst_writes) {
+            for (const auto& a : act.assignments) {
+                stmts.push_back(a.target.full_path() + " " + std::string(assignment_op_to_string(a.op)) + " " +
+                                a.expression);
+            }
         }
         for (const auto& inst : act.instructions) {
             if (const auto* st = std::get_if<StoreOp>(&inst.op)) {
@@ -624,6 +662,22 @@ std::string XStateSerializer::serialize(const FsmIr& model) {
                                 st->expression);
             } else if (const auto* pw = std::get_if<PortWriteOp>(&inst.op)) {
                 stmts.push_back(pw->port_name + " = " + pw->expression);
+            } else if (const auto* se = std::get_if<SignalEmitOp>(&inst.op)) {
+                std::string s = "send " + se->signal_name;
+                if (!se->arguments.empty()) {
+                    s += "(";
+                    for (std::size_t i = 0; i < se->arguments.size(); ++i) {
+                        if (i > 0) {
+                            s += ", ";
+                        }
+                        s += se->arguments[i];
+                    }
+                    s += ")";
+                }
+                if (se->target_port.has_value() && !se->target_port->empty()) {
+                    s += " via " + *se->target_port;
+                }
+                stmts.push_back(std::move(s));
             }
         }
         if (!stmts.empty()) {
@@ -661,8 +715,8 @@ std::string XStateSerializer::serialize(const FsmIr& model) {
                 if (i > 0) {
                     out << ",\n";
                 }
-                out << "      { \"name\": " << json_string(p.name)
-                    << ", \"direction\": " << json_string(p.is_in() ? "in" : "out")
+                const char* dir_str = (p.direction == PortDirection::InOut) ? "inout" : (p.is_in() ? "in" : "out");
+                out << "      { \"name\": " << json_string(p.name) << ", \"direction\": " << json_string(dir_str)
                     << ", \"type\": " << json_string(p.type.to_canonical_string())
                     << ", \"default\": " << json_string(p.default_value) << " }";
             }

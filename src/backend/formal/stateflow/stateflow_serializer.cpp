@@ -76,18 +76,7 @@ static std::string map_cpp_type_to_stateflow(std::string_view cpp_type) {
 }
 
 static std::string format_action_for_stateflow(const ActionSignature& act) {
-    if (!act.assignments.empty()) {
-        std::string expr;
-        for (std::size_t i = 0; i < act.assignments.size(); ++i) {
-            if (i > 0) {
-                expr += "; ";
-            }
-            const auto& a = act.assignments[i];
-            expr += a.target.full_path() + " " + std::string(assignment_op_to_string(a.op)) + " " + a.expression;
-        }
-        return expr;
-    }
-    return act.name;
+    return format_action_expression(act);
 }
 
 static std::string build_state_label(const StateNode& state) {

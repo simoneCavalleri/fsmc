@@ -106,7 +106,7 @@ TEST(DiagramExport, ScxmlModel_ExportedToPlantUmlAndValidated) {
     const std::string puml_diagram = PlantUmlSerializer::serialize(model);
     EXPECT_NE(puml_diagram.find("@startuml"), std::string::npos);
     EXPECT_NE(puml_diagram.find("[*] --> Disconnected"), std::string::npos);
-    EXPECT_NE(puml_diagram.find("Disconnected --> Connecting : ConnectCmd [HasNetworkGuard] / InitSocketAction"),
+    EXPECT_NE(puml_diagram.find("Disconnected --> Connecting : ConnectCmd [HasNetworkGuard] / send InitSocketAction"),
               std::string::npos);
     EXPECT_NE(puml_diagram.find("@enduml"), std::string::npos);
 

@@ -223,24 +223,34 @@ std::optional<PortDefinition> DirectiveParser::parse_port_directive(std::string_
         }
         if (colon_pos != std::string::npos) {
             port.name = trim(rest.substr(0, colon_pos));
-            std::string type_str = trim(rest.substr(colon_pos + 1));
+            std::string type_and_def = trim(rest.substr(colon_pos + 1));
+            auto eq_pos = type_and_def.find('=');
+            std::string type_str = (eq_pos != std::string::npos) ? trim(type_and_def.substr(0, eq_pos)) : type_and_def;
+            if (eq_pos != std::string::npos) {
+                port.default_value = trim(type_and_def.substr(eq_pos + 1));
+            }
             if (!type_str.empty()) {
                 port.type = DataType::from_string(type_str);
             }
             parsed_natural_syntax = !port.name.empty();
         } else if (has_dir_kw) {
-            // 2) Positional C-style syntax: `(in|out|inout) <type> <name>`
-            auto last_sp = rest.find_last_of(" \t");
+            // 2) Positional C-style syntax: `(in|out|inout) <type> <name> [= <default>]`
+            std::string lhs = rest;
+            if (auto eq_pos = rest.find('='); eq_pos != std::string::npos) {
+                lhs = trim(rest.substr(0, eq_pos));
+                port.default_value = trim(rest.substr(eq_pos + 1));
+            }
+            auto last_sp = lhs.find_last_of(" \t");
             if (last_sp != std::string::npos) {
-                std::string type_str = trim(rest.substr(0, last_sp));
-                std::string name_str = trim(rest.substr(last_sp + 1));
+                std::string type_str = trim(lhs.substr(0, last_sp));
+                std::string name_str = trim(lhs.substr(last_sp + 1));
                 if (!type_str.empty() && !name_str.empty()) {
                     port.type = DataType::from_string(type_str);
                     port.name = name_str;
                     parsed_natural_syntax = true;
                 }
-            } else if (!rest.empty()) {
-                port.name = rest;
+            } else if (!lhs.empty()) {
+                port.name = lhs;
                 parsed_natural_syntax = true;
             }
         }

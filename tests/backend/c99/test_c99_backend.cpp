@@ -902,3 +902,38 @@ TEST(C99BackendTest, SignalValidatorsAndOrthogonalTimers_EnforcedInGeneratedC99)
     EXPECT_NE(out.source.find("return VAL_ORTHO_C99_STATUS_INVALID_ARG;"), std::string::npos) << out.source;
     EXPECT_NE(out.source.find("fsm->ortho_elapsed_ms["), std::string::npos) << out.source;
 }
+
+/**
+ * @brief Regression (BUG-136): Pure-C99 snapshot serialization (`_snapshot_size`, `_save_snapshot`,
+ * `_restore_snapshot`) includes `fsm->ortho_elapsed_ms` so orthogonal region timers survive snapshot roundtrips.
+ */
+TEST(C99BackendTest, SnapshotSaveAndRestoreIncludesOrthoElapsedMs) {
+    FsmIr ir;
+    ir.name = "OrthoSnapC99";
+    ir.initial_state = "Active_A0_B0";
+    StateNode s0("Active_A0_B0");
+    s0.orthogonal_components = {"A0", "B0"};
+    ir.add_state(s0);
+    StateNode s1("Active_A1_B0");
+    s1.orthogonal_components = {"A1", "B0"};
+    ir.add_state(s1);
+
+    TransitionEdge t("Active_A0_B0", "Active_A1_B0", "");
+    TimeTrigger tt;
+    tt.duration_value = 100;
+    tt.duration_ms = 100;
+    tt.unit = TimeUnit::Milliseconds;
+    t.trigger = tt;
+    t.parent_scope = "A0";
+    ir.add_transition(t);
+
+    C99Generator gen;
+    const auto out = gen.generate(ir);
+    EXPECT_NE(out.source.find("+ sizeof(fsm->ortho_elapsed_ms)"), std::string::npos) << out.source;
+    EXPECT_NE(out.source.find("memcpy(out_buf + offset, fsm->ortho_elapsed_ms, sizeof(fsm->ortho_elapsed_ms))"),
+              std::string::npos)
+        << out.source;
+    EXPECT_NE(out.source.find("memcpy(fsm->ortho_elapsed_ms, tmp_ortho_elapsed, sizeof(tmp_ortho_elapsed))"),
+              std::string::npos)
+        << out.source;
+}

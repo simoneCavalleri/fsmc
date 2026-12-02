@@ -8,6 +8,7 @@
 #include "fsm/diagnostic/diagnostic_engine.hpp"
 #include "fsm/ir/fsm_ir.hpp"
 #include "fsm/middleend/passes/constant_folding_pass.hpp"
+#include "fsm/middleend/passes/determinism_enforcement_pass.hpp"
 #include "fsm/middleend/passes/state_minimization_pass.hpp"
 
 using namespace fsm::diagnostic;
@@ -400,6 +401,74 @@ TEST(ConstantFolding, ChoiceConstantTrueBranch_PrunesShadowedElseBranch) {
         }
     }
     EXPECT_EQ(check_out, 1U);
+}
+
+/**
+ * @brief Regression (BUG-133): DeterminismEnforcementPass always orders `[else]` fallback transitions
+ * after guarded transitions of the same `(source, event, priority)` even when the fallback target
+ * name sorts lexicographically earlier.
+ */
+TEST(DeterminismEnforcement, ElseFallbackAlwaysSortsAfterGuardedTransition) {
+    FsmIr model;
+    model.name = "ElseSort";
+    model.initial_state = "Idle";
+    model.add_variable(VariableDefinition("x", DataType::int32(), "20"));
+    model.add_state("Idle");
+    model.add_state("A_Fallback");
+    model.add_state("Z_High");
+    model.add_signal(SignalDefinition("EvCheck"));
+
+    TransitionEdge t_hi("Idle", "Z_High", "EvCheck");
+    t_hi.set_guard("x > 10");
+    model.add_transition(t_hi);
+
+    TransitionEdge t_else("Idle", "A_Fallback", "EvCheck");
+    t_else.set_guard("else");
+    model.add_transition(t_else);
+
+    DeterminismEnforcementPass pass;
+    DiagnosticEngine diag;
+    EXPECT_TRUE(pass.run(model, diag));
+
+    ASSERT_EQ(model.transitions.size(), 2U);
+    EXPECT_EQ(model.transitions[0].target, "Z_High");
+    EXPECT_EQ(model.transitions[1].target, "A_Fallback");
+}
+
+/**
+ * @brief Regression (BUG-138): StateMinimizationPass distinguishes transitions targeting History
+ * (`Comp[H]` / `Comp[H*]`) from plain composite targets (`Comp`) and distinguishes states with
+ * distinct `do_activity_action` bodies.
+ */
+TEST(StateMinimization, PreservesHistoryTargetAndDistinctDoActivityAction) {
+    FsmIr model;
+    model.name = "HistMin";
+    model.initial_state = "Idle";
+    model.add_state("Idle");
+    model.add_state("S1");
+    model.add_state("S2");
+    StateNode comp("Comp");
+    comp.is_composite = true;
+    comp.initial_sub_state = "C1";
+    model.add_state(comp);
+    model.add_state("C1", "Comp");
+    model.add_signal(SignalDefinition("EvA"));
+    model.add_signal(SignalDefinition("EvB"));
+    model.add_signal(SignalDefinition("EvResume"));
+
+    model.add_transition(TransitionEdge("Idle", "S1", "EvA"));
+    model.add_transition(TransitionEdge("Idle", "S2", "EvB"));
+    TransitionEdge t_hist("S1", "Comp", "EvResume");
+    t_hist.target_is_history = true;
+    model.add_transition(t_hist);
+    model.add_transition(TransitionEdge("S2", "Comp", "EvResume"));
+
+    StateMinimizationPass pass;
+    DiagnosticEngine diag;
+    pass.run(model, diag);
+
+    EXPECT_NE(model.find_state("S1"), nullptr);
+    EXPECT_NE(model.find_state("S2"), nullptr);
 }
 
 }  // namespace

@@ -13,6 +13,7 @@
 #include "fsm/middleend/analysis/livelock_analysis_pass.hpp"
 #include "fsm/middleend/analysis/model_checker.hpp"
 #include "fsm/middleend/analysis/priority_conflict_pass.hpp"
+#include "fsm/middleend/analysis/semantic_analyzer.hpp"
 #include "fsm/middleend/analysis/timed_invariants_verifier_pass.hpp"
 #include "fsm/middleend/pass_manager.hpp"
 
@@ -869,4 +870,70 @@ TEST(FormalModelChecker, CounterexampleExporter_EmitsStructInPortFieldWitness) {
 
     const std::string gtest_src = CounterexampleGTestExporter::export_gtest(ir, res, "struct_cex.hpp", "fsm_generated");
     EXPECT_NE(gtest_src.find("in.sens.temp = 100 + 1;"), std::string::npos) << gtest_src;
+}
+
+/**
+ * @brief Regression (BUG-135): SemanticAnalyzer validates `StateNode::do_activity_action` so
+ * illegal writes to read-only `in` ports and undeclared variables inside `do action { ... }` are rejected.
+ */
+TEST(FormalModelChecker, SemanticAnalyzer_RejectsReadOnlyInPortAndUndeclaredVarInDoActivity) {
+    FsmIr ir;
+    ir.name = "DoSemCheck";
+    ir.initial_state = "S0";
+    ir.add_port(PortDefinition("sensor", DataType::int32(), PortDirection::In));
+    auto& s0 = ir.add_state("S0");
+    ActionSignature do_act("S0_do");
+    do_act.assignments.emplace_back(LValueTarget("sensor"), "99");
+    do_act.assignments.emplace_back(LValueTarget("undeclared_xyz", LValueScope::Register), "42");
+    s0.do_activity_action = std::move(do_act);
+
+    DiagnosticEngine diag;
+    EXPECT_FALSE(SemanticAnalyzer::validate(ir, diag));
+    EXPECT_TRUE(diag.has_errors());
+}
+
+/**
+ * @brief Regression (BUG-140): CounterexampleGTestExporter sanitizes hyphenated model names into valid
+ * C++ identifiers, emits snake_case `_fsm.hpp` default include headers, and appends `Fsm` when the model
+ * name collides with a state name.
+ */
+TEST(FormalModelChecker, CounterexampleExporter_SanitizesHyphenAndStateNameCollision) {
+    FsmIr ir;
+    ir.name = "Idle";
+    ir.initial_state = "Idle";
+    ir.add_state("Idle");
+    ir.add_state("Boom");
+    ir.add_signal(SignalDefinition("EvGo"));
+    ir.add_transition(TransitionEdge("Idle", "Boom", "EvGo"));
+
+    FormalProperty prop;
+    prop.name = "NeverBoom";
+    prop.raw_formula = "G (state != Boom)";
+    prop.ast = PropertyAstNode::parse(prop.raw_formula);
+
+    ModelChecker mc(ir);
+    const auto res = mc.verify_property(prop);
+    ASSERT_FALSE(res.passed);
+
+    const std::string gtest_src = CounterexampleGTestExporter::export_gtest(ir, res);
+    EXPECT_NE(gtest_src.find("#include \"idle_fsm.hpp\""), std::string::npos) << gtest_src;
+    EXPECT_NE(gtest_src.find("IdleFsm sm;"), std::string::npos) << gtest_src;
+
+    FsmIr ir_h;
+    ir_h.name = "my-hyphen-model";
+    ir_h.initial_state = "S0";
+    ir_h.add_state("S0");
+    ir_h.add_state("Err");
+    ir_h.add_signal(SignalDefinition("EvFail"));
+    ir_h.add_transition(TransitionEdge("S0", "Err", "EvFail"));
+    FormalProperty prop_h("NeverErr", PropertyKind::Safety, "G (state != Err)");
+    prop_h.ast = PropertyAstNode::parse(prop_h.raw_formula);
+    ModelChecker mc_h(ir_h);
+    const auto res_h = mc_h.verify_property(prop_h);
+    ASSERT_FALSE(res_h.passed);
+
+    const std::string gtest_h = CounterexampleGTestExporter::export_gtest(ir_h, res_h);
+    EXPECT_NE(gtest_h.find("#include \"my_hyphen_model_fsm.hpp\""), std::string::npos) << gtest_h;
+    EXPECT_NE(gtest_h.find("TEST(my_hyphen_modelCounterexampleTest,"), std::string::npos) << gtest_h;
+    EXPECT_NE(gtest_h.find("my_hyphen_model sm;"), std::string::npos) << gtest_h;
 }

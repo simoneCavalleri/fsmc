@@ -142,9 +142,11 @@ bool StateMinimizationPass::run(FsmIr& ir, DiagnosticEngine& diag) {
 
         bool is_init = (s.name == init_st || s.id == init_st);
         std::string prop_sig = (property_atoms.count(s.name) > 0 || property_atoms.count(s.id) > 0) ? s.name : "";
+        std::string do_sig = s.do_activity_action.has_value() ? get_single_action_sig(*s.do_activity_action)
+                                                              : s.do_activity.value_or("");
         std::string key = std::to_string(static_cast<int>(s.kind)) + "|" + (is_init ? "INIT" : "NORM") + "|" +
                           s.parent_state + "|" + get_actions_sig(s.entry_actions) + "|" +
-                          get_actions_sig(s.exit_actions) + "|" + s.do_activity.value_or("") + "|" +
+                          get_actions_sig(s.exit_actions) + "|" + do_sig + "|" +
                           (s.time_invariant.has_value() ? s.time_invariant->to_string() : "") + "|" +
                           get_invariants_sig(s.invariants) + "|" + (s.has_history ? "H" : "") + "|" +
                           (s.has_deep_history ? "DH" : "") + "|" + get_deferred_sig(s.deferred_events) + "|" +
@@ -200,9 +202,14 @@ bool StateMinimizationPass::run(FsmIr& ir, DiagnosticEngine& diag) {
                             for (const auto& cr : t.clock_resets) {
                                 resets += cr + ",";
                             }
-                            std::string desc = std::to_string(b_idx) + ":" + std::to_string(static_cast<int>(t.kind)) +
-                                               ":" + std::to_string(t.priority) + ":" + resets + ":" +
-                                               t.guard.value_or("") + ":" + cond_act + "/" + trans_act;
+                            std::string guard_sig = (t.guard.has_value() && !t.guard->empty())
+                                                        ? *t.guard
+                                                        : (t.guard_ast.has_value() ? t.guard_ast->to_string() : "");
+                            std::string hist_sig = t.target_is_deep_history ? "DH" : (t.target_is_history ? "H" : "");
+                            std::string desc = std::to_string(b_idx) + ":" + hist_sig + ":" +
+                                               std::to_string(static_cast<int>(t.kind)) + ":" +
+                                               std::to_string(t.priority) + ":" + resets + ":" + guard_sig + ":" +
+                                               cond_act + "/" + trans_act;
                             t_descs.push_back(std::move(desc));
                         }
                     }
@@ -330,7 +337,8 @@ bool StateMinimizationPass::run(FsmIr& ir, DiagnosticEngine& diag) {
     for (const auto& t : ir.transitions) {
         bool exists = false;
         for (const auto& u : unique_transitions) {
-            if (u.source == t.source && u.target == t.target && u.trigger == t.trigger && u.guard == t.guard &&
+            if (u.source == t.source && u.target == t.target && u.target_is_history == t.target_is_history &&
+                u.target_is_deep_history == t.target_is_deep_history && u.trigger == t.trigger && u.guard == t.guard &&
                 u.guard_ast == t.guard_ast && u.kind == t.kind && u.priority == t.priority &&
                 u.clock_resets == t.clock_resets && u.condition_action == t.condition_action &&
                 u.transition_action == t.transition_action) {

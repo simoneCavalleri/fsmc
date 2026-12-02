@@ -75,6 +75,7 @@ bool DiagramContractCombiner::combine(ir::FsmIr& model, const CompanionManifest&
         for (const auto& a : s.attributes) {
             sig.attributes.emplace_back(a.name, ir::DataType::from_string(a.type), a.default_value);
         }
+        sig.validators = s.validators;
         model.add_signal(std::move(sig));
     }
 

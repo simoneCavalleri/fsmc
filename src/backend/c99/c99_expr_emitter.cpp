@@ -597,9 +597,30 @@ void emit_transition_body_c(std::ostringstream& src, const TransitionEdge& tr, c
     if (tgt_it != ctx.state_enums.end()) {
         src << indent << "fsm->state = " << tgt_it->second << ";\n";
     }
+    const auto* src_leaf_st = model.find_state(effective_src);
+    const auto* dst_leaf_st = model.find_state(target_leaf);
+    if (!ctx.ortho_components.empty() && src_leaf_st != nullptr && !src_leaf_st->orthogonal_components.empty()) {
+        for (const auto& comp : src_leaf_st->orthogonal_components) {
+            const bool still_in_dst =
+                dst_leaf_st != nullptr &&
+                std::find(dst_leaf_st->orthogonal_components.begin(), dst_leaf_st->orthogonal_components.end(), comp) !=
+                    dst_leaf_st->orthogonal_components.end();
+            if (!still_in_dst) {
+                if (auto oit = ctx.ortho_comp_index.find(comp); oit != ctx.ortho_comp_index.end()) {
+                    src << indent << "fsm->ortho_elapsed_ms[" << oit->second << "U] = 0ULL;\n";
+                }
+            }
+        }
+    }
+    const bool preserve_ortho_inv =
+        src_leaf_st != nullptr && dst_leaf_st != nullptr && !src_leaf_st->orthogonal_components.empty() &&
+        !dst_leaf_st->orthogonal_components.empty() && src_leaf_st->parent_state == dst_leaf_st->parent_state &&
+        src_leaf_st->time_invariant.has_value() && !src_leaf_st->time_invariant->empty() &&
+        dst_leaf_st->time_invariant.has_value() && !dst_leaf_st->time_invariant->empty() &&
+        src_leaf_st->time_invariant->duration_in_ms() == dst_leaf_st->time_invariant->duration_in_ms();
     if (is_periodic_timer && effective_src == target_leaf && timer_dur_ms > 0U) {
         src << indent << "fsm->state_elapsed_ms -= " << timer_dur_ms << "ULL;\n";
-    } else {
+    } else if (!preserve_ortho_inv) {
         src << indent << "fsm->state_elapsed_ms = 0ULL;\n";
     }
 

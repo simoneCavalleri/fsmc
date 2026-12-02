@@ -429,6 +429,17 @@ bool OrthogonalProductPass::expand_parallel_state(FsmIr& ir, const std::string& 
                     pt.condition_action = std::move(cond_action);
                     pt.skip_exit_actions = std::move(skip_exit);
                     pt.skip_entry_actions = std::move(skip_entry);
+                    for (std::size_t idx = 0; idx < regions.size(); ++idx) {
+                        const auto* t = chosen_transitions[idx];
+                        if (t != nullptr) {
+                            for (const auto& req : t->traceability_reqs) {
+                                if (std::find(pt.traceability_reqs.begin(), pt.traceability_reqs.end(), req) ==
+                                    pt.traceability_reqs.end()) {
+                                    pt.traceability_reqs.push_back(req);
+                                }
+                            }
+                        }
+                    }
 
                     if (!guards.empty()) {
                         if (guards.size() == 1) {

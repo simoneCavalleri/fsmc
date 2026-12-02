@@ -21,6 +21,30 @@ bool SmvParser::parse(std::string_view content, FsmIr& out_ir, diagnostic::Diagn
     return true;
 }
 
+static std::string strip_outer_balanced_parens(std::string s) {
+    s = trim(s);
+    while (s.size() >= 2 && s.front() == '(' && s.back() == ')') {
+        int depth = 0;
+        bool wraps_all = true;
+        for (std::size_t i = 0; i + 1 < s.size(); ++i) {
+            if (s[i] == '(') {
+                ++depth;
+            } else if (s[i] == ')') {
+                --depth;
+                if (depth == 0) {
+                    wraps_all = false;
+                    break;
+                }
+            }
+        }
+        if (!wraps_all) {
+            break;
+        }
+        s = trim(s.substr(1, s.size() - 2));
+    }
+    return s;
+}
+
 bool SmvParser::parse_impl(std::string_view content, FsmIr& model, std::string& error_message) {
     std::string content_str(content);
     std::istringstream stream(content_str);
@@ -318,9 +342,7 @@ bool SmvParser::parse_impl(std::string_view content, FsmIr& model, std::string& 
                                 const std::size_t eq = part.find('=');
                                 ev_name = sanitize_identifier(trim(part.substr(eq + 1)));
                             } else {
-                                while (part.size() >= 2 && part.front() == '(' && part.back() == ')') {
-                                    part = trim(part.substr(1, part.size() - 2));
-                                }
+                                part = strip_outer_balanced_parens(std::move(part));
                                 extra_guards.push_back(std::move(part));
                             }
                         }
@@ -627,10 +649,7 @@ void SmvParser::parse_transition_case(const std::string& line, FsmIr& model) {
     std::string matched_timer_var;
     static const std::regex timer_clause_re(R"(^(timer_[A-Za-z0-9_]+)\s*>=\s*([0-9]+)$)");
     for (const auto& raw_clause : clauses) {
-        std::string c = trim(raw_clause);
-        while (c.size() >= 2 && c.front() == '(' && c.back() == ')') {
-            c = trim(c.substr(1, c.size() - 2));
-        }
+        std::string c = strip_outer_balanced_parens(raw_clause);
         if (c.empty())
             continue;
 
@@ -674,10 +693,7 @@ void SmvParser::parse_transition_case(const std::string& line, FsmIr& model) {
             std::vector<std::string> parsed_evs;
             bool all_events = true;
             while (std::getline(or_ss, branch, '|')) {
-                std::string b = trim(branch);
-                while (b.size() >= 2 && b.front() == '(' && b.back() == ')') {
-                    b = trim(b.substr(1, b.size() - 2));
-                }
+                std::string b = strip_outer_balanced_parens(branch);
                 if (b.rfind("event =", 0) == 0 || b.rfind("event=", 0) == 0) {
                     size_t eq = b.find('=');
                     std::string ev = sanitize_identifier(trim(b.substr(eq + 1)));

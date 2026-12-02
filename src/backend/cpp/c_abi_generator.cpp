@@ -351,13 +351,64 @@ GeneratedCAbiBundle CAbiGenerator::generate(const FsmIr& model, const GeneratorO
     }
     hdr << "} " << prefix << "_in_ports_t;\n\n";
 
+    // Collect emitted signals (SignalEmitOp) for C-ABI outbox parity with C++17 and Pure-C99
+    std::vector<std::string> emitted_signals;
+    auto scan_emits = [&](const ActionSignature& act) {
+        for (const auto& inst : act.instructions) {
+            if (const auto* se = std::get_if<SignalEmitOp>(&inst.op)) {
+                if (!se->signal_name.empty() && std::find(emitted_signals.begin(), emitted_signals.end(),
+                                                          se->signal_name) == emitted_signals.end()) {
+                    emitted_signals.push_back(se->signal_name);
+                }
+            }
+        }
+    };
+    for (const auto& st : processed.states) {
+        for (const auto& a : st.entry_actions) {
+            scan_emits(a);
+        }
+        for (const auto& a : st.exit_actions) {
+            scan_emits(a);
+        }
+        if (st.do_activity_action.has_value()) {
+            scan_emits(*st.do_activity_action);
+        }
+    }
+    for (const auto& tr : processed.transitions) {
+        if (tr.condition_action.has_value()) {
+            scan_emits(*tr.condition_action);
+        }
+        if (tr.transition_action.has_value()) {
+            scan_emits(*tr.transition_action);
+        }
+    }
+    std::sort(emitted_signals.begin(), emitted_signals.end());
+
+    if (!emitted_signals.empty()) {
+        hdr << "#define " << upper_prefix << "_MAX_OUTBOX 4U\n\n";
+        hdr << "typedef enum {\n";
+        hdr << "    " << upper_prefix << "_OUT_NONE = 0";
+        for (std::size_t i = 0; i < emitted_signals.size(); ++i) {
+            hdr << ",\n    " << upper_prefix << "_OUT_" << to_upper_ascii(to_snake_case(emitted_signals[i])) << " = "
+                << (i + 1U);
+        }
+        hdr << "\n} " << prefix << "_emitted_event_tag_t;\n\n";
+        hdr << "typedef struct {\n";
+        hdr << "    " << prefix << "_emitted_event_tag_t tag;\n";
+        hdr << "} " << prefix << "_emitted_event_t;\n\n";
+    }
+
     // OutPorts POD
     hdr << "typedef struct {\n";
-    if (out_fields.empty()) {
+    if (out_fields.empty() && emitted_signals.empty()) {
         hdr << "    uint8_t _reserved;\n";
     } else {
         for (const auto& f : out_fields) {
             hdr << "    " << f.c_type << " " << f.name << ";\n";
+        }
+        if (!emitted_signals.empty()) {
+            hdr << "    " << prefix << "_emitted_event_t outbox[" << upper_prefix << "_MAX_OUTBOX];\n";
+            hdr << "    size_t outbox_count;\n";
         }
     }
     hdr << "} " << prefix << "_out_ports_t;\n\n";
@@ -647,7 +698,7 @@ GeneratedCAbiBundle CAbiGenerator::generate(const FsmIr& model, const GeneratorO
     src << "}\n\n";
 
     src << "void from_cpp_out(const CppOutPorts& cpp_out, " << prefix << "_out_ports_t* out_ports) noexcept {\n";
-    if (!out_fields.empty()) {
+    if (!out_fields.empty() || !emitted_signals.empty()) {
         src << "    if (out_ports == nullptr) {\n";
         src << "        return;\n";
         src << "    }\n";
@@ -660,6 +711,25 @@ GeneratedCAbiBundle CAbiGenerator::generate(const FsmIr& model, const GeneratorO
             } else {
                 src << "    out_ports->" << f.name << " = cpp_out." << f.name << ";\n";
             }
+        }
+        if (!emitted_signals.empty()) {
+            src << "    const std::size_t n_out = (cpp_out.outbox_count < " << upper_prefix
+                << "_MAX_OUTBOX) ? cpp_out.outbox_count : " << upper_prefix << "_MAX_OUTBOX;\n";
+            src << "    out_ports->outbox_count = n_out;\n";
+            src << "    for (std::size_t i = 0U; i < n_out; ++i) {\n";
+            src << "        out_ports->outbox[i].tag = " << upper_prefix << "_OUT_NONE;\n";
+            src << "        switch (cpp_out.outbox[i].tag) {\n";
+            for (const auto& sig_name : emitted_signals) {
+                src << "            case " << ns_qual << cpp_model_name
+                    << "EmittedEventTag::" << sanitize_cpp_ident(sig_name) << ":\n";
+                src << "                out_ports->outbox[i].tag = " << upper_prefix << "_OUT_"
+                    << to_upper_ascii(to_snake_case(sig_name)) << ";\n";
+                src << "                break;\n";
+            }
+            src << "            default:\n";
+            src << "                break;\n";
+            src << "        }\n";
+            src << "    }\n";
         }
     } else {
         src << "    (void)cpp_out;\n";

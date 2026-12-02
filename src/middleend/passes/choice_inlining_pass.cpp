@@ -254,6 +254,33 @@ bool ChoiceInliningPass::run(FsmIr& ir, DiagnosticEngine& /*diag*/) {
                         ir.choice_nodes.end());
                     modified = true;
                     progress = true;
+                } else if (!outgoing.empty()) {
+                    // Initial Choice pseudostate (`[*] --> Choice`): ensure outgoing branches are explicit
+                    // AnonymousTrigger completion edges and lower `[else]` fallback into negated sibling guards.
+                    const bool has_guarded_sib =
+                        std::any_of(outgoing.begin(), outgoing.end(),
+                                    [](const TransitionEdge& o) { return extract_non_else_guard_ast(o).has_value(); });
+                    if (has_guarded_sib) {
+                        std::optional<GuardAstNode> neg_all;
+                        for (const auto& sib : outgoing) {
+                            if (auto sib_g = extract_non_else_guard_ast(sib); sib_g.has_value()) {
+                                GuardAstNode neg(GuardOp::Not, {*sib_g});
+                                neg_all = combine_choice_guard_asts(neg_all, neg);
+                            }
+                        }
+                        for (auto& tr : ir.transitions) {
+                            if (tr.source != choice_name) {
+                                continue;
+                            }
+                            if (tr.event.empty()) {
+                                tr.trigger = AnonymousTrigger{};
+                            }
+                            if (!extract_non_else_guard_ast(tr).has_value() && neg_all.has_value()) {
+                                tr.set_guard_ast(*neg_all);
+                                modified = true;
+                            }
+                        }
+                    }
                 }
                 continue;
             }
@@ -290,6 +317,13 @@ bool ChoiceInliningPass::run(FsmIr& ir, DiagnosticEngine& /*diag*/) {
                     composite.target_is_history = out.target_is_history;
                     composite.target_is_deep_history = out.target_is_deep_history;
                     composite.kind = TransitionEdgeKind::External;
+                    composite.traceability_reqs = in.traceability_reqs;
+                    for (const auto& req : out.traceability_reqs) {
+                        if (std::find(composite.traceability_reqs.begin(), composite.traceability_reqs.end(), req) ==
+                            composite.traceability_reqs.end()) {
+                            composite.traceability_reqs.push_back(req);
+                        }
+                    }
 
                     const bool out_has_guard = extract_non_else_guard_ast(out).has_value();
                     if (out.priority > 0) {

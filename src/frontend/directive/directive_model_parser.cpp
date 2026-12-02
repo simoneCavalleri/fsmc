@@ -258,18 +258,58 @@ std::optional<VariableDefinition> DirectiveParser::parse_variable_directive(std:
 
     VariableDefinition var;
     auto n_pos = str.find("name=");
-    if (n_pos != std::string::npos) {
-        var.name = extract_quoted_or_word(str, n_pos + 5);
-    } else {
-        auto first_space = str.find_first_of(" \t");
-        if (first_space != std::string::npos) {
-            var.name = trim(str.substr(0, first_space));
-        } else {
-            var.name = str;
+    auto t_pos = str.find("type=");
+    bool parsed_colon_syntax = false;
+    if (n_pos == std::string::npos && t_pos == std::string::npos) {
+        // Support SysML/UML colon declaration syntax: `@fsm:var x : int32_t = 42` or `@fsm:var x : int32_t`
+        std::size_t colon_pos = std::string::npos;
+        for (std::size_t idx = 0; idx < str.size(); ++idx) {
+            if (str[idx] == ':') {
+                if (idx + 1 < str.size() && str[idx + 1] == ':') {
+                    ++idx;  // Skip C++ scope separator `::`
+                    continue;
+                }
+                colon_pos = idx;
+                break;
+            }
+        }
+        if (colon_pos != std::string::npos) {
+            var.name = trim(str.substr(0, colon_pos));
+            std::string rhs = trim(str.substr(colon_pos + 1));
+            if (!rhs.empty() && rhs.back() == ';') {
+                rhs.pop_back();
+                rhs = trim(rhs);
+            }
+            const std::size_t eq_pos = rhs.find('=');
+            if (eq_pos != std::string::npos) {
+                std::string type_str = trim(rhs.substr(0, eq_pos));
+                std::string init_str = trim(rhs.substr(eq_pos + 1));
+                if (!type_str.empty()) {
+                    var.type = DataType::from_string(type_str);
+                }
+                if (!init_str.empty()) {
+                    var.initial_value = init_str;
+                }
+            } else if (!rhs.empty()) {
+                var.type = DataType::from_string(rhs);
+            }
+            parsed_colon_syntax = true;
         }
     }
 
-    auto t_pos = str.find("type=");
+    if (!parsed_colon_syntax) {
+        if (n_pos != std::string::npos) {
+            var.name = extract_quoted_or_word(str, n_pos + 5);
+        } else {
+            auto first_space = str.find_first_of(" \t");
+            if (first_space != std::string::npos) {
+                var.name = trim(str.substr(0, first_space));
+            } else {
+                var.name = str;
+            }
+        }
+    }
+
     if (t_pos != std::string::npos) {
         var.type = extract_quoted_or_word(str, t_pos + 5);
     }
@@ -302,7 +342,8 @@ std::optional<VariableDefinition> DirectiveParser::parse_variable_directive(std:
                 var.initial_value = "\"" + var.initial_value + "\"";
             }
         }
-    } else if (!var.type.is_primitive() || var.type.primitive() == ir::PrimitiveTypeKind::String) {
+    } else if (!parsed_colon_syntax &&
+               (!var.type.is_primitive() || var.type.primitive() == ir::PrimitiveTypeKind::String)) {
         var.initial_value.clear();
     }
 

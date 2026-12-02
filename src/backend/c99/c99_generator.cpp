@@ -318,6 +318,28 @@ GeneratedC99Bundle C99Generator::generate(const FsmIr& model, const C99Generator
         }
     }
 
+    // Track per-region orthogonal component elapsed times when product states carry TimeTriggers
+    bool has_ortho_timers = false;
+    for (const auto& tr : processed.transitions) {
+        if (std::holds_alternative<TimeTrigger>(tr.trigger)) {
+            if (const auto* src_st = processed.find_state(tr.source);
+                src_st != nullptr && !src_st->orthogonal_components.empty()) {
+                has_ortho_timers = true;
+                break;
+            }
+        }
+    }
+    if (has_ortho_timers) {
+        for (const auto& st : processed.states) {
+            for (const auto& comp : st.orthogonal_components) {
+                if (ctx.ortho_comp_index.find(comp) == ctx.ortho_comp_index.end()) {
+                    ctx.ortho_comp_index[comp] = ctx.ortho_components.size();
+                    ctx.ortho_components.push_back(comp);
+                }
+            }
+        }
+    }
+
     const bool has_typed_services = !processed.services.empty() || !ctx.guard_callbacks_ordered.empty();
 
     const C99EmitPlan plan{

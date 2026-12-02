@@ -570,3 +570,32 @@ TEST(CAbiZeroAlloc, TimeTriggerOmittedFromDispatchersAndOutPortsLatched) {
     EXPECT_EQ(c_bundle.source.find("dispatch_after_100ms"), std::string::npos);
     EXPECT_NE(c_bundle.source.find("to_cpp_out(out_ports)"), std::string::npos);
 }
+
+/**
+ * @brief Regression (BUG-121): CAbiGenerator exposes emitted SignalEmitOp outbox fields in `<prefix>_out_ports_t`
+ * and populates them in `from_cpp_out(...)`.
+ */
+TEST(CAbiZeroAllocTest, EmittedSignalOutbox_ExposedAndPopulatedInCAbi) {
+    FsmIr ir;
+    ir.name = "EmitCabi";
+    ir.initial_state = "Idle";
+    ir.add_state("Idle");
+    ir.add_state("Alarm");
+    ir.add_signal(SignalDefinition("EvTrip"));
+    ir.add_signal(SignalDefinition("EvAlert"));
+
+    ActionSignature act("send_alert");
+    SignalEmitOp emit_op;
+    emit_op.signal_name = "EvAlert";
+    act.instructions.emplace_back(emit_op, "emit EvAlert");
+    ir.add_transition(TransitionEdge("Idle", "Alarm", "EvTrip", std::nullopt, std::move(act)));
+
+    GeneratorOptions opts;
+    opts.standalone = true;
+    const auto c_bundle = CAbiGenerator::generate(ir, opts, "emit_cabi.hpp", "emit_cabi_c.h");
+
+    EXPECT_NE(c_bundle.header.find("EMIT_CABI_OUT_EV_ALERT"), std::string::npos) << c_bundle.header;
+    EXPECT_NE(c_bundle.header.find("outbox[EMIT_CABI_MAX_OUTBOX]"), std::string::npos) << c_bundle.header;
+    EXPECT_NE(c_bundle.header.find("size_t outbox_count;"), std::string::npos) << c_bundle.header;
+    EXPECT_NE(c_bundle.source.find("out_ports->outbox_count = n_out;"), std::string::npos) << c_bundle.source;
+}

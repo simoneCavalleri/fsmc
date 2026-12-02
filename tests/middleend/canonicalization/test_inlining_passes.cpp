@@ -795,4 +795,43 @@ TEST(InliningPasses, SubmachineInlining_PrefixesActionNamesAcrossMultipleInstanc
     EXPECT_EQ(act2, "Stage2_inc_local");
 }
 
+/**
+ * @brief Regression (BUG-122): ChoiceInliningPass unions incoming and outgoing TransitionEdge::traceability_reqs
+ * onto synthesized composite transitions so RTM coverage is never lost.
+ */
+TEST(InliningPasses, ChoiceInlining_PreservesTransitionTraceabilityReqs) {
+    FsmIr ir;
+    ir.name = "ChoiceRtm";
+    ir.initial_state = "Wait";
+    ir.add_state("Wait");
+    ir.add_state("Ok");
+    ir.add_state("Alt");
+    ir.choice_nodes.emplace_back("C");
+
+    TransitionEdge in_e("Wait", "C", "EvGo");
+    in_e.traceability_reqs.push_back("REQ-CHOICE-IN");
+    ir.add_transition(std::move(in_e));
+
+    TransitionEdge out_ok("C", "Ok", "", "x > 0");
+    out_ok.traceability_reqs.push_back("REQ-CHOICE-OUT");
+    ir.add_transition(std::move(out_ok));
+    ir.add_transition(TransitionEdge("C", "Alt", "", "else"));
+
+    ChoiceInliningPass pass;
+    DiagnosticEngine diag;
+    ASSERT_TRUE(pass.run(ir, diag));
+
+    bool checked_ok = false;
+    for (const auto& t : ir.transitions) {
+        if (t.source == "Wait" && t.target == "Ok") {
+            checked_ok = true;
+            EXPECT_NE(std::find(t.traceability_reqs.begin(), t.traceability_reqs.end(), "REQ-CHOICE-IN"),
+                      t.traceability_reqs.end());
+            EXPECT_NE(std::find(t.traceability_reqs.begin(), t.traceability_reqs.end(), "REQ-CHOICE-OUT"),
+                      t.traceability_reqs.end());
+        }
+    }
+    EXPECT_TRUE(checked_ok);
+}
+
 }  // namespace

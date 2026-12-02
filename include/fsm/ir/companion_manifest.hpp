@@ -39,6 +39,7 @@ struct CompanionSignalAttr {
 struct CompanionSignal {
     std::string name;
     std::vector<CompanionSignalAttr> attributes;
+    std::vector<std::string> validators;
 };
 
 struct CompanionAction {

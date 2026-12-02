@@ -973,7 +973,9 @@ TEST(OrthogonalProductPassTest, ProductStates_RecordOrthogonalComponentsAndPropa
     model.add_state(StateNode("R1B", "", "Working"));
     model.add_state(StateNode("R2A", "", "Working"));
     model.add_state(StateNode("R2B", "", "Working"));
-    model.add_transition(TransitionEdge("R1A", "R1B", "Ev1"));
+    TransitionEdge t1("R1A", "R1B", "Ev1");
+    t1.traceability_reqs.push_back("REQ-ORTHO-TR");
+    model.add_transition(std::move(t1));
     model.add_transition(TransitionEdge("R2A", "R2B", "Ev2"));
 
     DiagnosticEngine diag;
@@ -990,6 +992,14 @@ TEST(OrthogonalProductPassTest, ProductStates_RecordOrthogonalComponentsAndPropa
               p_bb->orthogonal_components.end());
     EXPECT_NE(std::find(p_bb->orthogonal_components.begin(), p_bb->orthogonal_components.end(), "R2B"),
               p_bb->orthogonal_components.end());
+    bool found_req = false;
+    for (const auto& tr : model.transitions) {
+        if (tr.source == "Working_R1A_R2A" && tr.target == "Working_R1B_R2A") {
+            found_req = std::find(tr.traceability_reqs.begin(), tr.traceability_reqs.end(), "REQ-ORTHO-TR") !=
+                        tr.traceability_reqs.end();
+        }
+    }
+    EXPECT_TRUE(found_req);
 }
 
 }  // namespace

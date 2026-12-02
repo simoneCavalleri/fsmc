@@ -117,6 +117,11 @@ std::string emit_c99_source(const C99EmitPlan& plan) {
             src << "        *out_ports = out_val;\n";
             src << "    }\n";
         }
+        if (const auto* init_st = processed.find_state(init_leaf_state);
+            init_st != nullptr && (init_st->kind == StateKind::Choice || processed.is_choice_node(init_leaf_state))) {
+            src << "    (void)" << ctx.prefix << "_step(fsm, " << (with_ports ? "in_ports, out_ports" : "NULL, NULL")
+                << ");\n";
+        }
     };
 
     if (has_typed_services) {
@@ -701,6 +706,24 @@ std::string emit_c99_source(const C99EmitPlan& plan) {
             src << "            break;\n";
             src << "    }\n";
         }
+        if (!ctx.ortho_components.empty()) {
+            src << "    switch (fsm->state) {\n";
+            for (const auto& st : processed.states) {
+                if (st.orthogonal_components.empty()) {
+                    continue;
+                }
+                src << "        case " << ctx.state_enums.at(st.name) << ":\n";
+                for (const auto& comp : st.orthogonal_components) {
+                    if (auto oit = ctx.ortho_comp_index.find(comp); oit != ctx.ortho_comp_index.end()) {
+                        src << "            fsm->ortho_elapsed_ms[" << oit->second << "U] += delta_ms;\n";
+                    }
+                }
+                src << "            break;\n";
+            }
+            src << "        default:\n";
+            src << "            break;\n";
+            src << "    }\n";
+        }
         if (!timed_by_state.empty()) {
             const std::unordered_set<std::string> no_attrs;
             src << "    switch (fsm->state) {\n";
@@ -717,9 +740,25 @@ std::string emit_c99_source(const C99EmitPlan& plan) {
                     const auto* tr_src_st = processed.find_state(tr->source);
                     const bool use_comp_timer =
                         ctx.has_composite_timers && tr_src_st != nullptr && tr_src_st->is_composite;
-                    const std::string elapsed_expr =
+                    std::string elapsed_expr =
                         use_comp_timer ? ("fsm->composite_elapsed_ms[" + ctx.state_enums.at(tr->source) + "]")
                                        : "fsm->state_elapsed_ms";
+                    if (!use_comp_timer && !ctx.ortho_components.empty() && tr_src_st != nullptr &&
+                        !tr_src_st->orthogonal_components.empty()) {
+                        const auto* tr_dst_st = processed.find_state(tr->target);
+                        for (const auto& comp : tr_src_st->orthogonal_components) {
+                            const bool still_in_dst =
+                                tr_dst_st != nullptr && std::find(tr_dst_st->orthogonal_components.begin(),
+                                                                  tr_dst_st->orthogonal_components.end(),
+                                                                  comp) != tr_dst_st->orthogonal_components.end();
+                            if (!still_in_dst) {
+                                if (auto oit = ctx.ortho_comp_index.find(comp); oit != ctx.ortho_comp_index.end()) {
+                                    elapsed_expr = "fsm->ortho_elapsed_ms[" + std::to_string(oit->second) + "U]";
+                                }
+                                break;
+                            }
+                        }
+                    }
                     const std::string g_expr = resolve_guard_expr_c(*tr, processed, ctx, no_attrs);
                     src << "            if (" << elapsed_expr << " >= " << dur << "ULL";
                     if (!g_expr.empty()) {
@@ -859,6 +898,15 @@ std::string emit_c99_source(const C99EmitPlan& plan) {
                 src << "    ev_" << sp.name << " = " << sp.name << ";\n";
             }
             src << "    (void)ev_" << sp.name << ";\n";
+        }
+        // Enforce SignalDefinition::validators (safety-critical payload contract)
+        for (const auto& val_expr : sig.validators) {
+            if (!val_expr.empty()) {
+                const std::string c_val = translate_expr_to_c(val_expr, ctx, ev_attrs);
+                src << "    if (!(" << c_val << ")) {\n";
+                src << "        return " << ctx.upper_prefix << "_STATUS_INVALID_ARG;\n";
+                src << "    }\n";
+            }
         }
 
         // Group transitions matching this signal by source state (inheriting composite ancestors leaf-to-root)

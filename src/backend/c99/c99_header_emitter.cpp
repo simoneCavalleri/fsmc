@@ -249,6 +249,9 @@ std::string emit_c99_header(const C99EmitPlan& plan) {
     if (ctx.has_composite_timers) {
         hdr << "    uint64_t composite_elapsed_ms[" << ctx.upper_prefix << "_STATE_COUNT];\n";
     }
+    if (!ctx.ortho_components.empty()) {
+        hdr << "    uint64_t ortho_elapsed_ms[" << ctx.ortho_components.size() << "U];\n";
+    }
     hdr << "    bool invariant_violated;\n";
     if (has_typed_services) {
         hdr << "    " << ctx.prefix << "_services_t services;\n";

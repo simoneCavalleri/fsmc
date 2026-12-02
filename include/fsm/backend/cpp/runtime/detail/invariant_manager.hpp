@@ -84,9 +84,29 @@ class invariant_manager<Table, true> {
             state_var);
     }
 
+    template <typename S, typename = void>
+    struct is_ortho_product : std::false_type {};
+
+    template <typename S>
+    struct is_ortho_product<S, std::void_t<decltype(S::is_orthogonal_product)>>
+        : std::bool_constant<S::is_orthogonal_product> {};
+
+    template <typename A, typename B>
+    static constexpr bool preserves_ortho_invariant() noexcept {
+        if constexpr (is_ortho_product<A>::value && is_ortho_product<B>::value && has_parent_type<A>::value &&
+                      has_parent_type<B>::value && has_time_invariant_v<A> && has_time_invariant_v<B>) {
+            return std::is_same_v<typename A::parent_type, typename B::parent_type> &&
+                   (state_max_stay_ms_v<A> == state_max_stay_ms_v<B>);
+        } else {
+            return false;
+        }
+    }
+
     template <typename CurrentSrc, typename TransSrc, typename TransDst, bool IsLocal>
     void on_transition() noexcept {
-        residence_time_ms_ = 0;
+        if constexpr (!preserves_ortho_invariant<CurrentSrc, TransDst>()) {
+            residence_time_ms_ = 0;
+        }
         if constexpr (has_parent_type<CurrentSrc>::value) {
             clear_exited_ancestors<typename CurrentSrc::parent_type, TransSrc, TransDst, IsLocal>();
         }

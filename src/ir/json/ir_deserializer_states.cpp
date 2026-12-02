@@ -51,6 +51,16 @@ void parse_single_state_entry(const std::string& state_key, const JsonValue& sta
                     curr->pinned_parent = pp->bool_val;
                 }
             }
+            if (const auto* oc = state_data.get_child("orthogonal_components")) {
+                if (oc->type == JsonType::Array) {
+                    curr->orthogonal_components.clear();
+                    for (const auto& item : oc->arr_val) {
+                        if (item.type == JsonType::String && !item.str_val.empty()) {
+                            curr->orthogonal_components.push_back(item.str_val);
+                        }
+                    }
+                }
+            }
         }
 
         auto parse_lifecycle_actions = [&](const char* primary_key, const char* fallback_key, const char* suffix,

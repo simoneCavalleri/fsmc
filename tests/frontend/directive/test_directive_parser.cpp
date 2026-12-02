@@ -330,4 +330,22 @@ TEST(DirectiveParser, PropertyDirective_ColonAndRelationalOperatorsParsedIntact)
     EXPECT_EQ(p3->raw_formula, "G !(state == Bad)");
 }
 
+/**
+ * @brief Regression (BUG-113): Colon syntax `@fsm:var x : int32_t = 42` preserves both the declared type
+ * and the non-zero initial value instead of defaulting to uint32_t = 0.
+ */
+TEST(DirectiveParserTest, VariableDirective_ColonSyntaxPreservesTypeAndInitializer) {
+    auto v1 = DirectiveParser::parse_variable_directive("var x : int32_t = 42");
+    ASSERT_TRUE(v1.has_value());
+    EXPECT_EQ(v1->name, "x");
+    EXPECT_EQ(v1->type, DataType::int32());
+    EXPECT_EQ(v1->initial_value, "42");
+
+    auto v2 = DirectiveParser::parse_variable_directive("var offset : int32_t = -5");
+    ASSERT_TRUE(v2.has_value());
+    EXPECT_EQ(v2->name, "offset");
+    EXPECT_EQ(v2->type, DataType::int32());
+    EXPECT_EQ(v2->initial_value, "-5");
+}
+
 }  // namespace

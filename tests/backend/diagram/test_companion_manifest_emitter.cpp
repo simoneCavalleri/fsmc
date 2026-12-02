@@ -282,4 +282,51 @@ TEST(CompanionManifestEmitter, TypesAndServices_RoundtrippedInYamlAndJson) {
     EXPECT_EQ(parsed_json.services[0].name, "log_packet");
 }
 
+/**
+ * @brief Regression (BUG-120): CompanionManifestEmitter emits SignalDefinition::validators and
+ * CompanionManifestParser accepts both `attributes:` and `fields:` under `signals:` as well as `validators:`.
+ */
+TEST(CompanionManifestEmitterTest, SignalValidatorsAndFieldsAlias_RoundtripInSidecar) {
+    FsmIr model;
+    model.name = "SigValSidecar";
+    model.initial_state = "Idle";
+    model.add_state("Idle");
+    SignalDefinition sig("EvSetSpeed");
+    sig.attributes.emplace_back("rpm", DataType::int32());
+    sig.validators.push_back("rpm >= 0 && rpm <= 5000");
+    model.add_signal(std::move(sig));
+
+    const std::string yaml_out = CompanionManifestEmitter::emit_yaml(model);
+    EXPECT_NE(yaml_out.find("validators:"), std::string::npos) << yaml_out;
+    EXPECT_NE(yaml_out.find("rpm >= 0 && rpm <= 5000"), std::string::npos) << yaml_out;
+
+    CompanionManifest parsed;
+    std::string err;
+    ASSERT_TRUE(CompanionManifestParser::parse(yaml_out, parsed, err)) << err;
+    ASSERT_EQ(parsed.signals.size(), 1u);
+    ASSERT_EQ(parsed.signals[0].validators.size(), 1u);
+    EXPECT_EQ(parsed.signals[0].validators[0], "rpm >= 0 && rpm <= 5000");
+
+    // Also verify `fields:` alias under `signals:`
+    const std::string alias_yaml = R"(
+fsm:
+  name: "SigValSidecar"
+  initial: "Idle"
+signals:
+  - name: "EvSetSpeed"
+    fields:
+      - name: "rpm"
+        type: "int32"
+    validators:
+      - "rpm >= 0"
+)";
+    CompanionManifest parsed_alias;
+    ASSERT_TRUE(CompanionManifestParser::parse(alias_yaml, parsed_alias, err)) << err;
+    ASSERT_EQ(parsed_alias.signals.size(), 1u);
+    ASSERT_EQ(parsed_alias.signals[0].attributes.size(), 1u);
+    EXPECT_EQ(parsed_alias.signals[0].attributes[0].name, "rpm");
+    ASSERT_EQ(parsed_alias.signals[0].validators.size(), 1u);
+    EXPECT_EQ(parsed_alias.signals[0].validators[0], "rpm >= 0");
+}
+
 }  // namespace

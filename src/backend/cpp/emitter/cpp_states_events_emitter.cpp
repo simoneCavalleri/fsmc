@@ -339,6 +339,9 @@ void CppModelEmitter::emit_states(std::ostream& out, const FsmIr& model, const G
         if (!state_item.orthogonal_components.empty()) {
             out << "    static constexpr bool is_orthogonal_product = true;\n";
         }
+        if (state_item.kind == StateKind::Choice || model.is_choice_node(state_item.name)) {
+            out << "    static constexpr bool is_choice_pseudostate = true;\n";
+        }
 
         if (!state_item.description.empty()) {
             out << "    // Description: " << sanitize_cpp_comment(state_item.description) << "\n";

@@ -745,4 +745,76 @@ TEST(TimedTransitions, OrthogonalProductTimers_PreserveSiblingRegionElapsedTime)
     EXPECT_TRUE(sm.is_in_state<OrthoD1D2>());
 }
 
+// ============================================================================
+// BUG-115 & BUG-116: Initial Choice pseudostate & cross-region ortho invariant
+// ============================================================================
+
+struct BootChoiceRegs {
+    int boot_mode{1};
+};
+struct BootCheckChoice {
+    static constexpr std::string_view name = "BootCheckChoice";
+    static constexpr bool is_choice_pseudostate = true;
+};
+struct BootRecovery {
+    static constexpr std::string_view name = "BootRecovery";
+};
+struct BootNormal {
+    static constexpr std::string_view name = "BootNormal";
+};
+struct GuardIsRecovery {
+    constexpr bool operator()(const fsm::no_ports&, const BootChoiceRegs& reg) const noexcept {
+        return reg.boot_mode == 1;
+    }
+};
+
+using InitChoiceTable = fsm::transition_table<
+    fsm::row<BootCheckChoice, fsm::anonymous_event, BootRecovery, fsm::no_action, GuardIsRecovery>,
+    fsm::row<BootCheckChoice, fsm::anonymous_event, BootNormal, fsm::no_action, fsm::not_<GuardIsRecovery>>>;
+
+/**
+ * @brief Regression (BUG-115): When the initial state is a Choice pseudostate (`is_choice_pseudostate = true`),
+ * fsm construction immediately resolves outgoing guarded branches so the machine never rests in the pseudostate.
+ */
+TEST(TimedTransitions, InitialChoicePseudostate_ResolvesImmediatelyAtConstruction) {
+    using Machine = fsm::fsm<
+        fsm::config<InitChoiceTable, fsm::with_initial_state<BootCheckChoice>, fsm::with_registers<BootChoiceRegs>>>;
+    Machine sm;
+    EXPECT_TRUE(sm.is_in_state<BootRecovery>());
+    EXPECT_FALSE(sm.is_in_state<BootCheckChoice>());
+}
+
+struct OrthoInvR1AR2A {
+    using parent_type = OrthoParent;
+    static constexpr std::string_view name = "OrthoInvR1AR2A";
+    static constexpr bool is_orthogonal_product = true;
+    static constexpr std::uint64_t max_stay_duration_ms = 80;
+};
+struct OrthoInvR1AR2B {
+    using parent_type = OrthoParent;
+    static constexpr std::string_view name = "OrthoInvR1AR2B";
+    static constexpr bool is_orthogonal_product = true;
+    static constexpr std::uint64_t max_stay_duration_ms = 80;
+};
+struct EvOrthoR2Step {
+    static constexpr std::string_view name = "EvOrthoR2Step";
+};
+
+using OrthoInvCrossTable = fsm::transition_table<fsm::row<OrthoInvR1AR2A, EvOrthoR2Step, OrthoInvR1AR2B>>;
+
+/**
+ * @brief Regression (BUG-116): Transitioning a sibling orthogonal region (R2A -> R2B) preserves the active
+ * residence time for the unchanged region's time_invariant (R1A <= 80ms).
+ */
+TEST(TimedTransitions, OrthogonalProductTimeInvariant_PreservedAcrossSiblingRegionTransition) {
+    using Machine = fsm::fsm<fsm::config<OrthoInvCrossTable, fsm::with_initial_state<OrthoInvR1AR2A>>>;
+    Machine sm;
+    sm.step(50);
+    EXPECT_FALSE(sm.has_invariant_violation());
+    ASSERT_TRUE(sm.dispatch(EvOrthoR2Step{}).is_success());
+    EXPECT_TRUE(sm.is_in_state<OrthoInvR1AR2B>());
+    sm.step(40);  // 50 + 40 = 90ms > 80ms continuously in R1A
+    EXPECT_TRUE(sm.has_invariant_violation());
+}
+
 }  // namespace

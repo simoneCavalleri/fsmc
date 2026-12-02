@@ -327,6 +327,21 @@ void emit_state(std::ostream& out, const StateNode& state, const FsmIr& model, i
         need_comma = true;
     }
 
+    if (!state.orthogonal_components.empty()) {
+        if (need_comma) {
+            out << ",\n";
+        }
+        out << pad << "  \"orthogonal_components\": [";
+        for (size_t i = 0; i < state.orthogonal_components.size(); ++i) {
+            if (i > 0) {
+                out << ", ";
+            }
+            out << "\"" << escape_json(state.orthogonal_components[i]) << "\"";
+        }
+        out << "]";
+        need_comma = true;
+    }
+
     if (!state.entry_actions.empty()) {
         if (need_comma) {
             out << ",\n";

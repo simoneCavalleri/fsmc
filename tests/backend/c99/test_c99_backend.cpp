@@ -857,3 +857,48 @@ TEST(C99BackendTest, HierarchicalDoActivity_ExecutesCompositeAncestorAndSubstate
     EXPECT_NE(sub1_case.find("outer_ticks"), std::string::npos) << sub1_case;
     EXPECT_NE(sub1_case.find("sub_ticks"), std::string::npos) << sub1_case;
 }
+
+/**
+ * @brief Regression (BUG-114 & BUG-116): Pure-C99 enforces SignalDefinition::validators in event dispatchers
+ * and tracks per-region ortho_elapsed_ms[] so sibling region transitions do not starve orthogonal timers.
+ */
+TEST(C99BackendTest, SignalValidatorsAndOrthogonalTimers_EnforcedInGeneratedC99) {
+    FsmIr ir;
+    ir.name = "ValOrthoC99";
+    ir.initial_state = "Working_W1_W2";
+    ir.add_variable(VariableDefinition("cur_rpm", DataType::int32(), "0"));
+
+    SignalDefinition sig("EvSetSpeed");
+    sig.attributes.emplace_back("rpm", DataType::int32());
+    sig.validators.push_back("rpm >= 0 && rpm <= 5000");
+    ir.add_signal(std::move(sig));
+
+    StateNode w1w2("Working_W1_W2");
+    w1w2.orthogonal_components = {"W1", "Region1", "W2", "Region2"};
+    ir.add_state(std::move(w1w2));
+    StateNode d1w2("Working_D1_W2");
+    d1w2.orthogonal_components = {"D1", "Region1", "W2", "Region2"};
+    ir.add_state(std::move(d1w2));
+    StateNode d1d2("Working_D1_D2");
+    d1d2.orthogonal_components = {"D1", "Region1", "D2", "Region2"};
+    ir.add_state(std::move(d1d2));
+
+    TransitionEdge t1("Working_W1_W2", "Working_D1_W2", "");
+    t1.trigger = TimeTrigger(TimeTriggerKind::After, 50, TimeUnit::Milliseconds);
+    ir.add_transition(std::move(t1));
+
+    TransitionEdge t2("Working_D1_W2", "Working_D1_D2", "");
+    t2.trigger = TimeTrigger(TimeTriggerKind::After, 100, TimeUnit::Milliseconds);
+    ir.add_transition(std::move(t2));
+
+    ActionSignature set_rpm("set_rpm");
+    set_rpm.assignments.emplace_back(LValueTarget("cur_rpm", LValueScope::Register), "event.rpm");
+    ir.add_transition(TransitionEdge("Working_W1_W2", "Working_W1_W2", "EvSetSpeed", std::nullopt, std::move(set_rpm),
+                                     "", TransitionEdgeKind::Internal, 0));
+
+    const auto out = C99Generator::generate(ir);
+    EXPECT_NE(out.header.find("uint64_t ortho_elapsed_ms["), std::string::npos) << out.header;
+    EXPECT_NE(out.source.find("if (!(ev_rpm >= 0 && ev_rpm <= 5000))"), std::string::npos) << out.source;
+    EXPECT_NE(out.source.find("return VAL_ORTHO_C99_STATUS_INVALID_ARG;"), std::string::npos) << out.source;
+    EXPECT_NE(out.source.find("fsm->ortho_elapsed_ms["), std::string::npos) << out.source;
+}

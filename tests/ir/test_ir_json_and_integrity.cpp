@@ -320,4 +320,27 @@ TEST(FsmIrJsonTest, XStateTopLevelMeta_RehydratesPortsAndActionAssignments) {
     EXPECT_EQ(ir.transitions[0].transition_action->assignments[1].target.scope, LValueScope::OutPort);
 }
 
+/**
+ * @brief Regression (BUG-119): FsmIrSerializer and FsmIrDeserializer preserve StateNode::orthogonal_components
+ * across IR JSON roundtrips so formal verification remains sound after fsm-opt serialization.
+ */
+TEST(IrJsonAndIntegrityTest, OrthogonalComponents_PreservedAcrossIrJsonRoundtrip) {
+    FsmIr orig;
+    orig.name = "OrthoJsonRt";
+    orig.initial_state = "Working_R1A_R2A";
+    StateNode prod("Working_R1A_R2A");
+    prod.orthogonal_components = {"R1A", "R1", "R2A", "R2"};
+    orig.add_state(std::move(prod));
+
+    const std::string json = FsmIrSerializer::serialize_json(orig);
+    EXPECT_NE(json.find("\"orthogonal_components\""), std::string::npos);
+
+    FsmIr parsed;
+    std::string err;
+    ASSERT_TRUE(FsmIrDeserializer::deserialize_json(json, parsed, err)) << err;
+    const StateNode* p = parsed.find_state("Working_R1A_R2A");
+    ASSERT_NE(p, nullptr);
+    EXPECT_EQ(p->orthogonal_components, (std::vector<std::string>{"R1A", "R1", "R2A", "R2"}));
+}
+
 }  // namespace

@@ -969,4 +969,43 @@ LTLSPEC G (state != Error)
     EXPECT_TRUE(model.properties[0].ast.has_value());
 }
 
+/**
+ * @brief Regression (BUG-118): SmvParser strips outer parentheses only when they wrap the entire guard
+ * expression, preserving balanced parentheses on compound conjunctive guards `((v_x > 0) & (offset = -5))`.
+ */
+TEST(SmvParserTest, CompoundConjunctiveGuard_PreservesBalancedParentheses) {
+    const std::string smv = R"(
+MODULE main
+VAR
+  state : {Idle, Active};
+  event : {none, EvGo};
+  v_x : 0..100;
+  offset : -100..100;
+ASSIGN
+  init(state) := Idle;
+  init(offset) := -5;
+  next(state) := case
+    state = Idle & event = EvGo & ((v_x > 0) & (offset = -5)) : Active;
+    TRUE : state;
+  esac;
+)";
+    SmvParser parser;
+    FsmIr model;
+    fsm::diagnostic::DiagnosticEngine diag;
+    ASSERT_TRUE(parser.parse(smv, model, diag));
+    ASSERT_EQ(model.transitions.size(), 1u);
+    ASSERT_TRUE(model.transitions[0].guard.has_value());
+    const std::string& g = *model.transitions[0].guard;
+    int depth = 0;
+    for (char ch : g) {
+        if (ch == '(') {
+            ++depth;
+        } else if (ch == ')') {
+            --depth;
+            EXPECT_GE(depth, 0) << "Unbalanced guard: " << g;
+        }
+    }
+    EXPECT_EQ(depth, 0) << "Unbalanced guard: " << g;
+}
+
 }  // namespace

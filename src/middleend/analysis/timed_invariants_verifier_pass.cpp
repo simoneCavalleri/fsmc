@@ -43,12 +43,26 @@ bool TimedInvariantsVerifierPass::run(FsmIr& ir, DiagnosticEngine& diag) {
             continue;
         }
 
-        // Find all outgoing transitions
+        // Collect state ID and all composite ancestor IDs so inherited parent exits are recognized
+        std::vector<std::string> active_ids;
+        const ir::StateNode* cur = &state;
+        for (int depth = 0; depth < 32 && cur != nullptr; ++depth) {
+            active_ids.push_back(cur->id);
+            cur = cur->parent_state.empty() ? nullptr : ir.find_state(cur->parent_state);
+        }
+
+        // Find all outgoing (non-internal) transitions from this state or its composite ancestors
         std::vector<const ir::TransitionEdge*> outgoing;
         for (const auto& edge : ir.transitions) {
+            if (edge.kind == ir::TransitionEdgeKind::Internal) {
+                continue;
+            }
             std::string src = resolve_id(ir, edge.source_id.empty() ? edge.source : edge.source_id);
-            if (src == state.id) {
-                outgoing.push_back(&edge);
+            for (const auto& aid : active_ids) {
+                if (src == aid) {
+                    outgoing.push_back(&edge);
+                    break;
+                }
             }
         }
 

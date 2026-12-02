@@ -3463,9 +3463,29 @@ class invariant_manager<Table, true> {
             state_var);
     }
 
+    template <typename S, typename = void>
+    struct is_ortho_product : std::false_type {};
+
+    template <typename S>
+    struct is_ortho_product<S, std::void_t<decltype(S::is_orthogonal_product)>>
+        : std::bool_constant<S::is_orthogonal_product> {};
+
+    template <typename A, typename B>
+    static constexpr bool preserves_ortho_invariant() noexcept {
+        if constexpr (is_ortho_product<A>::value && is_ortho_product<B>::value && has_parent_type<A>::value &&
+                      has_parent_type<B>::value && has_time_invariant_v<A> && has_time_invariant_v<B>) {
+            return std::is_same_v<typename A::parent_type, typename B::parent_type> &&
+                   (state_max_stay_ms_v<A> == state_max_stay_ms_v<B>);
+        } else {
+            return false;
+        }
+    }
+
     template <typename CurrentSrc, typename TransSrc, typename TransDst, bool IsLocal>
     void on_transition() noexcept {
-        residence_time_ms_ = 0;
+        if constexpr (!preserves_ortho_invariant<CurrentSrc, TransDst>()) {
+            residence_time_ms_ = 0;
+        }
         if constexpr (has_parent_type<CurrentSrc>::value) {
             clear_exited_ancestors<typename CurrentSrc::parent_type, TransSrc, TransDst, IsLocal>();
         }
@@ -5444,6 +5464,13 @@ class fsm {
         return resolve_static_state_name_from_list(sv, all_states{});
     }
 
+    template <typename S, typename = void>
+    struct is_choice_pseudostate_state : std::false_type {};
+
+    template <typename S>
+    struct is_choice_pseudostate_state<S, std::void_t<decltype(S::is_choice_pseudostate)>>
+        : std::bool_constant<S::is_choice_pseudostate> {};
+
     void enter_initial_state() {
         in_ports_type dummy_in{};
         out_ports_type dummy_out{};
@@ -5454,6 +5481,22 @@ class fsm {
             current_state_);
         invariant_mgr_.reset();
         refresh_timers_for_current_state();
+        if constexpr (is_choice_pseudostate_state<initial_state_type>::value) {
+            for (std::size_t hops = 0; hops < 8U; ++hops) {
+                const bool still_choice = std::visit(
+                    [](const auto& st) -> bool {
+                        return is_choice_pseudostate_state<std::decay_t<decltype(st)>>::value;
+                    },
+                    current_state_);
+                if (!still_choice) {
+                    break;
+                }
+                auto res = dispatch_direct_ports(anonymous_event{}, dummy_in, dummy_out, resolve_services());
+                if (!res.is_success()) {
+                    break;
+                }
+            }
+        }
     }
 
     template <typename State, std::size_t Index>

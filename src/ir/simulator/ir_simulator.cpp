@@ -747,6 +747,17 @@ SimulationReport IrSimulator::simulate_detailed(const FsmIr& model, const std::s
             // Record shallow and deep history and reset residence timers for exited states only
             for (std::size_t idx = src_chain.size(); idx > lca_len; --idx) {
                 const std::string& exiting = src_chain[idx - 1];
+                if (const auto* ex_st = model.find_state(exiting);
+                    ex_st != nullptr && !ex_st->orthogonal_components.empty() && ex_st->time_invariant.has_value() &&
+                    !ex_st->time_invariant->empty()) {
+                    if (const auto* nx_st = model.find_state(next_state);
+                        nx_st != nullptr && !nx_st->orthogonal_components.empty() &&
+                        nx_st->parent_state == ex_st->parent_state && nx_st->time_invariant.has_value() &&
+                        !nx_st->time_invariant->empty() &&
+                        nx_st->time_invariant->duration_in_ms() == ex_st->time_invariant->duration_in_ms()) {
+                        state_elapsed_by_state[next_state] = state_elapsed_by_state[exiting];
+                    }
+                }
                 if (!(periodic_timer_rearmed && exiting == matched->source)) {
                     state_elapsed_by_state[exiting] = 0U;
                 }
@@ -857,6 +868,22 @@ SimulationReport IrSimulator::simulate_detailed(const FsmIr& model, const std::s
         }
         return false;
     };
+
+    // OMG UML 2.5.1 §14.2.3.5: If the initial state is a Choice pseudostate (`[*] --> Choice`),
+    // immediately resolve outgoing guarded/else branches before processing trace events.
+    for (std::size_t hops = 0; hops < 8U; ++hops) {
+        const auto* cur_st = model.find_state(current_state);
+        const bool is_choice =
+            (cur_st != nullptr && cur_st->kind == StateKind::Choice) || model.is_choice_node(current_state);
+        if (!is_choice) {
+            break;
+        }
+        SimulatedEvent anon;
+        anon.name = "anonymous_event";
+        if (!process_event(anon, false)) {
+            break;
+        }
+    }
 
     auto events = simulator_detail::parse_trace_input(trace_content);
     for (const auto& ev : events) {

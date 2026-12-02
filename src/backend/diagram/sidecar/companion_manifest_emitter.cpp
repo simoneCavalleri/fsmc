@@ -98,6 +98,7 @@ ir::CompanionManifest CompanionManifestEmitter::build_manifest(const ir::FsmIr& 
             ca.default_value = a.default_value;
             cs.attributes.push_back(std::move(ca));
         }
+        cs.validators = s.validators;
         manifest.signals.push_back(std::move(cs));
     }
 
@@ -301,6 +302,12 @@ std::string CompanionManifestEmitter::emit_yaml(const ir::CompanionManifest& man
                     if (!a.default_value.empty()) {
                         ss << "        default: \"" << a.default_value << "\"\n";
                     }
+                }
+            }
+            if (!s.validators.empty()) {
+                ss << "    validators:\n";
+                for (const auto& v : s.validators) {
+                    ss << "      - \"" << v << "\"\n";
                 }
             }
         }

@@ -58,13 +58,13 @@ fsm-opt examples/03_concurrency_and_timing/automotive_bms/bms.sysml --metrics
 Run static concurrency data-race analysis and determinism enforcement:
 ```bash
 fsmc examples/03_concurrency_and_timing/automotive_bms/bms.sysml \
-    --check-races --strict-determinism --verify
+    --check-races --strict --verify
 ```
 
-Generate thread-safe C++20 code with contract validation:
+Generate thread-safe C++17+ code with contract validation:
 ```bash
 fsmc examples/03_concurrency_and_timing/automotive_bms/bms.sysml \
-    --standalone --namespace automotive \
+    --namespace automotive \
     -o bms_fsm.hpp
 ```
 

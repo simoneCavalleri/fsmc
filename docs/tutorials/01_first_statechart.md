@@ -125,10 +125,10 @@ Now that you have authored the model, let's compile it into production C++ and r
 
 ### Step A: Generate the Standalone C++ Header
 
-Run `fsmc` to generate a self-contained C++20 header with zero external runtime dependencies:
+Run `fsmc` to generate a self-contained C++17+ header with zero external runtime dependencies:
 
 ```bash
-fsmc -i connection.sysml -o connection_fsm.hpp --target cpp --standalone --namespace conn --name ConnectionManagerFSM
+fsmc -i connection.sysml -o connection_fsm.hpp --target cpp --namespace conn --name ConnectionManagerFSM
 ```
 
 `fsmc` analyzes the transition topology and generates:
@@ -181,7 +181,7 @@ int main() {
 
 ### Step C: Build and Run
 
-Compile with any standard C++20 compiler (`g++`, `clang++`, or MSVC):
+Compile with any standard C++17 (or newer) compiler (`g++`, `clang++`, or MSVC):
 
 ```bash
 g++ -std=c++20 main.cpp -o connection_app
@@ -204,7 +204,7 @@ State after ConnectionLost: Reconnecting
 
 What if you prefer writing code directly in C++ without invoking any external CLI compiler?
 
-The `fsmc` runtime library can be consumed directly as a **pure header-only C++20 DSL**. Here is the exact same Connection Manager written in standard C++:
+The `fsmc` runtime library can be consumed directly as a **pure header-only C++17+ DSL**. Here is the exact same Connection Manager written in standard C++:
 
 ```cpp
 #include <fsm/fsm.hpp>
@@ -253,7 +253,7 @@ When `fsmc` ingests a model, it does not bind directly to any programming langua
 You can inspect the generated IR JSON using `fsm-opt`:
 
 ```bash
-fsm-opt -i connection.sysml --emit-ir
+fsm-opt -i connection.sysml -e ir
 ```
 
 ```json

@@ -90,14 +90,14 @@ The pass performs depth-first search along outgoing junction transitions:
 3. **Direct Edge Synthesis**: Replaces the multi-hop flowchart with direct edges between `Standby` and the destination leaf states (`Drive`, `EcoMode`, `EmergencyShutdown`).
 4. **Dead Junction Elimination**: Eliminates the intermediate junctions from the target state space.
 
-You can inspect the transformed IR using `fsm-opt` and compile the standalone C++20 header using `fsmc`:
+You can inspect the transformed IR using `fsm-opt` and compile the C++17+ header using `fsmc`:
 
 ```bash
 # Inspect chained transitions in FsmIr JSON
-fsm-opt ecu.sfx --passes=connective-junction-chaining --emit-ir
+fsm-opt ecu.sfx --passes=connective-junction-chaining -e ir
 
-# Compile standalone C++20 ECU header
-fsmc -i ecu.sfx -o ecu_fsm.hpp --standalone --namespace automotive::ecu --name EcuEngineFSM
+# Compile C++17+ ECU header
+fsmc -i ecu.sfx -o ecu_fsm.hpp --namespace automotive::ecu --name EcuEngineFSM
 ```
 
 ---

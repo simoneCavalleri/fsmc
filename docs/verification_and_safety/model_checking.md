@@ -51,7 +51,7 @@ The verification engine evaluates **Linear Temporal Logic (LTL)** and **Computat
 
 ## Running Verification via CLI
 
-You can invoke the built-in formal model checker with `-V` / `--verify` (or positional `verify`):
+You can invoke the built-in formal model checker with `-V` / `--verify`:
 
 ```bash
 fsmc -i examples/01_basic_patterns/network_protocol/connection.sysml --verify
@@ -64,7 +64,7 @@ fsmc -i examples/01_basic_patterns/network_protocol/connection.sysml --verify
 | `--engine` | `auto`, `internal`, `nuxmv` | Verification engine (`auto`/`internal` run the built-in graph model checker; `nuxmv` delegates to an external `nuXmv` solver if available). | `auto` |
 | `--ltl` | `"<formula>"` | Injects an ad-hoc LTL formula for verification on the input model. | `""` |
 | `--ctl` | `"<formula>"` | Injects an ad-hoc CTL formula for verification on the input model. | `""` |
-| `--export-cex-gtest` | `<file>` | Exports counterexample traces from violated LTL/CTL properties into a compilable GoogleTest C++ unit test. | None |
+| `--cex-gtest` | `<file>` | Exports counterexample traces from violated LTL/CTL properties into a compilable GoogleTest C++ unit test. | None |
 | `--simulate` | *(flag)* | Simulates an event trace directly on canonical `FsmIr` (`IrSimulator`) with HFSM LCA, history, deferred recall, and validator enforcement. | `false` |
 | `--trace` | `<file>` | JSON array (`[{"event": "..."}]`) or line-based event trace input for `--simulate` (defaults to stdin). | `stdin` |
 | `--trace-out` | `<file>` | Writes a structured JSON trace report (states, LCA entry/exit, executed actions, registers) from `--simulate`. | None |
@@ -111,11 +111,11 @@ Counterexample execution trace:
 
 ### nuXmv / SMV Formal Logic Export
 
-You can export the transition model into canonical SMV logic (`--export smv`) for external verification with `nuXmv`:
+You can export the transition model into canonical SMV logic (`-e smv`) for external verification with `nuXmv`:
 
 ```bash
 # Export formal SMV specification
-fsmc -i flight_mission.sysml --export smv -o flight_model.smv
+fsmc -i flight_mission.sysml -e smv -o flight_model.smv
 
 # Execute nuXmv externally
 nuXmv flight_model.smv
@@ -127,7 +127,7 @@ When a formal property fails, you can turn its counterexample directly into a re
 
 ```bash
 # Export any formal property counterexample to a compilable GoogleTest stub
-fsmc -i flight_mission.sysml --verify --export-cex-gtest flight_cex_test.cpp
+fsmc -i flight_mission.sysml --verify --cex-gtest flight_cex_test.cpp
 
 # Replay a JSON or line-based event trace on the IR simulator (enforcing signal validators)
 fsmc -i flight_mission.sysml --simulate --trace events.json

@@ -1,7 +1,7 @@
 # DO-178C Level A Flight Control Mode Manager
 
 ## Overview
-This example models a safety-critical Fly-By-Wire (FBW) Primary Flight Computer (PFC) mode sequencer operating under DO-178C Level A and DO-333 formal methods guidelines. It demonstrates formal temporal logic verification (LTL/CTL properties via `@fsm:property`), automated Requirement Traceability Matrix (RTM) generation (`--req-audit` and `--rtm-output`), formal model export to nuXmv / SMV symbolic model checking (`--emit-smv`), SMT guard satisfiability, and fail-safe reconfiguration paths (`EmergencyDirectLaw`).
+This example models a safety-critical Fly-By-Wire (FBW) Primary Flight Computer (PFC) mode sequencer operating under DO-178C Level A and DO-333 formal methods guidelines. It demonstrates formal temporal logic verification (LTL/CTL properties via `@fsm:property`), automated Requirement Traceability Matrix (RTM) generation (`--req-audit` and `--rtm-output`), formal model export to nuXmv / SMV symbolic model checking (`-e smv`), SMT guard satisfiability, and fail-safe reconfiguration paths (`EmergencyDirectLaw`).
 
 ## Diagram/Model
 The state machine is modeled in OMG SysML v2 (`fms.sysml`) and PlantUML (`fms.puml`):
@@ -48,14 +48,14 @@ Audit DO-178C requirement traceability and export RTM matrix to JSON:
 ```bash
 fsmc examples/04_formal_verification/flight_control_modes/fms.sysml \
     --req-audit \
-    --rtm-output rtm.json --rtm-format json \
+    --rtm=rtm.json --rtm-format json \
     -o fms_fsm.hpp
 ```
 
 Export canonical nuXmv / SMV formal model checking specification:
 ```bash
 fsm-opt examples/04_formal_verification/flight_control_modes/fms.sysml \
-    --emit-smv -o fms.smv
+    -e smv -o fms.smv
 ```
 
 Compile and run the executable verification suite:

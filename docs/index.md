@@ -4,7 +4,7 @@ hide:
 ---
 
 <div class="fsmc-hero" markdown="1">
-<div class="fsmc-hero__badge">v0.15.0 &middot; C++17 &amp; Native Pure-C99 &middot; Multi-FSM SysML v2.0 &middot; LTL / CTL</div>
+<div class="fsmc-hero__badge">v0.16.0 &middot; C++17 &amp; Native Pure-C99 &middot; Multi-FSM SysML v2.0 &middot; LTL / CTL</div>
 
 # Universal State Machine Compiler
 
@@ -42,7 +42,7 @@ hide:
 
     ---
 
-    Emit split `*_ports.hpp` + `*_fsm.hpp` C++17 headers (`--target cpp`), native bare-metal ISO C99 `<stem>.h` + `<stem>.c` (`--target c99`, zero C++ runtime), or C99 FFI bridges (`--emit-c-abi`) with static `OutPorts::outbox` event emission.
+    Emit split `*_ports.hpp` + `*_fsm.hpp` C++17 headers (`--target cpp`), native bare-metal ISO C99 `<stem>.h` + `<stem>.c` (`--target c99`, zero C++ runtime), or C99 FFI bridges (`--c-abi`) with static `OutPorts::outbox` event emission.
 
     [:octicons-arrow-right-24: Split Interfaces & C99](runtime_api/c_abi_and_split_interfaces.md)
 
@@ -82,7 +82,7 @@ flowchart TB
     - **Formal Logic Emitters**: Generates symbolic transition systems for external model checkers (SMV / nuXmv).
     - **Safety & Verification Synthesis**: Synthesizes standalone GoogleTest C++ harnesses verifying Modified Condition / Decision Coverage (MC/DC) for safety-critical certification (DO-178C / ISO 26262).
     - **Traceability Matrices**: Generates formal Requirement Traceability Matrices (RTM) in Markdown and JSON from `satisfy requirement` and `@fsm:state satisfies` annotations.
-    - **Target Code Generation**: Emits standalone, zero-heap C++17 or C++20 header files with strict 4-domain memory partitioning (`InPorts`, `OutPorts`, `Registers`, `Services`), deterministic real-time timer (`tick(dt)`), continuous `do_activity`, dual actions (`fsm::seq_`), circular flight recorder buffer, and `fsm::snapshot_recorder` for zero-heap time-travel state rollbacks.
+    - **Target Code Generation**: Emits zero-heap C++17+ headers (single or split, compiling under C++17/20/23) or native Pure-C99 (`--target c99`) with strict 4-domain memory partitioning (`InPorts`, `OutPorts`, `Registers`, `Services`), deterministic real-time timer (`tick(dt)`), continuous `do_activity`, dual actions (`fsm::seq_`), circular flight recorder buffer, and `fsm::snapshot_recorder` for zero-heap time-travel state rollbacks.
 
 ---
 
@@ -103,17 +103,23 @@ flowchart TB
 ## Core Workflow at a Glance
 
 ```bash
+# 0. Fast static + lowering check (no output files; add -t c99 for the C99 backend)
+fsmc -i mission.sysml --check
+
 # 1. Formally verify structural soundness and temporal invariants (with JSON diagnostics)
-fsmc -i mission.sysml --verify --diagnostics=json --export-cex-gtest mission_cex_test.cpp
+fsmc -i mission.sysml --verify --diagnostics=json --cex-gtest mission_cex_test.cpp
 
 # 2. Simulate an event trace directly on canonical IR before codegen
 fsmc -i mission.sysml --simulate --trace trace.json
 
 # 3. Export Requirement Traceability Matrix or MC/DC GoogleTest harness
-fsmc -i mission.sysml --rtm-output rtm_matrix.md --harness mission_mcdc_test.cpp
+fsmc -i mission.sysml --rtm=rtm_matrix.md --harness mission_mcdc_test.cpp
 
-# 4. Compile to split C++17 headers (mission_ports.hpp + mission_fsm.hpp), C99 ABI, and manifest
-fsmc -i mission.sysml -o mission_fsm.hpp --namespace mission --emit-c-abi --emit-manifest
+# 4. Compile to split C++17 headers, C99 ABI bridge and manifest (multi-file output needs -d)
+fsmc -i mission.sysml -d gen --namespace mission --c-abi --manifest
+
+# 5. Or native bare-metal Pure-C99 (gen/mission.h + gen/mission.c, no C++ runtime)
+fsmc -i mission.sysml --target c99 -d gen --stem mission --manifest
 ```
 
 In your C++ application, interact strictly through the segregated 4-domain boundary (`InPorts`, `OutPorts`, `Registers`, `Services`):

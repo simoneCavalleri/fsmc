@@ -6,7 +6,8 @@ This document describes how to obtain, build, install, and integrate `fsmc` into
 
 ## 1. System Requirements
 
-- **C++ Compiler**: A modern C++ compiler with full C++20 support for the compiler driver (`fsmc` / `fsm-opt`) and at least C++17 or C++20 for the generated state machine runtime.
+- **C++ Compiler**: A modern C++ compiler with full C++20 support to **build** the compiler driver (`fsmc` / `fsm-opt`). The generated state machine code and the header-only runtime only need **C++17 or newer** (they compile under C++17, C++20 and C++23; C++20 concepts are used automatically when available).
+- **C Compiler (optional)**: Any ISO C99 compiler (`gcc -std=c99`, Clang, IAR, Keil, ...) is enough to compile the output of `--target c99`; no C++ compiler or runtime is needed **on the target**.
   - GCC 11 or newer
   - Clang 13 or newer
   - MSVC 19.29 (Visual Studio 2019 version 16.11) or newer

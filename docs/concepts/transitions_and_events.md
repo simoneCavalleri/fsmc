@@ -73,4 +73,4 @@ If multiple outgoing transitions from the same state match the same event trigge
 
 - **Priority Rules**: Higher priority values fire first.
 - **Guard Exclusivity**: If branches have mutually exclusive guards (e.g. `[x > 0]` and `[x <= 0]`), only the valid branch fires.
-- **Strict Mode (`--strict-determinism`)**: When enabled, the compiler flags any overlapping triggers with non-disjoint guards as compilation errors.
+- **Strict Mode (`--strict`)**: When enabled, the compiler flags any overlapping triggers with non-disjoint guards as compilation errors.

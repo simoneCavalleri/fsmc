@@ -375,13 +375,13 @@ Translate any model format to **Mermaid**, **PlantUML**, or **OMG SysML v2**:
 
 ```bash
 # Convert Cameo XMI to GitHub-renderable Mermaid
-fsmc -i model.xmi --export mermaid -o diagram.mmd
+fsmc -i model.xmi -e mermaid -o diagram.mmd
 
 # Convert W3C SCXML to PlantUML
-fsmc -i protocol.scxml --export plantuml -o protocol.puml
+fsmc -i protocol.scxml -e plantuml -o protocol.puml
 
 # Convert PlantUML to OMG SysML v2 textual specification
-fsmc -i mission.puml --export sysml2 -o mission.sysml
+fsmc -i mission.puml -e sysml2 -o mission.sysml
 ```
 
 ---
@@ -441,7 +441,7 @@ struct DeploySolarPanelsAction {
    - Explicit symbol declarations and typed semantics. Direct C++ compilation is enabled without extra flags.
 2. **Visual Diagrams (`include/fsm/frontend/diagram/`)**:
    - **PlantUML** (`.puml`), **Mermaid `stateDiagram-v2`** (`.mmd`), and **Graphviz DOT** (`.dot`, `.gv`).
-   - Sketch notations designed for documentation and review; direct C++ generation requires `--allow-diagram` (or `--allow-diagram-codegen`). See the individual format guides for [Cameo XMI](cameo_magicdraw.md), [W3C SCXML](scxml.md), [Stateflow](stateflow.md), and [Visual Diagrams](diagrams.md).
+   - Sketch notations designed for documentation and review; direct C++ generation requires `--allow-diagram` (or `--allow-diagram`). See the individual format guides for [Cameo XMI](cameo_magicdraw.md), [W3C SCXML](scxml.md), [Stateflow](stateflow.md), and [Visual Diagrams](diagrams.md).
 
 ### B. Feature Matrix (Native vs. Extended Syntax)
 

@@ -85,7 +85,7 @@ To inspect how the `ConnectiveJunctionChainingPass` flattens the multi-hop junct
 
 ```bash
 # From examples/06_stateflow_digital_twin_ecu/:
-fsm-opt -i ecu.sfx --passes=connective-junction-chaining --emit-ir
+fsm-opt -i ecu.sfx --passes=connective-junction-chaining -e ir
 ```
 
 ---

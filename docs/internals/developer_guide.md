@@ -38,7 +38,7 @@ fsmc/
 │   │   └── analysis/        # Interval arithmetic & GuardSatisfiabilityPass
 │   └── backend/             # Code generators and serializers
 │       ├── cpp/             # C++17/20/23 target generator, C99 ABI bridge & standalone bundles
-│       │   └── runtime/     # Canonical C++17/C++20 zero-heap runtime engine
+│       │   └── runtime/     # Canonical C++17+ zero-heap runtime engine
 │       ├── c99/             # Native bare-metal ISO C99 generator (--target c99)
 │       ├── diagram/         # Per-format diagram serializers
 │       ├── formal/          # Per-format formal model serializers

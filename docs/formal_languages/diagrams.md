@@ -8,7 +8,7 @@ Because visual diagram languages lack native constructs for strongly typed I/O p
 2. **External Companion Sidecar Manifests** (`.fsm.yaml` or `.fsm.json`) supplied via `--sidecar` / emitted via `--emit-sidecar`.
 
 !!! warning "Diagram Code Generation Guardrail (`--allow-diagram`)"
-    By default, compiling a visual diagram (`.puml`, `.mmd`, `.dot`) directly to C++ is blocked unless you pass `--allow-diagram` (or `--allow-diagram-codegen`). Format transpilation (`--export`) and verification (`--verify`) work without extra flags.
+    By default, compiling a visual diagram (`.puml`, `.mmd`, `.dot`) directly to C++ is blocked unless you pass `--allow-diagram` (or `--allow-diagram`). Format transpilation (`--export`) and verification (`--verify`) work without extra flags.
 
 ---
 
@@ -289,7 +289,7 @@ The following example demonstrates how directives enable a PlantUML diagram to g
 
 ---
 
-## 5. Compilation Guardrails (`--allow-diagram-codegen`)
+## 5. Compilation Guardrails (`--allow-diagram`)
 
 When compiling visual diagrams directly into C++ header files, `fsmc` applies a safety guardrail by default to avoid unintended code generation from rough whiteboard sketches:
 
@@ -298,13 +298,13 @@ When compiling visual diagrams directly into C++ header files, `fsmc` applies a 
 fsmc -i architecture.mmd -o architecture_fsm.hpp
 # Output:
 # [ERROR] Direct code generation blocked: 'architecture.mmd' is a visual diagram format (Mermaid).
-# Pass '--allow-diagram-codegen' to allow heuristic code generation, or use '--verify' / '--export <fmt>'.
+# Pass '--sidecar <manifest.yaml>' or '--allow-diagram' to allow heuristic code generation, or use '--check' / '--verify' / '-e <fmt>'.
 
 # Compiling with explicit guardrail flag:
-fsmc -i uav_control.puml -o uav_fsm.hpp --allow-diagram-codegen
+fsmc -i uav_control.puml -o uav_fsm.hpp --allow-diagram
 ```
 
-Transpilation between diagram formats (e.g. `--export mermaid`, `--export scxml`, `--export smv`) does not require the flag and operates directly on any diagram input.
+Transpilation between diagram formats (e.g. `-e mermaid`, `-e scxml`, `-e smv`) does not require the flag and operates directly on any diagram input.
 
 ---
 
@@ -316,7 +316,7 @@ When working with visual diagrams where embedding directives directly inside the
 Attach an external YAML or JSON manifest providing typed ports, registers, invariants, and formal properties to an informal diagram:
 
 ```bash
-fsmc -i flight_control.puml -s flight_control.fsm.yaml -o flight_fsm.hpp --allow-diagram-codegen
+fsmc -i flight_control.puml -s flight_control.fsm.yaml -o flight_fsm.hpp --allow-diagram
 ```
 
 Example companion sidecar (`flight_control.fsm.yaml`):

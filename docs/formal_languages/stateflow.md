@@ -148,11 +148,11 @@ To enrich Stateflow models with hardware I/O ports, range bounds, enums, structs
 # Ingest native MathWorks Simulink .slx package directly
 fsmc -i Model.slx -o Model.hpp --target cpp
 
-# Ingest Stateflow XML and emit zero-allocation C++20 header
+# Ingest Stateflow XML and emit zero-allocation C++17+ header
 fsmc -i FlightController.xml -o FlightController.hpp --target cpp
 
 # Generate C++ with active object asynchronous wrapper and MC/DC harness
-fsmc -i FlightController.xml -o FlightController.hpp --emit-test-harness FlightController_mcdc_test.cpp
+fsmc -i FlightController.xml -o FlightController.hpp --harness FlightController_mcdc_test.cpp
 ```
 
 ### Direct `.slx` OPC Container Ingestion
@@ -165,7 +165,7 @@ You can translate models from any supported format (SysML v2, SCXML, PlantUML, M
 
 ```bash
 # Transpile SysML v2 to MathWorks Stateflow XML
-fsmc -i FlightController.sysml --export stateflow -o FlightController_sf.xml
+fsmc -i FlightController.sysml -e stateflow -o FlightController_sf.xml
 ```
 
 The resulting XML can be directly imported into MathWorks Simulink or round-tripped back through `fsmc` without loss of structure or metadata.

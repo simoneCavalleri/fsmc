@@ -145,7 +145,7 @@ TEST(CliOptions, MissingOptionArgument_ReportsClearDiagnosticAndFails) {
  */
 TEST(CliDriver, NonexistentOrUnreadableFile_ReturnsNonZero) {
     fsm::tools::FsmcOptions fsmc_opts;
-    fsmc_opts.input_file = "test-data/does-not-exist-at-all-12345.sysml";
+    fsmc_opts.input_path = "test-data/does-not-exist-at-all-12345.sysml";
     EXPECT_EQ(fsm::tools::FsmcDriver::run(fsmc_opts), 1);
 
     fsm::tools::OptOptions opt_opts;
@@ -168,7 +168,7 @@ TEST(CliDriver, MalformedModel_ReturnsNonZero) {
     }
 
     fsm::tools::FsmcOptions fsmc_opts;
-    fsmc_opts.input_file = bad_file.string();
+    fsmc_opts.input_path = bad_file.string();
     EXPECT_EQ(fsm::tools::FsmcDriver::run(fsmc_opts), 1);
 
     fsm::tools::OptOptions opt_opts;
@@ -179,8 +179,8 @@ TEST(CliDriver, MalformedModel_ReturnsNonZero) {
 }
 
 /**
- * @brief Test Intent: Verify controlled failure on unsupported diagram export formats or target languages.
- * Scenario: Specify an invalid export format string or unsupported language code.
+ * @brief Test Intent: Verify controlled failure on unsupported emit formats or target languages.
+ * Scenario: Specify an invalid emit format string or unsupported target language code.
  * Expected: Drivers reject the request and return non-zero exit code.
  */
 TEST(CliDriver, UnsupportedFormatOrExport_ReturnsNonZero) {
@@ -192,10 +192,11 @@ TEST(CliDriver, UnsupportedFormatOrExport_ReturnsNonZero) {
         out << kValidSysml;
     }
 
-    // Unsupported export format in fsmc
+    // Unsupported emit format in fsmc
     fsm::tools::FsmcOptions fsmc_opts;
-    fsmc_opts.input_file = valid_file.string();
-    fsmc_opts.export_diagram_format = "totally_unsupported_format_xyz";
+    fsmc_opts.input_path = valid_file.string();
+    fsmc_opts.emit_format = "totally_unsupported_format_xyz";
+    fsmc_opts.emit_explicit = true;
     EXPECT_EQ(fsm::tools::FsmcDriver::run(fsmc_opts), 1);
 
     // Unsupported target language in fsmc args
@@ -227,7 +228,7 @@ TEST(CliDriver, MissingPassPlugin_ReturnsNonZero) {
     }
 
     fsm::tools::FsmcOptions fsmc_opts;
-    fsmc_opts.input_file = valid_file.string();
+    fsmc_opts.input_path = valid_file.string();
     fsmc_opts.pass_plugins.push_back("nonexistent_plugin_xyz.so");
     EXPECT_EQ(fsm::tools::FsmcDriver::run(fsmc_opts), 1);
 
@@ -262,8 +263,8 @@ TEST(CliDriver, UnwritableOutput_ReturnsNonZero) {
     std::string bad_out = (blocker_file / "uncreatable_dir" / "unwritable_out.hpp").string();
 
     fsm::tools::FsmcOptions fsmc_opts;
-    fsmc_opts.input_file = valid_file.string();
-    fsmc_opts.output_file = bad_out;
+    fsmc_opts.input_path = valid_file.string();
+    fsmc_opts.output_path = bad_out;
     EXPECT_EQ(fsm::tools::FsmcDriver::run(fsmc_opts), 1);
 
     fsm::tools::OptOptions opt_opts;
@@ -291,7 +292,7 @@ TEST(CliDriver, NuXmvMissingTool_FallsBackGracefully) {
     // When nuXmv engine is requested, if nuXmv is absent from PATH, the driver must
     // report a warning and gracefully fall back to internal verification without crashing
     fsm::tools::FsmcOptions fsmc_opts;
-    fsmc_opts.input_file = valid_file.string();
+    fsmc_opts.input_path = valid_file.string();
     fsmc_opts.verify_mode = true;
     fsmc_opts.verify_engine = "nuxmv";
 
@@ -303,94 +304,202 @@ TEST(CliDriver, NuXmvMissingTool_FallsBackGracefully) {
 }
 
 /**
- * @brief Test Intent: Verify CLI parsing for --pipeline option.
- * Scenario: Provide valid ('7stage', 'standard') and invalid ('fast') pipeline arguments.
- * Expected: Valid values update pipeline_mode; invalid values result in parsing errors.
+ * @brief Test Intent: Verify CLI parsing for --layout and --runtime options (valid and invalid values) and rejection
+ * of removed legacy flags.
  */
-TEST(CliOptions, PipelineOptionParsing_ValidAndInvalidValues) {
-    // Valid: --pipeline 7stage
+TEST(CliOptions, LayoutAndRuntimeParsing_AndLegacyFlagRejection) {
+    // Valid: --layout split --runtime external
     {
         char p[] = "fsmc";
-        char i[] = "-i";
         char f[] = "model.sysml";
-        char opt[] = "--pipeline";
-        char val[] = "7stage";
-        char* argv[] = {p, i, f, opt, val};
-        const auto opts = fsm::tools::parse_cli_args(5, argv);
-        EXPECT_TRUE(opts.is_valid);
-        EXPECT_EQ(opts.pipeline_mode, "7stage");
+        char l_opt[] = "--layout";
+        char l_val[] = "split";
+        char r_opt[] = "--runtime";
+        char r_val[] = "external";
+        char* argv[] = {p, f, l_opt, l_val, r_opt, r_val};
+        const auto opts = fsm::tools::parse_cli_args(6, argv);
+        EXPECT_TRUE(opts.is_valid) << opts.error_message;
+        EXPECT_EQ(opts.cpp_layout, "split");
+        EXPECT_EQ(opts.cpp_runtime, "external");
     }
 
-    // Valid: --pipeline standard
+    // Invalid: --layout unknown
     {
         char p[] = "fsmc";
-        char i[] = "-i";
         char f[] = "model.sysml";
-        char opt[] = "--pipeline";
-        char val[] = "standard";
-        char* argv[] = {p, i, f, opt, val};
-        const auto opts = fsm::tools::parse_cli_args(5, argv);
-        EXPECT_TRUE(opts.is_valid);
-        EXPECT_EQ(opts.pipeline_mode, "standard");
-    }
-
-    // Invalid: --pipeline unknown
-    {
-        char p[] = "fsmc";
-        char i[] = "-i";
-        char f[] = "model.sysml";
-        char opt[] = "--pipeline";
-        char val[] = "unknown";
-        char* argv[] = {p, i, f, opt, val};
-        const auto opts = fsm::tools::parse_cli_args(5, argv);
+        char opt[] = "--layout=unknown";
+        char* argv[] = {p, f, opt};
+        const auto opts = fsm::tools::parse_cli_args(3, argv);
         EXPECT_FALSE(opts.is_valid);
-        EXPECT_NE(opts.error_message.find("Invalid value for --pipeline"), std::string::npos);
+        EXPECT_NE(opts.error_message.find("--layout"), std::string::npos);
+    }
+
+    // Invalid: --runtime unknown
+    {
+        char p[] = "fsmc";
+        char f[] = "model.sysml";
+        char opt[] = "--runtime=unknown";
+        char* argv[] = {p, f, opt};
+        const auto opts = fsm::tools::parse_cli_args(3, argv);
+        EXPECT_FALSE(opts.is_valid);
+        EXPECT_NE(opts.error_message.find("--runtime"), std::string::npos);
+    }
+
+    // Removed legacy aliases must be rejected cleanly
+    for (const char* legacy : {"--standalone", "--modular", "--7stage", "--pipeline", "--diagnostic-format=json",
+                               "--emit-c-abi", "--emit-manifest", "--export-cex-gtest=x.cpp"}) {
+        char p[] = "fsmc";
+        char f[] = "model.sysml";
+        std::string flag = legacy;
+        char* argv[] = {p, f, flag.data()};
+        const auto opts = fsm::tools::parse_cli_args(3, argv);
+        EXPECT_FALSE(opts.is_valid) << "Legacy flag should be rejected: " << legacy;
     }
 }
 
 /**
- * @brief Test Intent: Verify intuitive and slim CLI option aliases are correctly recognized.
- * Validates: -N, -p, --7stage, --prune, --no-simplify, --inline, --strict, --races, --rtm, --harness, --allow-diagram,
- * -V.
+ * @brief Test Intent: Verify mutually exclusive primary modes, multi-file -o rejection, and -- end-of-options parsing.
  */
-TEST(CliOptions, SlimOptionAliases_ParseCorrectly) {
+TEST(CliOptions, MutuallyExclusiveModes_MultiFileOutputRejection_AndDoubleDash) {
+    // Mutually exclusive primary modes: --check + -V
+    {
+        char p[] = "fsmc";
+        char f[] = "model.sysml";
+        char c[] = "--check";
+        char v[] = "-V";
+        char* argv[] = {p, f, c, v};
+        const auto opts = fsm::tools::parse_cli_args(4, argv);
+        EXPECT_FALSE(opts.is_valid);
+        EXPECT_NE(opts.error_message.find("mutually exclusive"), std::string::npos);
+    }
+
+    // Mutually exclusive primary modes: -e ir + --simulate
+    {
+        char p[] = "fsmc";
+        char f[] = "model.sysml";
+        char e[] = "-e";
+        char ev[] = "ir";
+        char s[] = "--simulate";
+        char* argv[] = {p, f, e, ev, s};
+        const auto opts = fsm::tools::parse_cli_args(5, argv);
+        EXPECT_FALSE(opts.is_valid);
+        EXPECT_NE(opts.error_message.find("mutually exclusive"), std::string::npos);
+    }
+
+    // Multi-file codegen rejects -o <file> and recommends -d/--out-dir
+    {
+        char p[] = "fsmc";
+        char f[] = "model.sysml";
+        char t[] = "-t";
+        char tv[] = "c99";
+        char o[] = "-o";
+        char ov[] = "out.h";
+        char* argv[] = {p, f, t, tv, o, ov};
+        const auto opts = fsm::tools::parse_cli_args(6, argv);
+        EXPECT_FALSE(opts.is_valid);
+        EXPECT_NE(opts.error_message.find("--out-dir"), std::string::npos);
+    }
+    {
+        char p[] = "fsmc";
+        char f[] = "model.sysml";
+        char l[] = "--layout=split";
+        char o[] = "-o";
+        char ov[] = "out.hpp";
+        char* argv[] = {p, f, l, o, ov};
+        const auto opts = fsm::tools::parse_cli_args(5, argv);
+        EXPECT_FALSE(opts.is_valid);
+        EXPECT_NE(opts.error_message.find("--out-dir"), std::string::npos);
+    }
+    {
+        char p[] = "fsmc";
+        char f[] = "model.sysml";
+        char c[] = "--c-abi";
+        char o[] = "-o";
+        char ov[] = "out.hpp";
+        char* argv[] = {p, f, c, o, ov};
+        const auto opts = fsm::tools::parse_cli_args(5, argv);
+        EXPECT_FALSE(opts.is_valid);
+        EXPECT_NE(opts.error_message.find("--out-dir"), std::string::npos);
+    }
+
+    // -- end-of-options allows dash-prefixed positional filenames
+    {
+        char p[] = "fsmc";
+        char dd[] = "--";
+        char f[] = "-weird-model.sysml";
+        char* argv[] = {p, dd, f};
+        const auto opts = fsm::tools::parse_cli_args(3, argv);
+        EXPECT_TRUE(opts.is_valid) << opts.error_message;
+        EXPECT_EQ(opts.input_path, "-weird-model.sysml");
+    }
+
+    // --manifest without '=' must NOT greedily consume the positional input file
+    {
+        char p[] = "fsmc";
+        char m[] = "--manifest";
+        char f[] = "model.sysml";
+        char* argv[] = {p, m, f};
+        const auto opts = fsm::tools::parse_cli_args(3, argv);
+        EXPECT_TRUE(opts.is_valid) << opts.error_message;
+        EXPECT_TRUE(opts.emit_manifest);
+        EXPECT_TRUE(opts.emit_manifest_file.empty());
+        EXPECT_EQ(opts.input_path, "model.sysml");
+    }
+}
+
+/**
+ * @brief Test Intent: Verify canonical v0.16 CLI options parse cleanly together.
+ */
+TEST(CliOptions, CanonicalOptions_ParseCorrectly) {
     char p[] = "fsmc";
     char i[] = "-i";
     char f[] = "model.sysml";
+    char opt_d[] = "-d";
+    char val_d[] = "gen";
+    char opt_stem[] = "--stem";
+    char val_stem[] = "nav_fsm";
     char opt_ns[] = "-N";
     char val_ns[] = "aerospace::nav";
-    char opt_stage[] = "--7stage";
+    char opt_o2[] = "-O2";
     char opt_prune[] = "--prune";
     char opt_nosimp[] = "--no-simplify";
     char opt_inline[] = "--inline";
     char opt_strict[] = "--strict";
     char opt_races[] = "--races";
-    char opt_rtm[] = "--rtm";
-    char val_rtm[] = "rtm.md";
+    char opt_rtm[] = "--rtm=rtm.md";
     char opt_harness[] = "--harness";
     char val_harness[] = "mcdc_test.cpp";
     char opt_diag[] = "--allow-diagram";
-    char opt_v[] = "-V";
+    char opt_dep[] = "--depfile";
+    char val_dep[] = "nav.d";
+    char opt_wno[] = "-Wno-W002";
+    char opt_verb[] = "--verbose";
 
-    char* argv[] = {p,         i,           f,           opt_ns,     val_ns,    opt_stage,
-                    opt_prune, opt_nosimp,  opt_inline,  opt_strict, opt_races, opt_rtm,
-                    val_rtm,   opt_harness, val_harness, opt_diag,   opt_v};
+    char* argv[] = {p,           i,           f,         opt_d,      val_d,      opt_stem,   val_stem,  opt_ns,
+                    val_ns,      opt_o2,      opt_prune, opt_nosimp, opt_inline, opt_strict, opt_races, opt_rtm,
+                    opt_harness, val_harness, opt_diag,  opt_dep,    val_dep,    opt_wno,    opt_verb};
 
     int argc = static_cast<int>(sizeof(argv) / sizeof(argv[0]));
     const auto opts = fsm::tools::parse_cli_args(argc, argv);
     EXPECT_TRUE(opts.is_valid) << opts.error_message;
-    EXPECT_EQ(opts.input_file, "model.sysml");
+    EXPECT_EQ(opts.input_path, "model.sysml");
+    EXPECT_EQ(opts.out_dir, "gen");
+    EXPECT_EQ(opts.stem, "nav_fsm");
     EXPECT_EQ(opts.ns_name, "aerospace::nav");
-    EXPECT_EQ(opts.pipeline_mode, "7stage");
+    EXPECT_EQ(opts.opt_level, 2);
     EXPECT_TRUE(opts.prune_dead_states);
     EXPECT_FALSE(opts.simplify_guards);
     EXPECT_TRUE(opts.inline_submachines);
     EXPECT_TRUE(opts.strict_determinism);
     EXPECT_TRUE(opts.check_races);
+    EXPECT_TRUE(opts.rtm_requested);
     EXPECT_EQ(opts.rtm_output_file, "rtm.md");
     EXPECT_EQ(opts.emit_test_harness, "mcdc_test.cpp");
     EXPECT_TRUE(opts.allow_diagram_codegen);
-    EXPECT_TRUE(opts.verify_mode);
+    EXPECT_EQ(opts.depfile, "nav.d");
+    ASSERT_EQ(opts.suppressed_warning_codes.size(), 1u);
+    EXPECT_EQ(opts.suppressed_warning_codes[0], "W002");
+    EXPECT_TRUE(opts.verbose);
 }
 
 /**
@@ -408,7 +517,7 @@ TEST(CliDriver, EngineAuto_FallsBackGracefully) {
     }
 
     fsm::tools::FsmcOptions fsmc_opts;
-    fsmc_opts.input_file = valid_file.string();
+    fsmc_opts.input_path = valid_file.string();
     fsmc_opts.verify_mode = true;
     fsmc_opts.verify_engine = "auto";
 
@@ -467,7 +576,7 @@ TEST(CliDriver, OptEmptyInputAndUnknownPass_ReturnNonZero) {
     opt.input_path = valid_file.string();
     opt.custom_passes = "non_existent_pass_xyz";
     EXPECT_EQ(fsm::tools::OptDriver::run(opt), 0);
-    opt.werror = true;
+    opt.warnings_as_errors = true;
     EXPECT_NE(fsm::tools::OptDriver::run(opt), 0);
 
     fs::remove_all(temp_dir);

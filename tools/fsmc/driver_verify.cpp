@@ -126,7 +126,7 @@ int run_nuxmv_verification(const FsmcOptions& opts, const fsm::ir::FsmIr& model,
     std::cout << "============================================================================\n"
               << " Formal Model Verification Report (Engine: nuXmv): " << model.name << "\n"
               << "============================================================================\n"
-              << " Input File:       " << opts.input_file << "\n"
+              << " Input File:       " << opts.input_path << "\n"
               << " States:           " << model.states.size() << "\n"
               << " Total Events:     " << model.signals.size() << "\n"
               << " Transitions:      " << model.transitions.size() << "\n"
@@ -351,7 +351,7 @@ int run_nuxmv_verification(const FsmcOptions& opts, const fsm::ir::FsmIr& model,
     }
 
     const bool is_valid = !diag_engine.has_errors();
-    if (opts.werror && diag_engine.has_warnings()) {
+    if (opts.warnings_as_errors && diag_engine.has_warnings()) {
         std::cerr << "\n[ERROR] -Werror enabled: verification failed due to warnings.\n";
         all_passed = false;
     }
@@ -375,7 +375,7 @@ int print_verification_report(const FsmcOptions& opts, const fsm::ir::FsmIr& mod
     std::cout << "============================================================================\n"
               << " Formal Model Verification Report: " << model.name << "\n"
               << "============================================================================\n"
-              << " Input File:       " << opts.input_file << "\n"
+              << " Input File:       " << opts.input_path << "\n"
               << " States:           " << model.states.size() << "\n"
               << " Total Events:     " << model.signals.size() << "\n"
               << " Transitions:      " << model.transitions.size() << "\n"
@@ -403,7 +403,7 @@ int print_verification_report(const FsmcOptions& opts, const fsm::ir::FsmIr& mod
     }
 
     bool all_valid = !diag_engine.has_errors();
-    if (opts.werror && diag_engine.has_warnings()) {
+    if (opts.warnings_as_errors && diag_engine.has_warnings()) {
         std::cerr << "\n[ERROR] -Werror enabled: verification failed due to warnings.\n";
         all_valid = false;
     }
@@ -426,18 +426,18 @@ int print_verification_report(const FsmcOptions& opts, const fsm::ir::FsmIr& mod
                 if (!ce.empty()) {
                     std::cout << "  " << ce;
                 }
-                if (!opts.export_cex_gtest.empty() && !res.counterexample_trace.empty()) {
+                if (!opts.cex_gtest.empty() && !res.counterexample_trace.empty()) {
                     const std::string hdr_hint =
-                        opts.output_file.empty() ? "" : std::filesystem::path(opts.output_file).filename().string();
+                        opts.output_path.empty() ? "" : std::filesystem::path(opts.output_path).filename().string();
                     const std::string effective_ns =
                         opts.ns_explicit ? opts.ns_name : (!model.package.empty() ? model.package : opts.ns_name);
                     std::string gtest_code =
                         CounterexampleGTestExporter::export_gtest(model, res, hdr_hint, effective_ns);
                     std::string write_err;
-                    if (!write_file_content(opts.export_cex_gtest, gtest_code, write_err)) {
+                    if (!write_file_content(opts.cex_gtest, gtest_code, write_err)) {
                         std::cerr << "Error exporting counterexample GTest: " << write_err << "\n";
-                    } else {
-                        std::cout << "  [EXPORTED] Counterexample GTest written to: " << opts.export_cex_gtest << "\n";
+                    } else if (opts.verbose) {
+                        std::cerr << "[SUCCESS] Counterexample GTest written to: " << opts.cex_gtest << "\n";
                     }
                 }
             }

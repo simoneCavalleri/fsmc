@@ -1,5 +1,6 @@
 #include "fsm/diagnostic/diagnostic_engine.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <sstream>
@@ -29,6 +30,24 @@ bool DiagnosticEngine::has_warnings() const noexcept {
         }
     }
     return false;
+}
+
+void DiagnosticEngine::filter_warnings(bool suppress_all, const std::vector<std::string>& suppressed_codes) {
+    if (!suppress_all && suppressed_codes.empty()) {
+        return;
+    }
+    diagnostics_.erase(std::remove_if(diagnostics_.begin(), diagnostics_.end(),
+                                      [&](const Diagnostic& d) {
+                                          if (d.severity != DiagnosticSeverity::Warning) {
+                                              return false;
+                                          }
+                                          if (suppress_all) {
+                                              return true;
+                                          }
+                                          return std::find(suppressed_codes.begin(), suppressed_codes.end(), d.code) !=
+                                                 suppressed_codes.end();
+                                      }),
+                       diagnostics_.end());
 }
 
 const std::vector<Diagnostic>& DiagnosticEngine::get_diagnostics() const noexcept {

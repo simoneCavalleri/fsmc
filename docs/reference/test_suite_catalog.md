@@ -4,7 +4,7 @@
 > To update this file, run: `cmake --build build --target generate_test_catalog` or `python3 scripts/generate_test_catalog.py`.
 
 **Total Documented Subsystems**: 12  
-**Total Test Suites & Binaries**: 92  
+**Total Test Suites & Binaries**: 91  
 **Total Documented Test Cases**: 908  
 
 ---
@@ -16,7 +16,7 @@
 | [`test_async_and_guards.cpp`](../../tests/backend/cpp/runtime/test_async_and_guards.cpp) | `tests/backend/cpp/runtime/test_async_and_guards.cpp` | 13 | Unit test suite for asynchronous dispatching, thread-safe workers, and guard evaluation. |
 | [`test_choice.cpp`](../../tests/backend/cpp/runtime/test_choice.cpp) | `tests/backend/cpp/runtime/test_choice.cpp` | 1 | Unit test suite for choice pseudostates and conditional branching in runtime. |
 | [`test_composite_guards.cpp`](../../tests/backend/cpp/runtime/test_composite_guards.cpp) | `tests/backend/cpp/runtime/test_composite_guards.cpp` | 5 | Unit test suite for composite boolean guard expressions and combinators. |
-| [`test_context_contract.cpp`](../../tests/backend/cpp/runtime/test_context_contract.cpp) | `tests/backend/cpp/runtime/test_context_contract.cpp` | 6 | Unit test suite for domain context contracts, signal validators, and compile-time safety. |
+| [`test_context_contract.cpp`](../../tests/backend/cpp/runtime/test_context_contract.cpp) | `tests/backend/cpp/runtime/test_context_contract.cpp` | 5 | Unit test suite for domain context contracts, signal validators, and compile-time safety. |
 | [`test_deep_history_multi_level.cpp`](../../tests/backend/cpp/runtime/test_deep_history_multi_level.cpp) | `tests/backend/cpp/runtime/test_deep_history_multi_level.cpp` | 4 | Unit test suite for multi-level deep history pseudostate restoration. |
 | [`test_deferred.cpp`](../../tests/backend/cpp/runtime/test_deferred.cpp) | `tests/backend/cpp/runtime/test_deferred.cpp` | 10 | Unit test suite for deferred event queueing, capacity limits, and replay semantics. |
 | [`test_flight_recorder.cpp`](../../tests/backend/cpp/runtime/test_flight_recorder.cpp) | `tests/backend/cpp/runtime/test_flight_recorder.cpp` | 9 | Unit test suite for circular flight recorder, state history logging, and diagnostics. |
@@ -41,8 +41,7 @@
 | :--- | :--- | :---: | :--- |
 | [`test_c_abi_zero_alloc.cpp`](../../tests/backend/cpp/test_c_abi_zero_alloc.cpp) | `tests/backend/cpp/test_c_abi_zero_alloc.cpp` | 3 | Tests for pure C99 zero-allocation ABI generation (*_c.h + *_c.cpp) over the unified C++17 FSM backend. |
 | [`test_cpp17_standalone.cpp`](../../tests/backend/cpp/test_cpp17_standalone.cpp) | `tests/backend/cpp/test_cpp17_standalone.cpp` | 0 | Standalone verification executable for C++17 standalone code generation. |
-| [`test_cpp20_standalone.cpp`](../../tests/backend/cpp/test_cpp20_standalone.cpp) | `tests/backend/cpp/test_cpp20_standalone.cpp` | 0 | Standalone verification executable for C++20 standalone code generation. |
-| [`test_cpp_e2e_compiler.cpp`](../../tests/backend/cpp/test_cpp_e2e_compiler.cpp) | `tests/backend/cpp/test_cpp_e2e_compiler.cpp` | 9 | End-to-End integration and host compiler verification test suite for C++ Emitter (C++17 & C++20). |
+| [`test_cpp_e2e_compiler.cpp`](../../tests/backend/cpp/test_cpp_e2e_compiler.cpp) | `tests/backend/cpp/test_cpp_e2e_compiler.cpp` | 9 | End-to-End integration and host compiler verification test suite for the C++17 Emitter. |
 | [`test_cpp_model_emitter.cpp`](../../tests/backend/cpp/test_cpp_model_emitter.cpp) | `tests/backend/cpp/test_cpp_model_emitter.cpp` | 41 | Unit verification suite for C++ model emitter syntax generation. |
 | [`test_generated_fsm.cpp`](../../tests/backend/cpp/test_generated_fsm.cpp) | `tests/backend/cpp/test_generated_fsm.cpp` | 0 | Standalone executable validating compilation and runtime dispatch of generated FSM code. |
 | [`test_split_ports_and_external_pods.cpp`](../../tests/backend/cpp/test_split_ports_and_external_pods.cpp) | `tests/backend/cpp/test_split_ports_and_external_pods.cpp` | 0 | Tests for external POD/enum type bindings (`external_binding`) and default split header emission (`*_ports.hpp` + `*_fsm.hpp`) with zero fsm.hpp dependency in the ports header. |
@@ -153,9 +152,9 @@
 | :--- | :--- | :---: | :--- |
 | [`test_full_7stage_pipeline.cpp`](../../tests/integration/pipeline/test_full_7stage_pipeline.cpp) | `tests/integration/pipeline/test_full_7stage_pipeline.cpp` | 2 | Integration tests for the verified 7-stage compilation pipeline, pass dependencies, and statistics. |
 | [`test_pipeline_extensibility.cpp`](../../tests/integration/pipeline/test_pipeline_extensibility.cpp) | `tests/integration/pipeline/test_pipeline_extensibility.cpp` | 4 | Integration tests for pipeline extensibility, external Unix pipe filters, and dynamic plugin loading. |
-| [`test_cli_driver_errors.cpp`](../../tests/integration/test_cli_driver_errors.cpp) | `tests/integration/test_cli_driver_errors.cpp` | 14 | Comprehensive regression tests for controlled fsmc and fsm-opt driver failure contracts. |
+| [`test_cli_driver_errors.cpp`](../../tests/integration/test_cli_driver_errors.cpp) | `tests/integration/test_cli_driver_errors.cpp` | 15 | Comprehensive regression tests for controlled fsmc and fsm-opt driver failure contracts. |
 | [`test_cmake_integration.cpp`](../../tests/integration/test_cmake_integration.cpp) | `tests/integration/test_cmake_integration.cpp` | 0 | Integration test verifying the `fsm_target_sources` CMake build-system macro. |
-| [`test_differential_semantics.cpp`](../../tests/integration/test_differential_semantics.cpp) | `tests/integration/test_differential_semantics.cpp` | 13 | Differential verification suite comparing IrSimulator (reference oracle) against generated C++17 and C++20 FSMs. |
+| [`test_differential_semantics.cpp`](../../tests/integration/test_differential_semantics.cpp) | `tests/integration/test_differential_semantics.cpp` | 13 | Differential verification suite comparing IrSimulator (reference oracle) against generated C++17 and C99 FSMs. |
 | [`test_fsm_opt_cli_options.cpp`](../../tests/integration/test_fsm_opt_cli_options.cpp) | `tests/integration/test_fsm_opt_cli_options.cpp` | 14 | Comprehensive verification suite for all fsm-opt command-line options. |
 | [`test_fsmc_cli_options.cpp`](../../tests/integration/test_fsmc_cli_options.cpp) | `tests/integration/test_fsmc_cli_options.cpp` | 27 | Comprehensive verification suite for all fsmc command-line options. |
 | [`test_golden_ir_invariance.cpp`](../../tests/integration/test_golden_ir_invariance.cpp) | `tests/integration/test_golden_ir_invariance.cpp` | 9 | Golden IR cross-format roundtrip and middle-end pass invariance test suite. |

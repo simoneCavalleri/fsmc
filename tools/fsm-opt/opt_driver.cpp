@@ -17,15 +17,7 @@
 #include "fsm/frontend/formal/sysml2/sysml2_parser.hpp"
 #include "fsm/ir/fsm_ir.hpp"
 #include "fsm/ir/fsm_ir_serializer.hpp"
-#include "fsm/middleend/analysis/efsm_interval_analysis.hpp"
 #include "fsm/middleend/pass_manager.hpp"
-#include "fsm/middleend/passes/choice_inlining_pass.hpp"
-#include "fsm/middleend/passes/connective_junction_chaining_pass.hpp"
-#include "fsm/middleend/passes/dead_state_pruning_pass.hpp"
-#include "fsm/middleend/passes/determinism_enforcement_pass.hpp"
-#include "fsm/middleend/passes/guard_simplification_pass.hpp"
-#include "fsm/middleend/passes/orthogonal_interference_pass.hpp"
-#include "fsm/middleend/passes/submachine_inlining_pass.hpp"
 #include "tools/common/file_utils.hpp"
 #include "tools/fsm-opt/opt_options.hpp"
 
@@ -145,6 +137,7 @@ class OptDriverImpl {
         fsm::ir::FsmIr ir;
         fsm::diagnostic::DiagnosticEngine parse_diag;
         if (!parser->parse(content, ir, parse_diag)) {
+            parse_diag.filter_warnings(opts.suppress_all_warnings, opts.suppressed_warning_codes);
             if (diag_fmt == DiagnosticFormat::Text) {
                 std::cerr << "Frontend Parse Error:\n";
             }
@@ -154,6 +147,7 @@ class OptDriverImpl {
         for (const auto& warn : ir.parse_warnings) {
             parse_diag.report(Diagnostic::warning("W_UNKNOWN_DIRECTIVE", warn));
         }
+        parse_diag.filter_warnings(opts.suppress_all_warnings, opts.suppressed_warning_codes);
         if (!parse_diag.get_diagnostics().empty()) {
             std::cerr << parse_diag.render_to_format(diag_fmt, content, &source_manager);
         }
@@ -164,7 +158,6 @@ class OptDriverImpl {
         // Companion sidecar manifest (--sidecar <file> or auto-discovery)
         std::string sidecar_path = opts.sidecar_file;
         if (sidecar_path.empty() && !is_stdin_path(opts.input_path)) {
-            namespace fs = std::filesystem;
             const fs::path p(opts.input_path);
             const std::string stem = p.stem().string();
             const fs::path dir = p.parent_path();
@@ -207,7 +200,6 @@ class OptDriverImpl {
                         << "==========================\n";
         }
 
-        // Build Pass Pipeline and Diagnostic Engine
         DiagnosticEngine diag;
         PassManager pm = build_pipeline(opts, diag);
         pm.set_verify_ir_each_pass(opts.verify_ir);
@@ -228,27 +220,22 @@ class OptDriverImpl {
         }
 
         if (!pm.run(ir, diag)) {
+            diag.filter_warnings(opts.suppress_all_warnings, opts.suppressed_warning_codes);
             std::cerr << diag.render_to_format(diag_fmt, content);
             return 1;
         }
 
+        diag.filter_warnings(opts.suppress_all_warnings, opts.suppressed_warning_codes);
         if (!diag.get_diagnostics().empty()) {
-            std::cerr << diag.render_to_format(diag_fmt, content);
-            if (opts.werror) {
-                bool has_warnings = false;
-                for (const auto& d : diag.get_diagnostics()) {
-                    if (d.severity == DiagnosticSeverity::Warning || d.severity == DiagnosticSeverity::Fatal ||
-                        d.severity == DiagnosticSeverity::Error || d.severity == DiagnosticSeverity::SafetyCritical) {
-                        has_warnings = true;
-                        break;
-                    }
+            const bool has_non_info = diag.has_warnings() || diag.has_errors();
+            if (opts.verbose || has_non_info || diag_fmt != DiagnosticFormat::Text) {
+                std::cerr << diag.render_to_format(diag_fmt, content);
+            }
+            if (opts.warnings_as_errors && has_non_info) {
+                if (diag_fmt == DiagnosticFormat::Text) {
+                    std::cerr << "\n[ERROR] -Werror enabled: compilation failed due to middle-end warnings.\n";
                 }
-                if (has_warnings) {
-                    if (diag_fmt == DiagnosticFormat::Text) {
-                        std::cerr << "\n[ERROR] -Werror enabled: compilation failed due to middle-end warnings.\n";
-                    }
-                    return 1;
-                }
+                return 1;
             }
         }
 
@@ -279,7 +266,6 @@ class OptDriverImpl {
             return 0;
         }
 
-        // Serialization & Emission
         std::string output_str;
         if (opts.emit_format == "ir") {
             output_str = fsm::ir::FsmIrSerializer::serialize_json(ir);
@@ -297,7 +283,7 @@ class OptDriverImpl {
                 std::cerr << "Error: " << write_err << "\n";
                 return 1;
             }
-            if (diag_fmt == DiagnosticFormat::Text) {
+            if (opts.verbose && diag_fmt == DiagnosticFormat::Text) {
                 std::cerr << "[SUCCESS] Optimized output written to: " << opts.output_path << "\n";
             }
         } else {
@@ -322,8 +308,11 @@ class OptDriverImpl {
                                                     SourceSpan{opts.input_path, 1, 1, 1}));
                 }
             }
+        } else if (opts.opt_level == 0) {
+            pm.add_pass(PassManager::create_pass_by_name("hierarchy-canonicalization"));
         } else {
-            pm = PassManager::create_optimizing_pipeline(opts.prune_dead);
+            const bool prune = opts.prune_dead || opts.opt_level >= 2;
+            pm = PassManager::create_optimizing_pipeline(prune);
         }
         return pm;
     }
@@ -348,8 +337,7 @@ class OptDriverImpl {
             << "  - Guards (Predicates): " << ir.guards.size() << "\n"
             << "  - Actions (Effects):   " << ir.actions.size() << "\n"
             << "  - Temporal Properties: " << ir.properties.size() << "\n"
-            << "  - State Variables:     " << ir.variables.size() << "\n"
-            << "====================================================\n";
+            << "=====================================================\n";
     }
 };
 

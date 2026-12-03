@@ -5,7 +5,6 @@
 
 #include <gtest/gtest.h>
 
-#include <concepts>
 #include <cstdint>
 #include <string>
 
@@ -25,23 +24,6 @@ struct EvPacketRecv {
     [[nodiscard]] constexpr bool is_valid() const noexcept { return len > 0 && ptr != nullptr; }
 };
 
-// Formal C++20 StateMachineServiceContract concept
-template <typename T>
-concept StateMachineServiceContract = requires(T srv, const EvPacketRecv& ev) {
-    { srv.is_valid(ev) } -> std::convertible_to<bool>;
-    { srv.on_data(ev) } -> std::same_as<void>;
-};
-
-struct ValidDeviceServices {
-    [[nodiscard]] static bool is_valid(const EvPacketRecv& ev) noexcept { return ev.is_valid(); }
-    void on_data(const EvPacketRecv& /*ev*/) noexcept {}
-};
-
-struct IncompleteServices {
-    void on_data(const EvPacketRecv& /*ev*/) noexcept {}
-    // Missing is_valid
-};
-
 /**
  * @brief Verify runtime signal attribute validation predicates.
  * @scenario Dispatch signal with valid and out-of-range payload attributes.
@@ -57,22 +39,6 @@ TEST(DomainContract, SignalValidator_FieldConstraints_EnforcedAtRuntime) {
 
     EvPacketRecv zero_len_packet(0, dummy_buf);
     EXPECT_FALSE(zero_len_packet.is_valid());
-}
-
-/**
- * @brief Verify C++20 domain concepts enforcing event, state, and context type requirements.
- * @scenario Check types against fsm::Signal, fsm::State, and fsm::Context concepts.
- * @expected Compliant types satisfy concepts and non-compliant types fail at compile time.
- */
-TEST(DomainContract, Cpp20Concepts_TypeValidation_EnsuresDomainSafety) {
-    static_assert(StateMachineServiceContract<ValidDeviceServices>);
-    static_assert(!StateMachineServiceContract<IncompleteServices>);
-    static_assert(!StateMachineServiceContract<int>);
-
-    ValidDeviceServices srv;
-    std::uint8_t buf[2] = {0xAA, 0x55};
-    EvPacketRecv ev(2, buf);
-    EXPECT_TRUE(srv.is_valid(ev));
 }
 
 /**

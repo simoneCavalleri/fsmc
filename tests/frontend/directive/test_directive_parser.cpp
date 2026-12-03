@@ -221,7 +221,7 @@ TEST(GuardParser, RelationalExpressions_TokenizedAndForwarded) {
 }
 
 /**
- * @brief Regression: `@fsm:var` for non-primitive custom types (struct/enum) without `init=` leaves
+ * @brief `@fsm:var` for non-primitive custom types (struct/enum) without `init=` leaves
  * `initial_value` empty rather than defaulting to `"0"`.
  * @scenario Parse `@fsm:var name=tel type=Telemetry`.
  * @expected `var->initial_value` is empty.
@@ -235,7 +235,7 @@ TEST(DirectiveParser, VariableDirective_NonPrimitiveWithoutInitClearsDefaultZero
 }
 
 /**
- * @brief Regression: `GuardExpressionParser` does not split on `&&`, `||`, or parentheses inside quoted
+ * @brief `GuardExpressionParser` does not split on `&&`, `||`, or parentheses inside quoted
  * string literals.
  * @scenario Parse `msg == "a && b" && ready`.
  * @expected Two atomic guards: `msg == "a && b"` and `ready`.
@@ -248,7 +248,7 @@ TEST(GuardParser, QuotedStringWithLogicalOperators_NotSplit) {
 }
 
 /**
- * @brief Regression: `@fsm:var` for `type=string` preserves quotes when `init=` is provided and
+ * @brief `@fsm:var` for `type=string` preserves quotes when `init=` is provided and
  * clears the default `"0"` when `init=` is omitted.
  * @scenario Parse `@fsm:var name=msg type=string init="a/b"` and `@fsm:var name=empty type=string`.
  * @expected `msg` has `initial_value == "\"a/b\""`; `empty` has empty `initial_value`.
@@ -310,7 +310,7 @@ TEST(DirectiveParser, ExternalTypeAndServiceDirectives_ParseCleanly) {
 }
 
 /**
- * @brief Regression (BUG-54): `@fsm:property` supports `Name : Formula` and unquoted formulas containing
+ * @brief `@fsm:property` supports `Name : Formula` and unquoted formulas containing
  * relational operators (`<=`, `>=`, `!=`, `==`) without truncating on the first `=` character.
  */
 TEST(DirectiveParser, PropertyDirective_ColonAndRelationalOperatorsParsedIntact) {
@@ -331,7 +331,7 @@ TEST(DirectiveParser, PropertyDirective_ColonAndRelationalOperatorsParsedIntact)
 }
 
 /**
- * @brief Regression (BUG-113): Colon syntax `@fsm:var x : int32_t = 42` preserves both the declared type
+ * @brief Colon syntax `@fsm:var x : int32_t = 42` preserves both the declared type
  * and the non-zero initial value instead of defaulting to uint32_t = 0.
  */
 TEST(DirectiveParserTest, VariableDirective_ColonSyntaxPreservesTypeAndInitializer) {
@@ -349,7 +349,7 @@ TEST(DirectiveParserTest, VariableDirective_ColonSyntaxPreservesTypeAndInitializ
 }
 
 /**
- * @brief Regression (BUG-128): `@fsm:port` supports natural colon syntax (`out committed : int32_t`) and
+ * @brief `@fsm:port` supports natural colon syntax (`out committed : int32_t`) and
  * positional C-style syntax (`out int32_t order_val`) without misparsing the direction keyword as the port name.
  */
 TEST(DirectiveParserTest, PortDirective_ColonAndPositionalSyntaxPreserveDirectionNameAndType) {
@@ -375,7 +375,7 @@ TEST(DirectiveParserTest, PortDirective_ColonAndPositionalSyntaxPreserveDirectio
 }
 
 /**
- * @brief Regression (BUG-134): `@fsm:enum` and `@fsm:struct` support brace syntax `{ ... }`, and
+ * @brief `@fsm:enum` and `@fsm:struct` support brace syntax `{ ... }`, and
  * `@fsm:port` separates `= <default>` from the type in colon and positional syntax.
  */
 TEST(DirectiveParserTest, BraceSyntaxEnumStructAndPortDefaultValue) {

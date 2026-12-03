@@ -204,7 +204,7 @@ TEST(LivelockAnalysis, ChoicePseudostatesZeroTimeLoop_DetectedAsLivelock) {
 }
 
 /**
- * @brief Regression: `LivelockAnalysisPass` traverses `target_ids` / `multi_target_ids`
+ * @brief `LivelockAnalysisPass` traverses `target_ids` / `multi_target_ids`
  * so zero-time cycles passing through lowered Fork/Join multi-endpoint transitions are detected.
  */
 TEST(LivelockAnalysis, ForkMultiTargetZeroTimeCycle_DetectedAsE0401) {
@@ -339,7 +339,7 @@ TEST(PriorityConflict, ParentStateHierarchyStringName_DetectsHierarchicalPreempt
 }
 
 /**
- * @brief Regression: `PriorityConflictPass` resolves symbolic guard names via `FsmIr::guards`
+ * @brief `PriorityConflictPass` resolves symbolic guard names via `FsmIr::guards`
  * so peer transitions with distinct guard names backed by identical expressions emit `W0402`.
  */
 TEST(PriorityConflict, EquivalentSymbolicGuardMetadata_EmitsW0402) {
@@ -374,7 +374,7 @@ TEST(PriorityConflict, EquivalentSymbolicGuardMetadata_EmitsW0402) {
 }
 
 /**
- * @brief Regression (BUG-50): PriorityConflictPass skips `StateKind::Fork` pseudostates
+ * @brief PriorityConflictPass skips `StateKind::Fork` pseudostates
  * because parallel fork outflows are concurrent branches, not competing priority conflicts.
  */
 TEST(PriorityConflict, ForkPseudostateMultipleOutflows_DoesNotEmitW0402) {
@@ -554,7 +554,7 @@ TEST(EventQueueBound, DeferredEventsAndSignalEmits_CalculatesSafeCapacityPowerOf
 }
 
 /**
- * @brief Regression (BUG-68): EFSMIntervalAnalyzer and ModelChecker resolve Enum literal values and prune
+ * @brief EFSMIntervalAnalyzer and ModelChecker resolve Enum literal values and prune
  * provably unsatisfiable enum-guarded transitions instead of reporting false-positive LTL violations.
  */
 TEST(FormalModelChecker, ConstantEnumGuardUnsatisfiable_NoFalsePositiveViolation) {
@@ -588,7 +588,7 @@ TEST(FormalModelChecker, ConstantEnumGuardUnsatisfiable_NoFalsePositiveViolation
 }
 
 /**
- * @brief Regression (BUG-80): CounterexampleGTestExporter populates Enum InPort witness assignments
+ * @brief CounterexampleGTestExporter populates Enum InPort witness assignments
  * (e.g. `in.mode = Mode::Armed;`) when the violating transition guard compares an Enum literal.
  */
 TEST(FormalModelChecker, CounterexampleExporter_PopulatesEnumInPortWitness) {
@@ -625,7 +625,7 @@ TEST(FormalModelChecker, CounterexampleExporter_PopulatesEnumInPortWitness) {
 }
 
 /**
- * @brief Regression (BUG-83): EFSMIntervalAnalysis and ModelChecker account for periodic
+ * @brief EFSMIntervalAnalysis and ModelChecker account for periodic
  * `StateNode::do_activity_action` mutations so reachable states guarded by `do`-incremented registers are not falsely
  * certified unreachable.
  */
@@ -661,7 +661,7 @@ TEST(FormalModelChecker, DoActivityMutation_ReachableStateNotFalselyCertifiedSaf
 }
 
 /**
- * @brief Regression (BUG-84): Negated sibling guard on an inlined ChoiceNode `else` branch prevents
+ * @brief Negated sibling guard on an inlined ChoiceNode `else` branch prevents
  * ModelChecker from falsely visiting the unreachable `else` target when the guarded branch is tautological.
  */
 TEST(FormalModelChecker, ChoiceElseNegatedGuard_UnreachableFallbackCertifiedSafe) {
@@ -694,7 +694,7 @@ TEST(FormalModelChecker, ChoiceElseNegatedGuard_UnreachableFallbackCertifiedSafe
 }
 
 /**
- * @brief Regression (BUG-99): ModelChecker evaluates state predicates (`state == Parent` / `state != Parent`)
+ * @brief ModelChecker evaluates state predicates (`state == Parent` / `state != Parent`)
  * with composite ancestry awareness so substates of `Active` satisfy `state == Active` and substates of
  * `HazardZone` violate `state != HazardZone`.
  */
@@ -761,7 +761,7 @@ TEST(FormalModelChecker, HierarchicalStatePredicates_RespectCompositeAncestry) {
 }
 
 /**
- * @brief Regression (BUG-100): CounterexampleExporter emits witness assignments for bare boolean `in` ports
+ * @brief CounterexampleExporter emits witness assignments for bare boolean `in` ports
  * (`if armed` -> `in.armed = true;`, `if !disarmed` -> `in.disarmed = false;`).
  */
 TEST(FormalModelChecker, CounterexampleExporter_EmitsBareBooleanInPortWitness) {
@@ -799,7 +799,7 @@ TEST(FormalModelChecker, CounterexampleExporter_EmitsBareBooleanInPortWitness) {
 }
 
 /**
- * @brief Regression (BUG-104): ModelChecker recognizes orthogonal regional component states stored in
+ * @brief ModelChecker recognizes orthogonal regional component states stored in
  * `StateNode::orthogonal_components` so `G !(state == R1B and state == R2B)` detects reachable joint hazards.
  */
 TEST(FormalModelChecker, OrthogonalProductComponents_DetectsJointRegionalHazard) {
@@ -838,7 +838,7 @@ TEST(FormalModelChecker, OrthogonalProductComponents_DetectsJointRegionalHazard)
 }
 
 /**
- * @brief Regression (BUG-110): CounterexampleGTestExporter emits witness assignments for struct `in` port fields
+ * @brief CounterexampleGTestExporter emits witness assignments for struct `in` port fields
  * (e.g. `if sens.temp > 100` -> `in.sens.temp = 100 + 1;`).
  */
 TEST(FormalModelChecker, CounterexampleExporter_EmitsStructInPortFieldWitness) {
@@ -873,7 +873,7 @@ TEST(FormalModelChecker, CounterexampleExporter_EmitsStructInPortFieldWitness) {
 }
 
 /**
- * @brief Regression (BUG-135): SemanticAnalyzer validates `StateNode::do_activity_action` so
+ * @brief SemanticAnalyzer validates `StateNode::do_activity_action` so
  * illegal writes to read-only `in` ports and undeclared variables inside `do action { ... }` are rejected.
  */
 TEST(FormalModelChecker, SemanticAnalyzer_RejectsReadOnlyInPortAndUndeclaredVarInDoActivity) {
@@ -893,7 +893,7 @@ TEST(FormalModelChecker, SemanticAnalyzer_RejectsReadOnlyInPortAndUndeclaredVarI
 }
 
 /**
- * @brief Regression (BUG-140): CounterexampleGTestExporter sanitizes hyphenated model names into valid
+ * @brief CounterexampleGTestExporter sanitizes hyphenated model names into valid
  * C++ identifiers, emits snake_case `_fsm.hpp` default include headers, and appends `Fsm` when the model
  * name collides with a state name.
  */

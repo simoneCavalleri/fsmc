@@ -86,7 +86,7 @@ TEST(WcetAnalysis, LinearEventlessChains_ComputesBoundedMicroSteps) {
 }
 
 /**
- * @brief Regression: `WcetAnalysisPass` does not treat `TimeTrigger`, `ChangeTrigger`, or `SignalTrigger`
+ * @brief `WcetAnalysisPass` does not treat `TimeTrigger`, `ChangeTrigger`, or `SignalTrigger`
  * transitions with an empty `event` string as zero-time micro-steps (preventing false `E_ZENO_CYCLE` errors).
  */
 TEST(WcetAnalysis, TimedAndChangeTriggerCyclesWithEmptyEvent_NotFlaggedAsZeno) {
@@ -115,7 +115,7 @@ TEST(WcetAnalysis, TimedAndChangeTriggerCyclesWithEmptyEvent_NotFlaggedAsZeno) {
 }
 
 /**
- * @brief Regression (F2.1): Verify WcetAnalysisPass does not invalidate iterators when an eventless
+ * @brief Verify WcetAnalysisPass does not invalidate iterators when an eventless
  * transition targets an undeclared node name not pre-populated in `adj`.
  */
 TEST(WcetAnalysis, UndeclaredEventlessTarget_NoIteratorInvalidationOrCrash) {

@@ -631,7 +631,7 @@ TEST(ModelChecker, PersistentResponse_FailsWithCounterexampleWhenSuccessorViolat
 }
 
 /**
- * @brief Regression (F2.1): Verify ModelChecker does not match state descriptions as atomic propositions,
+ * @brief Verify ModelChecker does not match state descriptions as atomic propositions,
  * supports negated top-level CTL (`!(AG ...)`), and maintains `AG p -> EG p` on terminal states.
  */
 TEST(ModelChecker, DescriptionNoFalseMatch_NegatedCtlAndTerminalEG) {
@@ -664,7 +664,7 @@ TEST(ModelChecker, DescriptionNoFalseMatch_NegatedCtlAndTerminalEG) {
 }
 
 /**
- * @brief Regression (BUG-123): ModelChecker evaluates bare boolean variables/ports (`G(!alarm)`),
+ * @brief ModelChecker evaluates bare boolean variables/ports (`G(!alarm)`),
  * boolean equalities (`G(alarm == false)`, `G(!(alarm == true))`), and enum literal comparisons
  * (`G(mode == Mode::Ok)`, `G(mode != Mode::Error)`) soundly without false positives or false negatives.
  */

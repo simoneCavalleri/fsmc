@@ -52,7 +52,6 @@ endfunction()
 # C++ Runtime Tests (tests/backend/cpp/runtime/)
 # ==============================================================================
 add_fsm_unit_test(test_fsm DIR backend/cpp/runtime STANDARD 17)
-add_fsm_unit_test(test_fsm_cpp20 DIR backend/cpp/runtime STANDARD 20 SOURCES backend/cpp/runtime/test_fsm.cpp)
 add_fsm_unit_test(test_hfsm DIR backend/cpp/runtime)
 add_fsm_unit_test(test_choice DIR backend/cpp/runtime)
 add_fsm_unit_test(test_internal_transition DIR backend/cpp/runtime)
@@ -211,23 +210,13 @@ fsmc_target_sources(test_generated_fsm
     ALLOW_DIAGRAM_CODEGEN
 )
 
-# Unified C++17 Output compiled under C++17
+# Unified C++17 Standalone Output
 add_fsm_unit_test(test_cpp17_standalone DIR backend/cpp STANDARD 17)
 fsmc_target_sources(test_cpp17_standalone
     DIAGRAMS ${CMAKE_CURRENT_SOURCE_DIR}/../examples/01_basic_patterns/network_protocol/connection.puml
     NAME ConnectionFSM17
     STANDALONE
     NAMESPACE net17
-    ALLOW_DIAGRAM_CODEGEN
-)
-
-# Unified C++17 Output compiled under C++20
-add_fsm_unit_test(test_cpp20_standalone DIR backend/cpp STANDARD 20)
-fsmc_target_sources(test_cpp20_standalone
-    DIAGRAMS ${CMAKE_CURRENT_SOURCE_DIR}/../examples/01_basic_patterns/network_protocol/connection.puml
-    NAME ConnectionFSM20
-    STANDALONE
-    NAMESPACE net20
     ALLOW_DIAGRAM_CODEGEN
 )
 

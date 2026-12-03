@@ -161,10 +161,10 @@ class MockRustNoStdBackend final : public fsm::backend::ICodegenBackend {
 }  // namespace
 
 /**
- * @brief Verify ICodegenBackend and TargetCapabilities-driven dynamic lowering for C++20, C99, and Rust no_std.
+ * @brief Verify ICodegenBackend and TargetCapabilities-driven dynamic lowering for C++17, C99, and Rust no_std.
  * @scenario Run PassManager::create_lowering_pipeline(backend.capabilities()) for CppCodegenBackend,
  *           MockC99BareMetalBackend, and MockRustNoStdBackend on an IR with deferred events.
- * @expected C++20 preserves deferred events natively; C99 and Rust no_std dynamically schedule
+ * @expected C++17 preserves deferred events natively; C99 and Rust no_std dynamically schedule
  * DeferredEventLoweringPass and emit valid lowered output; C99 schedules ChoiceInliningPass whereas Rust no_std skips
  * it.
  */
@@ -183,7 +183,7 @@ TEST(EmitterFactoryTest, ICodegenBackend_TargetCapabilitiesDrivenLowering) {
     base_ir.add_transition(TransitionEdge("Busy", "Ready", "EvDone"));
     base_ir.add_transition(TransitionEdge("Ready", "Busy", "EvConfig"));
 
-    // 1. C++20 backend preserves deferred events natively
+    // 1. C++17 backend preserves deferred events natively
     CppCodegenBackend cpp_backend;
     EXPECT_EQ(cpp_backend.id(), "cpp17");
     EXPECT_TRUE(cpp_backend.capabilities().supports_deferred);

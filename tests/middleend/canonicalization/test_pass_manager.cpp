@@ -162,7 +162,7 @@ TEST(PassManager, CentralPassRegistry_InstantiatesAllRegisteredPasses) {
 }
 
 /**
- * @brief Regression: 7-stage pipeline must preserve `deferred_events` for the native C++ runtime FIFO.
+ * @brief 7-stage pipeline must preserve `deferred_events` for the native C++ runtime FIFO.
  * @scenario Run `PassManager::create_verified_7stage_pipeline(true)` on a model with `Busy` deferring `EvWork`.
  * @expected `Busy->deferred_events` still contains `EvWork` so the runtime can enqueue and recall it.
  */
@@ -254,7 +254,7 @@ TEST(PassManager, RandomizedFsmIrPropertyFuzz_PreservesInvariantsWithoutCrash) {
 }
 
 /**
- * @brief Regression (F2.3): Verify AnalysisManager caches AdjacencyIndex and EFSMIntervalResult across
+ * @brief Verify AnalysisManager caches AdjacencyIndex and EFSMIntervalResult across
  * preserving passes and invalidates them when a mutating pass executes.
  */
 TEST(PassManager, AnalysisManager_CachesAndInvalidatesDeclaratively) {
@@ -291,7 +291,7 @@ TEST(PassManager, AnalysisManager_CachesAndInvalidatesDeclaratively) {
 }
 
 /**
- * @brief Property-Based Test (F2.5): Verify cross-run determinism (byte-identical JSON),
+ * @brief Property-Based Test: Verify cross-run determinism (byte-identical JSON),
  * idempotency (`P(P(ir)) == P(ir)`), and IR well-formedness across randomized FSMs.
  */
 TEST(PassManager, PropertyBased_IdempotencyDeterminismAndWellFormedness) {

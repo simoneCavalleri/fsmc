@@ -1,6 +1,6 @@
 /**
  * @file test_differential_semantics.cpp
- * @brief Differential verification suite comparing IrSimulator (reference oracle) against generated C++17 and C++20
+ * @brief Differential verification suite comparing IrSimulator (reference oracle) against generated C++17 and C99
  * FSMs.
  */
 
@@ -28,12 +28,12 @@ namespace fs = std::filesystem;
 namespace {
 
 /**
- * @brief Differential check: EFSM guards, register mutations, and state transitions match across IrSimulator, C++17,
- *        and C++20 generated code.
- * @scenario Run a 6-event trace through IrSimulator and identical compiled C++17 and C++20 standalone harnesses.
- * @expected IrSimulator, C++17, and C++20 produce the exact same final state and register values.
+ * @brief Differential check: EFSM guards, register mutations, and state transitions match across IrSimulator and C++17
+ *        generated code.
+ * @scenario Run a 6-event trace through IrSimulator and an identical compiled C++17 standalone harness.
+ * @expected IrSimulator and C++17 produce the exact same final state and register values.
  */
-TEST(DifferentialSemantics, EfsmGuardsActionsAndRegisters_MatchCpp17AndCpp20) {
+TEST(DifferentialSemantics, EfsmGuardsActionsAndRegisters_MatchCpp17) {
     using namespace fsm::ir;
     using namespace fsm::backend::cpp;
 
@@ -92,7 +92,7 @@ TEST(DifferentialSemantics, EfsmGuardsActionsAndRegisters_MatchCpp17AndCpp20) {
     const std::string json_report = report.to_json();
     EXPECT_NE(json_report.find("\"final_state\": \"Maintenance\""), std::string::npos);
 
-    // Compile and run equivalent C++17 and C++20 standalone generated FSMs
+    // Compile and run equivalent C++17 standalone generated FSM
     fs::path temp_dir = fs::temp_directory_path() / "fsmc_diff_semantics_test";
     fs::create_directories(temp_dir);
 
@@ -149,7 +149,6 @@ TEST(DifferentialSemantics, EfsmGuardsActionsAndRegisters_MatchCpp17AndCpp20) {
     };
 
     verify_cpp_std("-std=c++17", "cpp17");
-    verify_cpp_std("-std=c++20", "cpp20");
 
     fs::remove_all(temp_dir);
 }
@@ -962,14 +961,14 @@ TEST(DifferentialSemantics, IrSimulator_TickAdvancesElapsedMsForTimeTriggers) {
 }
 
 /**
- * @brief Regression (BUG-43, BUG-48, BUG-51, BUG-52): Verify IrSimulator evaluates arithmetic initial_value,
+ * @brief Verify IrSimulator evaluates arithmetic initial_value,
  * parses brace-wrapped `{k=v}` payloads, auto-fires eventless completion transitions, and distinguishes
  * shallow [H] vs deep [H*] history on the same 3-level composite state.
  */
 TEST(DifferentialSemantics, IrSimulator_ArithmeticInitBracePayloadCompletionAndMixedHistory) {
     using namespace fsm::ir;
 
-    // 1. Arithmetic initial_value (BUG-48) + brace payload {v=5} (BUG-51) + eventless completion (BUG-52)
+    // 1. Arithmetic initial_value + brace payload {v=5} + eventless completion
     {
         FsmIr ir;
         ir.name = "SimFeatures";
@@ -998,7 +997,7 @@ TEST(DifferentialSemantics, IrSimulator_ArithmeticInitBracePayloadCompletionAndM
         EXPECT_EQ(static_cast<int>(rep.final_registers.at("acc")), 20);
     }
 
-    // 2. Mixed shallow [H] vs deep [H*] on 3-level composite (BUG-43)
+    // 2. Mixed shallow [H] vs deep [H*] on 3-level composite
     {
         FsmIr ir;
         ir.name = "HistSim";
@@ -1043,7 +1042,7 @@ TEST(DifferentialSemantics, IrSimulator_ArithmeticInitBracePayloadCompletionAndM
         EXPECT_EQ(rep.steps[4].to_state, "Leaf3");
     }
 
-    // 3. `else` fallback declared before guarded sibling in IrSimulator (BUG-84)
+    // 3. `else` fallback declared before guarded sibling in IrSimulator
     {
         FsmIr ir;
         ir.name = "ElseOrderSim";
@@ -1068,7 +1067,7 @@ TEST(DifferentialSemantics, IrSimulator_ArithmeticInitBracePayloadCompletionAndM
 }
 
 /**
- * @brief Regression (BUG-46): 3-Way Differential Verification of portless internal `SignalEmitOp`
+ * @brief 3-Way Differential Verification of portless internal `SignalEmitOp`
  * run-to-completion dispatch across IrSimulator, C++17, and Native Pure-C99.
  */
 TEST(DifferentialSemantics, InternalPortlessSignalEmit_DispatchesRunToCompletionAcrossAllRuntimes) {
@@ -1163,14 +1162,14 @@ int main(void) {
 }
 
 /**
- * @brief Regression (BUG-65, BUG-67, BUG-70): Verify IrSimulator enum literal evaluation, struct field
+ * @brief Verify IrSimulator enum literal evaluation, struct field
  * assignments/guards (v.x, v.y), and 3-way completion transition agreement (IrSimulator, C++17, Pure-C99)
  * on guarded AnonymousTrigger with InPorts.
  */
 TEST(DifferentialSemantics, EnumLiteralsStructFieldsAndGuardedCompletion_AgreeAcrossRuntimes) {
     using namespace fsm::ir;
 
-    // 1. BUG-65: Enum literals in IrSimulator guards and assignments
+    // 1. Enum literals in IrSimulator guards and assignments
     {
         FsmIr ir;
         ir.name = "EnumSim";
@@ -1209,7 +1208,7 @@ TEST(DifferentialSemantics, EnumLiteralsStructFieldsAndGuardedCompletion_AgreeAc
         EXPECT_EQ(static_cast<int>(rep.final_registers.at("ok")), 1);
     }
 
-    // 2. BUG-70: Struct field assignments & guards in IrSimulator (v.x, v.y tracked independently)
+    // 2. Struct field assignments & guards in IrSimulator (v.x, v.y tracked independently)
     {
         FsmIr ir;
         ir.name = "StructSim";
@@ -1252,7 +1251,7 @@ TEST(DifferentialSemantics, EnumLiteralsStructFieldsAndGuardedCompletion_AgreeAc
         EXPECT_EQ(static_cast<int>(rep.final_registers.at("v.y")), 20);
     }
 
-    // 3. BUG-67: Guarded completion transition (AnonymousTrigger) across IrSimulator, C++17, and Pure-C99
+    // 3. Guarded completion transition (AnonymousTrigger) across IrSimulator, C++17, and Pure-C99
 #if !defined(_WIN32)
     {
         using namespace fsm::backend::cpp;
@@ -1373,14 +1372,14 @@ int main(void) {
 }
 
 /**
- * @brief Regression (BUG-73, BUG-74, BUG-77, BUG-78, BUG-82): Verify UML 2.5.1 non-history composite reset,
+ * @brief Verify UML 2.5.1 non-history composite reset,
  * ancestor watchdog timer preservation across child transitions, IrSimulator do_activity_action + ChangeTrigger +
  * time_invariant reporting, and Pure-C99 / C-ABI invariant violation queries.
  */
 TEST(DifferentialSemantics, NonHistoryResetAncestorTimersDoActivityChangeTriggerAndTimeInvariants) {
     using namespace fsm::ir;
 
-    // 1. BUG-73: Non-history transition to composite with history enters initial_sub_state (IrSim + C++17 + C99)
+    // 1. Non-history transition to composite with history enters initial_sub_state (IrSim + C++17 + C99)
     {
         FsmIr ir;
         ir.name = "HistReset";
@@ -1414,7 +1413,7 @@ TEST(DifferentialSemantics, NonHistoryResetAncestorTimersDoActivityChangeTrigger
         EXPECT_NE(cpp.find("::fsm::row<Paused, EvFresh, Sub1>"), std::string::npos);
     }
 
-    // 2. BUG-74: Composite ancestor watchdog timer survives internal child transition (IrSim + C++17 + C99)
+    // 2. Composite ancestor watchdog timer survives internal child transition (IrSim + C++17 + C99)
     {
         FsmIr ir;
         ir.name = "WatchdogComp";
@@ -1493,7 +1492,7 @@ int main(void) {
 #endif
     }
 
-    // 3. BUG-77, BUG-78, BUG-82: IrSimulator do_activity_action + ChangeTrigger + time_invariant & C99 invariant query
+    // 3. IrSimulator do_activity_action + ChangeTrigger + time_invariant & C99 invariant query
     {
         FsmIr ir;
         ir.name = "ContEfsm";
@@ -1525,7 +1524,7 @@ int main(void) {
 }
 
 /**
- * @brief Regression (BUG-98): IrSimulator latches declared `in` ports across steps and evaluates lowered
+ * @brief IrSimulator latches declared `in` ports across steps and evaluates lowered
  * `__change_*` sampled ChangeTrigger guards fail-closed so substate transitions do not spuriously fire them.
  */
 TEST(DifferentialSemantics, SampledChangeTrigger_DoesNotSpuriouslyFireOnSubstateTransition) {

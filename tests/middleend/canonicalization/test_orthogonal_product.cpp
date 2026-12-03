@@ -763,7 +763,7 @@ TEST(OrthogonalProduct, SimultaneousAssignmentActions_DoNotEmitExternalServiceCa
 }
 
 /**
- * @brief Regression: `OrthogonalProductPass` propagates `deferred_events` and `traceability_reqs`
+ * @brief `OrthogonalProductPass` propagates `deferred_events` and `traceability_reqs`
  * from member region states to synthesized Cartesian product states.
  * @scenario Expand parallel state `P` with `A1` (`defer Ping`, `REQ_A1`) and `B1` (`REQ_B1`).
  * @expected Product state `P_A1_B1` keeps `Ping` in `deferred_events` and both `REQ_A1`, `REQ_B1` in
@@ -800,7 +800,7 @@ TEST(OrthogonalProduct, MemberDeferredEventsAndTraceabilityReqs_PropagatedToProd
 }
 
 /**
- * @brief Regression (F2.3): Verify OrthogonalProductPass combines condition_action from multiple
+ * @brief Verify OrthogonalProductPass combines condition_action from multiple
  * simultaneously firing orthogonal regions instead of discarding secondary regions' condition actions.
  */
 TEST(OrthogonalProduct, SimultaneousRegions_CombinesAllConditionActions) {
@@ -856,7 +856,7 @@ TEST(OrthogonalProduct, SimultaneousRegions_CombinesAllConditionActions) {
 }
 
 /**
- * @brief Regression (BUG-34): Verify OrthogonalProductPass preserves TimeTrigger on intra-region
+ * @brief Verify OrthogonalProductPass preserves TimeTrigger on intra-region
  * timed transitions instead of overwriting them with SignalTrigger.
  */
 TEST(OrthogonalProduct, IntraRegionTimeTrigger_PreservedInProductTransitions) {
@@ -895,7 +895,7 @@ TEST(OrthogonalProduct, IntraRegionTimeTrigger_PreservedInProductTransitions) {
 }
 
 /**
- * @brief Regression (BUG-85): OrthogonalProductPass merges `StateNode::do_activity_action` from active region states
+ * @brief OrthogonalProductPass merges `StateNode::do_activity_action` from active region states
  * into Cartesian product states, and OrthogonalInterferencePass detects write-write races with `do_activity_action`.
  */
 TEST(OrthogonalProduct, DoActivityAction_MergedIntoProductStatesAndCheckedForRaces) {
@@ -950,7 +950,7 @@ TEST(OrthogonalProduct, DoActivityAction_MergedIntoProductStatesAndCheckedForRac
 }
 
 /**
- * @brief Regression (BUG-103 & BUG-104): OrthogonalProductPass records active regional state names in
+ * @brief OrthogonalProductPass records active regional state names in
  * `orthogonal_components` and propagates regional `StateNode::time_invariant` constraints onto product states.
  */
 TEST(OrthogonalProductPassTest, ProductStates_RecordOrthogonalComponentsAndPropagateTimeInvariant) {

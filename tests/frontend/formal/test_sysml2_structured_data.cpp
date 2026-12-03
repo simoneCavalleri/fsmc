@@ -341,7 +341,7 @@ state def SubMsTimers {
 }
 
 /**
- * @brief Regression (BUG-44): SysML v2 `item def` referenced as a port or variable type is promoted
+ * @brief SysML v2 `item def` referenced as a port or variable type is promoted
  * to a `TypeKind::Struct` in `custom_types` and removed from `signals`, while `signal def` blocks
  * preserve their payload attributes.
  */

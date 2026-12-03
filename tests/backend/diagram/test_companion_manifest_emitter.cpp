@@ -232,7 +232,7 @@ TEST(CompanionManifestEmitter, BareTopologyAndSidecar_RecombinedIntoCompleteMode
 }
 
 /**
- * @brief Regression (BUG-45): CompanionManifestEmitter preserves custom `types` (enums & structs) and
+ * @brief CompanionManifestEmitter preserves custom `types` (enums & structs) and
  * `services` across both YAML and JSON sidecar roundtrips.
  */
 TEST(CompanionManifestEmitter, TypesAndServices_RoundtrippedInYamlAndJson) {
@@ -283,7 +283,7 @@ TEST(CompanionManifestEmitter, TypesAndServices_RoundtrippedInYamlAndJson) {
 }
 
 /**
- * @brief Regression (BUG-120): CompanionManifestEmitter emits SignalDefinition::validators and
+ * @brief CompanionManifestEmitter emits SignalDefinition::validators and
  * CompanionManifestParser accepts both `attributes:` and `fields:` under `signals:` as well as `validators:`.
  */
 TEST(CompanionManifestEmitterTest, SignalValidatorsAndFieldsAlias_RoundtripInSidecar) {

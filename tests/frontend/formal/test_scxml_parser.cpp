@@ -401,7 +401,7 @@ TEST(ScxmlSerializerTest, SerializesParallelStateAsParallelElement) {
 }
 
 /**
- * @brief Regression: W3C SCXML space-separated `event="Start Boot"` on a `<transition>` expands into separate
+ * @brief W3C SCXML space-separated `event="Start Boot"` on a `<transition>` expands into separate
  * `TransitionEdge` entries for each event rather than a single `Start_Boot` event.
  * @scenario Parse `<transition event="Start Boot" target="Running"/>`.
  * @expected Two transitions (`Start` and `Boot`) targeting `Running`.
@@ -428,7 +428,7 @@ TEST(ScxmlParser, SpaceSeparatedEvents_SplitIntoSeparateTransitions) {
 }
 
 /**
- * @brief Regression: Single-quoted SCXML string `<data id="msg" expr="'hello'"/>` normalizes outer
+ * @brief Single-quoted SCXML string `<data id="msg" expr="'hello'"/>` normalizes outer
  * single quotes to double quotes (`"\"hello\""`) so C++ codegen does not emit a multi-char character literal.
  * @scenario Parse `<datamodel><data id="msg" expr="'hello'"/></datamodel>`.
  * @expected `msg` variable has `type.primitive() == PrimitiveTypeKind::String` and `initial_value == "\"hello\""`.
@@ -454,7 +454,7 @@ TEST(ScxmlParser, SingleQuotedDataString_NormalizesToDoubleQuotes) {
 }
 
 /**
- * @brief Regression: Multiple SCXML transitions between the same `source` and `target` states
+ * @brief Multiple SCXML transitions between the same `source` and `target` states
  * (e.g. internal transitions for `Ping` and `Tick`) receive distinct synthetic action names
  * so their `<assign>` operations do not collide in C++ codegen.
  * @scenario Parse `<state id="Idle">` with two internal transitions `Ping` (`x = x + 1`) and `Tick` (`x = x + 2`).
@@ -488,7 +488,7 @@ TEST(ScxmlParser, MultipleTransitionsSameEndpoints_GenerateDistinctSyntheticActi
 }
 
 /**
- * @brief Regression: `ScxmlSerializer` must not emit a bogus `<send event="<action name>"/>` for synthesized
+ * @brief `ScxmlSerializer` must not emit a bogus `<send event="<action name>"/>` for synthesized
  * assignment actions (entry actions and transition actions that only carry assignments).
  * @scenario Parse SCXML with an `<onentry>` assignment and a transition `<assign>`, then re-serialize.
  * @expected The output keeps the `<assign>` elements and contains no `<send>` element.
@@ -522,7 +522,7 @@ TEST(ScxmlSerializerTest, AssignmentOnlyActions_DoNotEmitBogusSend) {
 }
 
 /**
- * @brief Regression: `ScxmlSerializer` preserves `model.properties` (`<!-- @fsm:property ... -->`)
+ * @brief `ScxmlSerializer` preserves `model.properties` (`<!-- @fsm:property ... -->`)
  * and `state.time_invariant` (`invariant="..."`) across SCXML roundtrips.
  * @scenario Serialize an FSM with `FormalProperty("safe", "G (not Bad)")` and state `Active` (`500[ms]`), then
  * re-parse.
@@ -558,7 +558,7 @@ TEST(ScxmlSerializerTest, PropertiesAndTimeInvariant_PreservedAcrossRoundtrip) {
 }
 
 /**
- * @brief Regression: `ScxmlSerializer` and `ScxmlParser` preserve `Fork`, `Join`, `EntryPoint`,
+ * @brief `ScxmlSerializer` and `ScxmlParser` preserve `Fork`, `Join`, `EntryPoint`,
  * `ExitPoint`, and `Final` state kinds across SCXML roundtrips.
  * @scenario Serialize an FSM with `Fork`, `Join`, `EntryPoint`, `ExitPoint`, and `Final` states, then re-parse.
  * @expected Re-parsed IR preserves all five `StateKind` values.
@@ -597,7 +597,7 @@ TEST(ScxmlSerializerTest, PseudostatesAndFinalKind_PreservedAcrossRoundtrip) {
 }
 
 /**
- * @brief Regression: `ScxmlSerializer` emits `event="when(<expr>)"` for `ChangeTrigger`
+ * @brief `ScxmlSerializer` emits `event="when(<expr>)"` for `ChangeTrigger`
  * transitions so `ScxmlParser` preserves `ChangeTrigger` across SCXML roundtrips.
  * @scenario Serialize a transition with `ChangeTrigger("count > 5")` to SCXML and re-parse.
  * @expected Serialized SCXML contains `event="when(count &gt; 5)"` and re-parsed transition holds `ChangeTrigger`.
@@ -626,7 +626,7 @@ TEST(ScxmlSerializerTest, ChangeTrigger_PreservedAcrossRoundtrip) {
 }
 
 /**
- * @brief Regression: `ScxmlSerializer` emits `kind="choice"` for `ChoiceNode` entries so
+ * @brief `ScxmlSerializer` emits `kind="choice"` for `ChoiceNode` entries so
  * `ScxmlParser` preserves `choice_nodes` across SCXML roundtrips.
  * @scenario Serialize an FSM with `ChoiceNode("C1")` to SCXML and re-parse.
  * @expected Serialized SCXML contains `kind="choice"` and re-parsed IR has `is_choice_node("C1") == true`.
@@ -653,7 +653,7 @@ TEST(ScxmlSerializerTest, ChoiceNode_PreservedAcrossRoundtrip) {
 }
 
 /**
- * @brief Regression: `ScxmlSerializer` and `ScxmlParser` preserve multiple `traceability_reqs`
+ * @brief `ScxmlSerializer` and `ScxmlParser` preserve multiple `traceability_reqs`
  * (`satisfies="REQ_001, REQ_002"`) and typed `SignalDefinition::attributes` across SCXML roundtrips.
  * @scenario Serialize an FSM with `Idle` carrying `{"REQ_001", "REQ_002"}` and signal `Telemetry{uint32 val, string
  * tag}`, then re-parse.
@@ -694,7 +694,7 @@ TEST(ScxmlSerializerTest, MultiReqsAndSignalAttributes_PreservedAcrossRoundtrip)
 }
 
 /**
- * @brief Regression: `ScxmlSerializer` emits W3C SCXML 1.0 compliant `type="internal" fsm:local="true"`
+ * @brief `ScxmlSerializer` emits W3C SCXML 1.0 compliant `type="internal" fsm:local="true"`
  * on `TransitionEdgeKind::Local` transitions (never non-standard `type="local"`) so `ScxmlParser`
  * preserves `Local` kind across W3C SCXML roundtrips.
  * @scenario Serialize a composite state `Comp` with a `Local` transition `Comp -> S2`, then re-parse.

@@ -452,7 +452,7 @@ TEST(EFSMIntervalAnalysisTest, AppliesStateExitActionsAcrossTransitions) {
 }
 
 /**
- * @brief Regression (F2.1): Verify negated guard domain `!(x > 5)` is properly inverted to `x <= 5`
+ * @brief Verify negated guard domain `!(x > 5)` is properly inverted to `x <= 5`
  * and compound negations `!(x > 5 && y > 5)` are handled conservatively.
  */
 TEST(EFSMIntervalAnalysisTest, NegatedGuardDomain_ProperlyInvertsComparisonAndHandlesCompoundNegation) {

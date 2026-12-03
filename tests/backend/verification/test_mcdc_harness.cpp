@@ -100,7 +100,7 @@ TEST(McdcHarness, AvionicsModel_DriverHarnessSynthesized) {
 }
 
 /**
- * @brief Regression: `McdcHarnessGenerator` resolves symbolic guard names via `FsmIr::guards`
+ * @brief `McdcHarnessGenerator` resolves symbolic guard names via `FsmIr::guards`
  * so composite guards imported from formal frontends produce full MC/DC independence pairs.
  */
 TEST(McdcHarness, SymbolicGuardMetadata_ResolvedForMcdcPairs) {
@@ -126,7 +126,7 @@ TEST(McdcHarness, SymbolicGuardMetadata_ResolvedForMcdcPairs) {
 }
 
 /**
- * @brief Regression (BUG-42): When a generated FSM header is supplied, `McdcHarnessGenerator` emits
+ * @brief When a generated FSM header is supplied, `McdcHarnessGenerator` emits
  * `#include "<header>"` and concrete FSM execution tests exercising `InPorts` and `dispatch(...)`.
  */
 TEST(McdcHarness, WithGeneratedFsmHeader_EmitsIncludeAndConcreteFsmExecutionTests) {
@@ -153,7 +153,7 @@ TEST(McdcHarness, WithGeneratedFsmHeader_EmitsIncludeAndConcreteFsmExecutionTest
 }
 
 /**
- * @brief Regression (BUG-131): McdcHarnessGenerator resolves composite targets to their initial leaf state
+ * @brief McdcHarnessGenerator resolves composite targets to their initial leaf state
  * and does not emit false `EXPECT_FALSE(res.is_success())` assertions when sibling transitions exist on the same event.
  */
 TEST(McdcHarness, SiblingFallbackAndCompositeTarget_EmitsLeafCheckAndSafeNegativeAssertion) {

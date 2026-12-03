@@ -869,7 +869,7 @@ TEST(CppModelEmitter, SignalWithAttributes_EmitsDefaultAndParameterizedConstruct
 }
 
 /**
- * @brief Regression BUG-01: Lifecycle entry/exit actions with assignments must be emitted as
+ * @brief Regression Lifecycle entry/exit actions with assignments must be emitted as
  * concrete assignment functors and not misclassified as external services.
  */
 TEST(CppModelEmitter, LifecycleActionWithAssignments_EmittedAsAssignmentStructNotExternalService) {
@@ -919,7 +919,7 @@ TEST(CppModelEmitter, LifecycleActionWithAssignments_EmittedAsAssignmentStructNo
 }
 
 /**
- * @brief Regression BUG-02: C++ reserved keywords used as state, event, or action names
+ * @brief Regression C++ reserved keywords used as state, event, or action names
  * must be escaped cleanly without emitting invalid syntax.
  */
 TEST(CppModelEmitter, ReservedCppKeywords_EscapedInEmittedTypesAndTransitionTable) {
@@ -1203,7 +1203,7 @@ TEST(CppModelEmitterTest, NoStubsDefersLifecycleActionInstantiationViaDependentT
 }
 
 /**
- * @brief Regression: bare signal payload attributes in guards and action assignments qualify to `cmd.<attr>`.
+ * @brief bare signal payload attributes in guards and action assignments qualify to `cmd.<attr>`.
  * @scenario Emit a model with signal `SetSpeed` carrying `target_rpm`, a guard `target_rpm > 100`,
  *           and a transition action assigning `rpm = target_rpm`.
  * @expected Both guard and action qualify `target_rpm` as `cmd.target_rpm` and omit eventless overloads.
@@ -1249,7 +1249,7 @@ TEST(CppModelEmitterTest, SignalPayloadAttribute_QualifiedInGuardsAndActions) {
 }
 
 /**
- * @brief Regression: `--no-stubs` (`include_stubs = false`) still emits synthesized guards and assignment actions
+ * @brief `--no-stubs` (`include_stubs = false`) still emits synthesized guards and assignment actions
  *        while forward-declaring unresolved external guards and service-stub actions.
  * @scenario Emit a model with an inline port guard `ok == true`, an assignment action `x = 42`, and external
  *           custom symbols `ExternalGuard` / `ExternalAction` under `include_stubs = false`.
@@ -1374,7 +1374,7 @@ TEST(CppModelEmitter, DisambiguatesActionCollidingWithEventAndEmitsSignalEmitOp)
 }
 
 /**
- * @brief Regression: bare enum literals in variable initializers and assignment/guard expressions are qualified
+ * @brief bare enum literals in variable initializers and assignment/guard expressions are qualified
  * with `EnumName::Literal` so `enum class` C++ code compiles without undeclared-identifier errors.
  * @scenario Emit C++ for a model with `enum class Mode { IdleMode, RunMode }`, `m = IdleMode`, and `m = RunMode`.
  * @expected Emits `Mode m{Mode::IdleMode};` and `reg.m = Mode::RunMode;`.
@@ -1411,7 +1411,7 @@ TEST(CppModelEmitterTest, UnqualifiedEnumLiterals_QualifiedInInitialValuesAndExp
 }
 
 /**
- * @brief Regression: A guard whose normalized expression calls a function with the same name as the
+ * @brief A guard whose normalized expression calls a function with the same name as the
  * generated guard struct (e.g. `check_ok()`) is treated as unresolved rather than emitting `return check_ok();`
  * which invokes the struct's own constructor and fails C++ compilation.
  * @scenario Emit `GuardModel("check_ok", "check_ok", "check_ok()", "check_ok()")` with stubs and with `--no-stubs`.
@@ -1454,7 +1454,7 @@ TEST(CppModelEmitterTest, GuardFunctionCallMatchingStructName_DoesNotEmitSelfCon
 }
 
 /**
- * @brief Regression: Enum definitions with negative literal values (or values > 255) widen the default
+ * @brief Enum definitions with negative literal values (or values > 255) widen the default
  * `uint8_t` underlying type to signed/wider integer types so C++ compilation does not fail with
  * `-Wc++11-narrowing`.
  * @scenario Emit an enum `ErrCode` with `ERR_NONE = 0` and `ERR_FAIL = -1` (default `uint8_t` underlying type).
@@ -1478,7 +1478,7 @@ TEST(CppModelEmitterTest, NegativeEnumLiteralValues_WidenDefaultUnsignedUnderlyi
 }
 
 /**
- * @brief Regression: Parameterized event structs with `std::string` (or non-primitive) payload fields
+ * @brief Parameterized event structs with `std::string` (or non-primitive) payload fields
  * omit `constexpr` on their constructors under `--std 17` so GCC/Clang do not warn with `-Winvalid-constexpr`.
  * @scenario Emit an event `Telemetry` with `uint32_t val` and `std::string tag` under `CppStandard::Cpp17`.
  * @expected Emits `explicit Telemetry(uint32_t val_, std::string tag_)` without `constexpr explicit`.
@@ -1541,14 +1541,14 @@ TEST(CppModelEmitterTest, CodegenSanitization_NeutralizesInjectionAndPreservesVa
 
 /**
  * @brief Verify default clean header omits <iostream> and dynamic_observer, and --freestanding omits all hosted STL.
- * @scenario Generate default and freestanding standalone C++17/C++20 headers from a sample FsmIr.
+ * @scenario Generate default and freestanding standalone C++17 headers from a sample FsmIr.
  * @expected Default header omits <iostream> and uses no_observer; freestanding header defines FSMC_FREESTANDING and
  *           omits <iostream>, <string>, <functional>, <mutex>, <thread>, dynamic_observer, and ThreadSafe alias.
  */
 TEST(CppModelEmitterTest, FreestandingAndCleanDefault_OmitsHostedStlAndDynamicObserver) {
     auto model = create_sample_ir();
 
-    // 1. Default standalone C++20 header must omit <iostream> and use no_observer on primary alias
+    // 1. Default standalone C++17 header must omit <iostream> and use no_observer on primary alias
     GeneratorOptions default_opts;
     default_opts.standalone = true;
     const std::string default_code = CppGenerator::generate_header(model, default_opts);
@@ -1575,7 +1575,7 @@ TEST(CppModelEmitterTest, FreestandingAndCleanDefault_OmitsHostedStlAndDynamicOb
 }
 
 /**
- * @brief Regression (BUG-43): C++17 table emitter resolves shallow [H] history targets on 3-level composites
+ * @brief C++17 table emitter resolves shallow [H] history targets on 3-level composites
  * to the initial leaf substate (Leaf3) instead of the intermediate composite (Mid2), while preserving deep [H*].
  */
 TEST(CppModelEmitterTest, ShallowHistoryOnThreeLevelComposite_TargetsInitialLeafNotComposite) {
@@ -1630,7 +1630,7 @@ TEST(CppModelEmitterTest, ShallowHistoryOnThreeLevelComposite_TargetsInitialLeaf
 }
 
 /**
- * @brief Regression (BUG-62): CppModelEmitter::emit_events omits orphan `struct after_100ms {}` /
+ * @brief CppModelEmitter::emit_events omits orphan `struct after_100ms {}` /
  * `struct every_50ms {}` event structs when those names are only used as TimeTrigger transitions.
  */
 TEST(CppModelEmitterTest, TimeTriggerOnlyEvents_DoNotEmitOrphanEventStructs) {
@@ -1655,7 +1655,7 @@ TEST(CppModelEmitterTest, TimeTriggerOnlyEvents_DoNotEmitOrphanEventStructs) {
 }
 
 /**
- * @brief Regression (BUG-93): Internal transitions on a composite parent state must emit
+ * @brief Internal transitions on a composite parent state must emit
  * `::fsm::internal_row<Outer, EvInt, ...>` instead of an external `::fsm::row<Outer, EvInt, Sub1, ...>`.
  */
 TEST(CppModelEmitterTest, CompositeParentInternalTransition_EmitsInternalRow) {

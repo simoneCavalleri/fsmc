@@ -1466,7 +1466,7 @@ TEST(FsmIr, JsonDeserializer_PreservesCppGuardTypeInGuardAstForBooleanExpression
 }
 
 /**
- * @brief Regression: JSON deserialization resolves `TransitionEdge::source_id` and `target_id` to the exact
+ * @brief JSON deserialization resolves `TransitionEdge::source_id` and `target_id` to the exact
  * `StateNode::id` of existing states (even when state IDs were computed from hierarchical FQNs).
  * @scenario Deserialize JSON where states carry custom FQN-derived `"id"` fields and `"on"` transitions reference state
  * names.
@@ -1505,7 +1505,7 @@ TEST(FsmIr, JsonDeserializer_ResolvesTransitionSourceAndTargetIdsToStateIds) {
 }
 
 /**
- * @brief Regression: XState JSON `"type": "final"` maps to `StateKind::Final`.
+ * @brief XState JSON `"type": "final"` maps to `StateKind::Final`.
  * @scenario Deserialize JSON where state `Done` has `"type": "final"`.
  * @expected `done->kind == StateKind::Final`.
  */
@@ -1580,7 +1580,7 @@ TEST(StateNode, StateTimeInvariant_AllUnitsAndOperatorsCovered) {
 }
 
 /**
- * @brief Regression (F2.2): Verify ExpressionAstNode::evaluate_numeric guards against shift/modulo/NaN UB
+ * @brief Verify ExpressionAstNode::evaluate_numeric guards against shift/modulo/NaN UB
  * and rejects excessively nested expressions.
  */
 TEST(ExpressionAst, EvaluateNumeric_SafeAgainstUBAndDepthOverflow) {
@@ -1627,7 +1627,7 @@ TEST(ExpressionAst, EvaluateNumeric_SafeAgainstUBAndDepthOverflow) {
 }
 
 /**
- * @brief Regression (F2.3): Verify FsmIr O(1) hash state index stays coherent across direct vector mutations
+ * @brief Verify FsmIr O(1) hash state index stays coherent across direct vector mutations
  * and verify zero-exception parse_int64 / parse_double helpers.
  */
 TEST(FsmIr, StateHashIndexAndNumericParseHelpers) {
@@ -1656,7 +1656,7 @@ TEST(FsmIr, StateHashIndexAndNumericParseHelpers) {
 }
 
 /**
- * @brief Regression (BUG-101): Negation of relational/binary expressions must be parenthesized
+ * @brief Negation of relational/binary expressions must be parenthesized
  * (`!(score >= 10)` instead of `!score >= 10`) in both GuardAstNode::to_string() and
  * GuardExpressionParser::to_diagram_string().
  */

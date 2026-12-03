@@ -115,7 +115,7 @@ TEST(RtmEmitter, UntracedElements_AuditedWithSummaryDiagnostic) {
 }
 
 /**
- * @brief Regression (BUG-61): RtmEmitter includes top-level machine requirements from `FsmIr::satisfies_reqs`.
+ * @brief RtmEmitter includes top-level machine requirements from `FsmIr::satisfies_reqs`.
  */
 TEST(RtmEmitter, TopLevelMachineSatisfiesReqs_IncludedInRtmOutput) {
     FsmIr model;

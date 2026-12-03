@@ -1182,7 +1182,7 @@ TEST(FormalRoundtrip, Sysml2Serializer_PreservesAssignmentBlocksAcrossRoundtrip)
 }
 
 /**
- * @brief Regression: `SmvSerializer` emits SMV enumeration sets (`{IdleMode, RunMode}`) for enum-typed
+ * @brief `SmvSerializer` emits SMV enumeration sets (`{IdleMode, RunMode}`) for enum-typed
  * variables and ports instead of falling back to `0..100`.
  * @scenario Serialize an `FsmIr` containing an enum `Mode` and variable `m : Mode = IdleMode` to SMV.
  * @expected Emitted SMV declares `m : {IdleMode, RunMode};` (not `m : 0..100;`).
@@ -1204,7 +1204,7 @@ TEST(FormalRoundtrip, SmvSerializer_EmitsEnumSetForEnumTypedVariables) {
 }
 
 /**
- * @brief Regression: `CameoSerializer` emits `kind="internal"` on internal transitions so `CameoXmiParser`
+ * @brief `CameoSerializer` emits `kind="internal"` on internal transitions so `CameoXmiParser`
  * preserves `TransitionEdgeKind::Internal` across roundtrips.
  * @scenario Serialize an `FsmIr` with an internal transition on `Idle` to Cameo XMI, then re-parse.
  * @expected Re-parsed transition has `kind == TransitionEdgeKind::Internal`.
@@ -1230,7 +1230,7 @@ TEST(FormalRoundtrip, CameoSerializer_PreservesInternalTransitionKind) {
 }
 
 /**
- * @brief Regression: `Sysml2Serializer` omits `then <target>` for `TransitionEdgeKind::Internal` transitions
+ * @brief `Sysml2Serializer` omits `then <target>` for `TransitionEdgeKind::Internal` transitions
  * so `Sysml2Parser` preserves `TransitionEdgeKind::Internal` across roundtrips.
  * @scenario Serialize an `FsmIr` with an internal transition on `Idle` to SysML v2, then re-parse.
  * @expected Re-parsed transition has `kind == TransitionEdgeKind::Internal`.
@@ -1258,7 +1258,7 @@ TEST(FormalRoundtrip, Sysml2Serializer_PreservesInternalTransitionKind) {
 }
 
 /**
- * @brief Regression: `SmvSerializer` emits `-- action: <assignments>` on `next(state)` transitions
+ * @brief `SmvSerializer` emits `-- action: <assignments>` on `next(state)` transitions
  * when `transition_action->assignments` is non-empty, so `SmvParser` preserves variable assignments
  * across SMV roundtrips instead of reducing them to empty stub actions.
  * @scenario Serialize a transition with `x = 1` to SMV and re-parse with `SmvParser`.
@@ -1292,7 +1292,7 @@ TEST(FormalRoundtrip, SmvSerializer_PreservesTransitionAssignmentsAcrossRoundtri
 }
 
 /**
- * @brief Regression: `SmvSerializer` expands atomic guard names inside C++ combinators
+ * @brief `SmvSerializer` expands atomic guard names inside C++ combinators
  * (`fsm::and_<x_gt_0, y_lt_10>`) to their underlying relational expressions (`(x > 0) & (y < 10)`)
  * instead of emitting synthetic guard names (`x_gt_0 : boolean`) as free boolean variables.
  * @scenario Serialize an FSM with `fsm::and_<x_gt_0, y_lt_10>` where `x_gt_0` is `x > 0` and `y_lt_10` is `y < 10`.
@@ -1317,7 +1317,7 @@ TEST(FormalRoundtrip, SmvSerializer_ExpandsAtomicGuardsInsideCombinators) {
 }
 
 /**
- * @brief Regression: `SmvSerializer` widens default integer range `0..100` to `-100..100` (or wider)
+ * @brief `SmvSerializer` widens default integer range `0..100` to `-100..100` (or wider)
  * when a signed variable has a negative `initial_value` or negative assigned literal, avoiding
  * nuXmv range errors and `W_VARIABLE_RANGE_VIOLATION` on roundtrip.
  * @scenario Serialize an FSM with `temp` initialized to `-10` and assigned `-150` on a transition.
@@ -1340,7 +1340,7 @@ TEST(FormalRoundtrip, SmvSerializer_WidensRangeForNegativeInitialOrAssignedValue
 }
 
 /**
- * @brief Regression: `SmvSerializer` emits `-- @fsm:state`, `-- @fsm:entry`, `-- @fsm:exit`, and
+ * @brief `SmvSerializer` emits `-- @fsm:state`, `-- @fsm:entry`, `-- @fsm:exit`, and
  * `-- @fsm:defer` comment directives so hierarchy, entry/exit actions, and deferred events survive
  * SMV roundtrips through `SmvParser`.
  * @scenario Serialize an FSM with `Idle` having `entry` (`x = 1`), `exit` (`x = 2`), `do_activity`,
@@ -1383,7 +1383,7 @@ TEST(FormalRoundtrip, SmvSerializer_PreservesStateLifecycleAndDeferDirectives) {
 }
 
 /**
- * @brief Regression: `StateflowSerializer` and `StateflowParser` preserve `deferred_events` on states
+ * @brief `StateflowSerializer` and `StateflowParser` preserve `deferred_events` on states
  * via the `defer="..."` state attribute across Stateflow XML roundtrips.
  * @scenario Serialize an FSM with `Idle` deferring `Ping` and `Pong` to Stateflow XML and re-parse.
  * @expected Re-parsed `Idle` state has `deferred_events == {"Ping", "Pong"}`.
@@ -1410,7 +1410,7 @@ TEST(FormalRoundtrip, StateflowSerializer_PreservesDeferredEventsAcrossRoundtrip
 }
 
 /**
- * @brief Regression: `StateflowSerializer` and `StateflowParser` preserve `TransitionEdgeKind::Internal`
+ * @brief `StateflowSerializer` and `StateflowParser` preserve `TransitionEdgeKind::Internal`
  * via the `type="internal"` transition attribute across Stateflow XML roundtrips.
  * @scenario Serialize an internal transition `Busy --Ping--> Busy` to Stateflow XML and re-parse.
  * @expected Re-parsed transition has `kind == TransitionEdgeKind::Internal`.
@@ -1437,7 +1437,7 @@ TEST(FormalRoundtrip, StateflowSerializer_PreservesInternalTransitionKindAcrossR
 }
 
 /**
- * @brief Regression (BUG-40): `FsmIrDeserializer` preserves `deferred_events` and `traceability_reqs`
+ * @brief `FsmIrDeserializer` preserves `deferred_events` and `traceability_reqs`
  * emitted inside XState v5 `meta: { deferred, requirements }` across XState JSON roundtrips.
  */
 TEST(FormalRoundtrip, XStateSerializer_PreservesMetaDeferredAndRequirementsAcrossRoundtrip) {
@@ -1464,7 +1464,7 @@ TEST(FormalRoundtrip, XStateSerializer_PreservesMetaDeferredAndRequirementsAcros
 }
 
 /**
- * @brief Regression (BUG-92): SmvSerializer emits bare SMV enum symbols (`Red`, `Green`) in `init()` and `next()`
+ * @brief SmvSerializer emits bare SMV enum symbols (`Red`, `Green`) in `init()` and `next()`
  * rather than illegal C++ scope-qualified `Color::Red` literals.
  */
 TEST(FormalRoundtrip, SmvSerializer_StripsCppEnumScopeQualifiers) {
@@ -1493,7 +1493,7 @@ TEST(FormalRoundtrip, SmvSerializer_StripsCppEnumScopeQualifiers) {
 }
 
 /**
- * @brief Regression (BUG-112): SmvSerializer flattens struct-typed ports (`v.x`, `v.y` -> `v_x`, `v_y`)
+ * @brief SmvSerializer flattens struct-typed ports (`v.x`, `v.y` -> `v_x`, `v_y`)
  * into legal scalar SMV variables without emitting spurious field booleans or illegal `.` member syntax.
  */
 TEST(FormalRoundtripTest, SmvSerializer_FlattensStructPortsIntoScalarFields) {
@@ -1528,7 +1528,7 @@ TEST(FormalRoundtripTest, SmvSerializer_FlattensStructPortsIntoScalarFields) {
 }
 
 /**
- * @brief Regression (BUG-129): SmvSerializer emits bare boolean variables in `LTLSPEC` (not `state = var`),
+ * @brief SmvSerializer emits bare boolean variables in `LTLSPEC` (not `state = var`),
  * resolves composite `initial_state` to its initial leaf substate, and applies initial `entry_actions` to `init(var)`.
  */
 TEST(FormalRoundtripTest, SmvSerializer_BareBoolPropertyCompositeLeafInitAndEntryOverride) {
@@ -1561,7 +1561,7 @@ TEST(FormalRoundtripTest, SmvSerializer_BareBoolPropertyCompositeLeafInitAndEntr
 }
 
 /**
- * @brief Regression (BUG-141): SysML v2, Cameo XMI, Stateflow, PlantUML, Mermaid, and DOT serializers
+ * @brief SysML v2, Cameo XMI, Stateflow, PlantUML, Mermaid, and DOT serializers
  * preserve `SignalEmitOp` (`send Ev...`) actions without emitting a nonexistent `via out_port`.
  */
 TEST(FormalRoundtripTest, SerializersPreserveSignalEmitOpWithoutPhantomPort) {
@@ -1596,7 +1596,7 @@ TEST(FormalRoundtripTest, SerializersPreserveSignalEmitOpWithoutPhantomPort) {
 }
 
 /**
- * @brief Regression (BUG-142): XStateSerializer preserves ChangeTrigger guards on `always` transitions,
+ * @brief XStateSerializer preserves ChangeTrigger guards on `always` transitions,
  * emits standalone `choice_nodes` in `states`, preserves `inout` port direction, and does not duplicate
  * `meta.actions` entries when both `assignments` and `instructions` are populated.
  */

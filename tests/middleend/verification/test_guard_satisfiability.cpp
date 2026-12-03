@@ -254,7 +254,7 @@ TEST(GuardSatisfiability, DistinctTriggersWithEmptyEventString_DoNotConflict) {
 }
 
 /**
- * @brief Regression: `GuardSatisfiabilityPass` resolves symbolic guard names against `FsmIr::guards`
+ * @brief `GuardSatisfiabilityPass` resolves symbolic guard names against `FsmIr::guards`
  * so unsatisfiable (`W0302`) and overlapping (`W0301`) symbolic guards are detected.
  */
 TEST(GuardSatisfiability, SymbolicGuardMetadata_DetectsUnsatisfiableAndOverlappingGuards) {
@@ -295,7 +295,7 @@ TEST(GuardSatisfiability, SymbolicGuardMetadata_DetectsUnsatisfiableAndOverlappi
 }
 
 /**
- * @brief Regression (F2.1): Verify `!=` mutual exclusivity (`x == 5` vs `x != 5`), `!=` contradiction
+ * @brief Verify `!=` mutual exclusivity (`x == 5` vs `x != 5`), `!=` contradiction
  * (`x == 5 && x != 5`), and disjunction (`||`) handling without false positives.
  */
 TEST(GuardSatisfiability, InequalityAndDisjunction_SoundExclusivityAndSatisfiability) {
@@ -344,7 +344,7 @@ TEST(GuardSatisfiability, InequalityAndDisjunction_SoundExclusivityAndSatisfiabi
 }
 
 /**
- * @brief Regression (BUG-137): GuardSatisfiabilityPass resolves compound symbolic guard ASTs
+ * @brief GuardSatisfiabilityPass resolves compound symbolic guard ASTs
  * (`x_gt_5 && x_lt_6` on integers -> `W0302`), uses discrete integer bounds (`x < 10` vs `x > 9`
  * without false `W0301`), and evaluates bare boolean clauses (`ready && x > 0` vs `!ready && x > 0`).
  */

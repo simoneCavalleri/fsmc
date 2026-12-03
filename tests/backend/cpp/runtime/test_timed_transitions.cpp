@@ -562,7 +562,7 @@ TEST(TimedTransitions, SequentialStates_TransitionEarly_ArmsTargetStateTimerAndC
 }
 
 // ============================================================================
-// BUG-95 & BUG-96: InitialState outside table & composite ancestor time_invariant
+// InitialState outside table & composite ancestor time_invariant
 // ============================================================================
 
 struct InvOuter {
@@ -593,7 +593,7 @@ struct EvInvExit {
 using Bug95Table = fsm::transition_table<fsm::local_row<InvOuter, EvInvLocal, InvSub2>>;
 
 /**
- * @brief Regression (BUG-95): An InitialState that only exits via inherited parent transitions
+ * @brief An InitialState that only exits via inherited parent transitions
  * (not directly referenced in transition_table) must be included in state_variant and compile cleanly.
  */
 TEST(TimedTransitions, InitialStateNotInTransitionTable_CompilesAndTransitions) {
@@ -609,7 +609,7 @@ TEST(TimedTransitions, InitialStateNotInTransitionTable_CompilesAndTransitions) 
 using Bug96Table = fsm::transition_table<fsm::row<InvSub1, EvInvSub, InvSub2>, fsm::row<InvOuter, EvInvExit, InvDone>>;
 
 /**
- * @brief Regression (BUG-96): Composite ancestor time_invariant accumulates across internal substate
+ * @brief Composite ancestor time_invariant accumulates across internal substate
  * transitions and persists has_invariant_violation() across serialize()/deserialize().
  */
 TEST(TimedTransitions, CompositeAncestorTimeInvariant_AccumulatesAndSerializes) {
@@ -643,7 +643,7 @@ TEST(TimedTransitions, CompositeAncestorTimeInvariant_AccumulatesAndSerializes) 
 }
 
 // ============================================================================
-// BUG-103, BUG-105, BUG-108, BUG-109: Orthogonal timers, hierarchical do,
+// Orthogonal timers, hierarchical do,
 // empty transition_table<>, and ancestor invariant elapsed serialization
 // ============================================================================
 
@@ -664,7 +664,7 @@ struct DoSub1 {
 };
 
 /**
- * @brief Regression (BUG-105 & BUG-108): An empty transition_table<> compiles cleanly with with_initial_state
+ * @brief An empty transition_table<> compiles cleanly with with_initial_state
  * and step() executes do_activity along the full active composite ancestor chain (outer-to-inner).
  */
 TEST(TimedTransitions, EmptyTransitionTableAndHierarchicalDoActivity_ExecutesParentAndLeaf) {
@@ -680,7 +680,7 @@ TEST(TimedTransitions, EmptyTransitionTableAndHierarchicalDoActivity_ExecutesPar
 }
 
 /**
- * @brief Regression (BUG-109): serialize()/deserialize() preserves in-progress composite ancestor residence
+ * @brief serialize()/deserialize() preserves in-progress composite ancestor residence
  * times in invariant_manager so post-restore step() still detects ancestor time_invariant violations.
  */
 TEST(TimedTransitions, CompositeAncestorTimeInvariant_PersistsElapsedAcrossSerializeDeserialize) {
@@ -733,7 +733,7 @@ using OrthoTimerTable = fsm::transition_table<
     fsm::row<OrthoD1W2, fsm::after_ms<100>, OrthoD1D2>, fsm::row<OrthoW1D2, fsm::after_ms<50>, OrthoD1D2>>;
 
 /**
- * @brief Regression (BUG-103): Orthogonal product transitions preserve in-flight sibling region timers
+ * @brief Orthogonal product transitions preserve in-flight sibling region timers
  * instead of resetting them when another region transitions.
  */
 TEST(TimedTransitions, OrthogonalProductTimers_PreserveSiblingRegionElapsedTime) {
@@ -746,7 +746,7 @@ TEST(TimedTransitions, OrthogonalProductTimers_PreserveSiblingRegionElapsedTime)
 }
 
 // ============================================================================
-// BUG-115 & BUG-116: Initial Choice pseudostate & cross-region ortho invariant
+// Initial Choice pseudostate & cross-region ortho invariant
 // ============================================================================
 
 struct BootChoiceRegs {
@@ -773,7 +773,7 @@ using InitChoiceTable = fsm::transition_table<
     fsm::row<BootCheckChoice, fsm::anonymous_event, BootNormal, fsm::no_action, fsm::not_<GuardIsRecovery>>>;
 
 /**
- * @brief Regression (BUG-115): When the initial state is a Choice pseudostate (`is_choice_pseudostate = true`),
+ * @brief When the initial state is a Choice pseudostate (`is_choice_pseudostate = true`),
  * fsm construction immediately resolves outgoing guarded branches so the machine never rests in the pseudostate.
  */
 TEST(TimedTransitions, InitialChoicePseudostate_ResolvesImmediatelyAtConstruction) {
@@ -803,7 +803,7 @@ struct EvOrthoR2Step {
 using OrthoInvCrossTable = fsm::transition_table<fsm::row<OrthoInvR1AR2A, EvOrthoR2Step, OrthoInvR1AR2B>>;
 
 /**
- * @brief Regression (BUG-116): Transitioning a sibling orthogonal region (R2A -> R2B) preserves the active
+ * @brief Transitioning a sibling orthogonal region (R2A -> R2B) preserves the active
  * residence time for the unchanged region's time_invariant (R1A <= 80ms).
  */
 TEST(TimedTransitions, OrthogonalProductTimeInvariant_PreservedAcrossSiblingRegionTransition) {

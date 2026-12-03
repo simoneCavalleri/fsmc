@@ -168,7 +168,7 @@ TEST(TimedInvariantsVerifierTest, DetectsTimelockEvenWhenTimeTriggerSetsEventNam
 }
 
 /**
- * @brief Regression (BUG-117): TimedInvariantsVerifierPass recognizes exit transitions inherited from
+ * @brief TimedInvariantsVerifierPass recognizes exit transitions inherited from
  * composite ancestors so a substate with `time_invariant` is not falsely flagged with E0403.
  */
 TEST(TimedAutomataVerification, SubstateWithTimeInvariant_InheritedParentExitIsValid) {

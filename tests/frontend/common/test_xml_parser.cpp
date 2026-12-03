@@ -111,7 +111,7 @@ TEST(XmlParser, NamespacePrefixedTags_ResolvedAgnostically) {
 }
 
 /**
- * @brief Regression (F2.2): Verify SimpleXmlParser rejects element nesting beyond kMaxXmlDepth (256).
+ * @brief Verify SimpleXmlParser rejects element nesting beyond kMaxXmlDepth (256).
  */
 TEST(SimpleXmlParser, ExcessiveNestingDepth_RejectedCleanly) {
     std::string deep_xml;

@@ -243,7 +243,7 @@ TEST(DeadActionElimination, ActionAssignments_DeadStoresEliminated) {
 }
 
 /**
- * @brief Regression: DeadActionEliminationPass resolves symbolic guard names against `ir.guards`
+ * @brief DeadActionEliminationPass resolves symbolic guard names against `ir.guards`
  * so stores to variables read only in `GuardMetadata` expressions are not falsely pruned.
  */
 TEST(DeadActionElimination, SymbolicGuardMetadata_VariablesPreservedAsLiveReads) {
@@ -393,7 +393,7 @@ TEST(RegisterLiveness, InterferingVariableLifetimes_AllocatesDistinctRegisters) 
 }
 
 /**
- * @brief Regression: `RegisterLivenessPass` resolves symbolic guard names against `FsmIr::guards`
+ * @brief `RegisterLivenessPass` resolves symbolic guard names against `FsmIr::guards`
  * so variables read simultaneously inside a `GuardModel` receive distinct hardware registers.
  */
 TEST(RegisterLiveness, SymbolicGuardMetadata_TracksInterferenceAcrossGuardModel) {
@@ -569,7 +569,7 @@ TEST(TransitionFusion, TransientIntermediateState_FusesTransitionsAndBypassesSta
 }
 
 /**
- * @brief Regression (BUG-66): TransitionFusionPass must NOT fuse or delete an intermediate state whose
+ * @brief TransitionFusionPass must NOT fuse or delete an intermediate state whose
  * outgoing completion transition is guarded, because when the guard is false the machine must remain in Mid.
  */
 TEST(TransitionFusion, GuardedCompletionTransition_PreservesIntermediateState) {
@@ -906,7 +906,7 @@ TEST(TransitionFusion, StateReferencedByFormalProperty_PreservedWithoutFusion) {
 }
 
 /**
- * @brief Regression: TransitionFusionPass preserves intermediate states carrying traceability requirements and
+ * @brief TransitionFusionPass preserves intermediate states carrying traceability requirements and
  * retains priority, transition kind, and edge traceability_reqs on fused transitions.
  */
 TEST(TransitionFusion, PreservesTraceabilityReqsAndEdgeMetadata) {
@@ -971,7 +971,7 @@ TEST(TransitionFusion, PreservesTraceabilityReqsAndEdgeMetadata) {
 }
 
 /**
- * @brief Regression (BUG-125): DeadActionEliminationPass preserves stores read inside `do_activity_action`,
+ * @brief DeadActionEliminationPass preserves stores read inside `do_activity_action`,
  * and RegisterLivenessPass assigns distinct register indices to variables simultaneously live in `do_activity_action`.
  */
 TEST(DeadActionElimination, DoActivityActionReads_PreservedAndLivenessDistinct) {
@@ -1025,7 +1025,7 @@ TEST(DeadActionElimination, DoActivityActionReads_PreservedAndLivenessDistinct) 
 }
 
 /**
- * @brief Regression (BUG-126): TransitionFusionPass does not fuse a transient substate across a composite
+ * @brief TransitionFusionPass does not fuse a transient substate across a composite
  * ancestor carrying `entry_actions` or `exit_actions`, preserving hierarchical boundary semantics.
  */
 TEST(TransitionFusion, CrossCompositeStatefulBoundary_PreservedWithoutFusion) {

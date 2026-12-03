@@ -145,7 +145,7 @@ TEST(DeferredEventLowering, DeferredEventsDeclared_LowersToBufferVariablesAndRec
 }
 
 /**
- * @brief Regression: `DeferredEventLoweringPass` does not attach `__recall_deferred` to
+ * @brief `DeferredEventLoweringPass` does not attach `__recall_deferred` to
  * `TransitionEdgeKind::Local` transitions originating on a composite state (local transitions
  * stay inside the composite state and must not drain its deferred queue).
  */
@@ -529,7 +529,7 @@ TEST(BoundaryActionFusion, MultipleOutgoingTransitions_BothFuseBoundaryActionsWi
 }
 
 /**
- * @brief Regression: `BoundaryActionFusionPass` preserves composite exit/entry semantics on
+ * @brief `BoundaryActionFusionPass` preserves composite exit/entry semantics on
  * `TransitionEdgeKind::Local` transitions by setting LCA to the composite source (so composite
  * `exit_actions` and `entry_actions` are NOT fused/executed, only descendant `entry_actions`).
  */
@@ -676,7 +676,7 @@ TEST(SampledChangeTrigger, RisingEdgeTrigger_LowersToShadowRegisterAndEdgeGuard)
     bool res = pass.run(ir, diag);
     EXPECT_TRUE(res);
 
-    // 1. Trigger lowered to AnonymousTrigger + internal shadow-reset edge (BUG-124)
+    // 1. Trigger lowered to AnonymousTrigger + internal shadow-reset edge
     ASSERT_EQ(ir.transitions.size(), 2U);
     EXPECT_TRUE(std::holds_alternative<AnonymousTrigger>(ir.transitions[0].trigger));
     EXPECT_EQ(ir.transitions[1].kind, TransitionEdgeKind::Internal);
@@ -1293,7 +1293,7 @@ TEST(StructuralLowering, HistoryLowering_SkipsOrphanRestoreChoiceWhenNoTransitio
 }
 
 /**
- * @brief Regression (BUG-43): HistoryLoweringPass supports both shallow [H] and deep [H*] transitions
+ * @brief HistoryLoweringPass supports both shallow [H] and deep [H*] transitions
  * targeting the same 3-level composite state independently.
  * @scenario Composite 'Outer' contains 'Mid1' ('Leaf1', 'Leaf2') and 'Mid2' ('Leaf3', 'Leaf4');
  *           'Paused -> Outer' via shallow [H] and 'Paused -> Outer' via deep [H*].
@@ -1370,7 +1370,7 @@ TEST(StructuralLowering, HistoryLowering_MixedShallowAndDeepHistoryOnSameComposi
 }
 
 /**
- * @brief Regression (BUG-69): FsmGraphOps::is_well_formed accepts transitions whose source or target
+ * @brief FsmGraphOps::is_well_formed accepts transitions whose source or target
  * is a ChoiceNode in ir.choice_nodes (prior to ChoiceInliningPass).
  */
 TEST(StructuralLowering, IsWellFormed_AcceptsChoiceNodeTransitionEndpoints) {
@@ -1390,7 +1390,7 @@ TEST(StructuralLowering, IsWellFormed_AcceptsChoiceNodeTransitionEndpoints) {
 }
 
 /**
- * @brief Regression (BUG-97): DeferredEventLoweringPass synthesizes per-event pending flags and direct
+ * @brief DeferredEventLoweringPass synthesizes per-event pending flags and direct
  * completion replay transitions on destination states so deferred events actually fire upon exit.
  */
 TEST(StructuralLowering, DeferredEventLowering_SynthesizesReplayCompletionTransitions) {
@@ -1426,7 +1426,7 @@ TEST(StructuralLowering, DeferredEventLowering_SynthesizesReplayCompletionTransi
 }
 
 /**
- * @brief Regression (BUG-130): DeferredEventLoweringPass synthesizes recall transitions when exiting a
+ * @brief DeferredEventLoweringPass synthesizes recall transitions when exiting a
  * composite deferring state via a substate transition and uses a zero-alloc uint32_t `__deferred_buffer`.
  */
 TEST(StructuralLowering, DeferredEventLowering_CompositeSubstateExitSynthesizesRecallAndZeroAllocBuffer) {
@@ -1467,7 +1467,7 @@ TEST(StructuralLowering, DeferredEventLowering_CompositeSubstateExitSynthesizesR
 }
 
 /**
- * @brief Regression (BUG-124): SampledChangeTriggerPass resolves symbolic guard names against `ir.guards`
+ * @brief SampledChangeTriggerPass resolves symbolic guard names against `ir.guards`
  * and synthesizes an internal shadow-reset edge so `true -> false -> true` re-arms rising-edge detection.
  */
 TEST(SampledChangeTrigger, RisingEdgeWithSymbolicGuard_ResolvesGuardAndSynthesizesResetEdge) {

@@ -535,7 +535,7 @@ int main(void) {
 }
 
 /**
- * @brief Regression (BUG-33 & BUG-35): Pure-C99 resolves multi-level composite initial states, runs full
+ * @brief Pure-C99 resolves multi-level composite initial states, runs full
  * ancestor-to-leaf entry/exit LCA cascades, inherits composite outgoing transitions, and supports zero-heap
  * `const char*` String ports/registers with safe `strcmp` comparisons.
  */
@@ -646,7 +646,7 @@ int main(void) {
 }
 
 /**
- * @brief Regression (BUG-55 & BUG-57): Pure-C99 expands symbolic guards inside compound boolean expressions
+ * @brief Pure-C99 expands symbolic guards inside compound boolean expressions
  * inline instead of emitting NULL service callbacks, and executes inline `do_activity_action` in `*_step()`.
  */
 TEST(C99BackendTest, CompoundSymbolicGuardsAndInlineDoActivity_CompileAndExecute) {
@@ -722,7 +722,7 @@ int main(void) {
 }
 
 /**
- * @brief Regression (BUG-86 & BUG-88): Pure-C99 latches actuator `out_ports` across `tick`/`dispatch`,
+ * @brief Pure-C99 latches actuator `out_ports` across `tick`/`dispatch`,
  * exposes `_init_with_ports`, and preserves `composite_elapsed_ms` + `invariant_violated` across snapshots.
  */
 TEST(C99Backend, OutPortsLatchingInitWithPortsAndCompositeSnapshot_StrictC99) {
@@ -820,7 +820,7 @@ int main(void) {
 }
 
 /**
- * @brief Regression (BUG-105): Pure-C99 executes do_activity_action along the full active composite
+ * @brief Pure-C99 executes do_activity_action along the full active composite
  * ancestor chain (outer-to-inner) on tick/step, not only the leaf state.
  */
 TEST(C99BackendTest, HierarchicalDoActivity_ExecutesCompositeAncestorAndSubstate) {
@@ -859,7 +859,7 @@ TEST(C99BackendTest, HierarchicalDoActivity_ExecutesCompositeAncestorAndSubstate
 }
 
 /**
- * @brief Regression (BUG-114 & BUG-116): Pure-C99 enforces SignalDefinition::validators in event dispatchers
+ * @brief Pure-C99 enforces SignalDefinition::validators in event dispatchers
  * and tracks per-region ortho_elapsed_ms[] so sibling region transitions do not starve orthogonal timers.
  */
 TEST(C99BackendTest, SignalValidatorsAndOrthogonalTimers_EnforcedInGeneratedC99) {
@@ -904,7 +904,7 @@ TEST(C99BackendTest, SignalValidatorsAndOrthogonalTimers_EnforcedInGeneratedC99)
 }
 
 /**
- * @brief Regression (BUG-136): Pure-C99 snapshot serialization (`_snapshot_size`, `_save_snapshot`,
+ * @brief Pure-C99 snapshot serialization (`_snapshot_size`, `_save_snapshot`,
  * `_restore_snapshot`) includes `fsm->ortho_elapsed_ms` so orthogonal region timers survive snapshot roundtrips.
  */
 TEST(C99BackendTest, SnapshotSaveAndRestoreIncludesOrthoElapsedMs) {

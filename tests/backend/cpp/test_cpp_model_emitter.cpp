@@ -869,7 +869,7 @@ TEST(CppModelEmitter, SignalWithAttributes_EmitsDefaultAndParameterizedConstruct
 }
 
 /**
- * @brief Regression BUG-01: Lifecycle entry/exit actions with assignments must be emitted as
+ * @brief Regression Lifecycle entry/exit actions with assignments must be emitted as
  * concrete assignment functors and not misclassified as external services.
  */
 TEST(CppModelEmitter, LifecycleActionWithAssignments_EmittedAsAssignmentStructNotExternalService) {
@@ -919,7 +919,7 @@ TEST(CppModelEmitter, LifecycleActionWithAssignments_EmittedAsAssignmentStructNo
 }
 
 /**
- * @brief Regression BUG-02: C++ reserved keywords used as state, event, or action names
+ * @brief Regression C++ reserved keywords used as state, event, or action names
  * must be escaped cleanly without emitting invalid syntax.
  */
 TEST(CppModelEmitter, ReservedCppKeywords_EscapedInEmittedTypesAndTransitionTable) {
@@ -1203,7 +1203,7 @@ TEST(CppModelEmitterTest, NoStubsDefersLifecycleActionInstantiationViaDependentT
 }
 
 /**
- * @brief Regression: bare signal payload attributes in guards and action assignments qualify to `cmd.<attr>`.
+ * @brief bare signal payload attributes in guards and action assignments qualify to `cmd.<attr>`.
  * @scenario Emit a model with signal `SetSpeed` carrying `target_rpm`, a guard `target_rpm > 100`,
  *           and a transition action assigning `rpm = target_rpm`.
  * @expected Both guard and action qualify `target_rpm` as `cmd.target_rpm` and omit eventless overloads.
@@ -1249,7 +1249,7 @@ TEST(CppModelEmitterTest, SignalPayloadAttribute_QualifiedInGuardsAndActions) {
 }
 
 /**
- * @brief Regression: `--no-stubs` (`include_stubs = false`) still emits synthesized guards and assignment actions
+ * @brief `--no-stubs` (`include_stubs = false`) still emits synthesized guards and assignment actions
  *        while forward-declaring unresolved external guards and service-stub actions.
  * @scenario Emit a model with an inline port guard `ok == true`, an assignment action `x = 42`, and external
  *           custom symbols `ExternalGuard` / `ExternalAction` under `include_stubs = false`.
@@ -1374,7 +1374,7 @@ TEST(CppModelEmitter, DisambiguatesActionCollidingWithEventAndEmitsSignalEmitOp)
 }
 
 /**
- * @brief Regression: bare enum literals in variable initializers and assignment/guard expressions are qualified
+ * @brief bare enum literals in variable initializers and assignment/guard expressions are qualified
  * with `EnumName::Literal` so `enum class` C++ code compiles without undeclared-identifier errors.
  * @scenario Emit C++ for a model with `enum class Mode { IdleMode, RunMode }`, `m = IdleMode`, and `m = RunMode`.
  * @expected Emits `Mode m{Mode::IdleMode};` and `reg.m = Mode::RunMode;`.
@@ -1411,7 +1411,7 @@ TEST(CppModelEmitterTest, UnqualifiedEnumLiterals_QualifiedInInitialValuesAndExp
 }
 
 /**
- * @brief Regression: A guard whose normalized expression calls a function with the same name as the
+ * @brief A guard whose normalized expression calls a function with the same name as the
  * generated guard struct (e.g. `check_ok()`) is treated as unresolved rather than emitting `return check_ok();`
  * which invokes the struct's own constructor and fails C++ compilation.
  * @scenario Emit `GuardModel("check_ok", "check_ok", "check_ok()", "check_ok()")` with stubs and with `--no-stubs`.
@@ -1454,7 +1454,7 @@ TEST(CppModelEmitterTest, GuardFunctionCallMatchingStructName_DoesNotEmitSelfCon
 }
 
 /**
- * @brief Regression: Enum definitions with negative literal values (or values > 255) widen the default
+ * @brief Enum definitions with negative literal values (or values > 255) widen the default
  * `uint8_t` underlying type to signed/wider integer types so C++ compilation does not fail with
  * `-Wc++11-narrowing`.
  * @scenario Emit an enum `ErrCode` with `ERR_NONE = 0` and `ERR_FAIL = -1` (default `uint8_t` underlying type).
@@ -1478,7 +1478,7 @@ TEST(CppModelEmitterTest, NegativeEnumLiteralValues_WidenDefaultUnsignedUnderlyi
 }
 
 /**
- * @brief Regression: Parameterized event structs with `std::string` (or non-primitive) payload fields
+ * @brief Parameterized event structs with `std::string` (or non-primitive) payload fields
  * omit `constexpr` on their constructors under `--std 17` so GCC/Clang do not warn with `-Winvalid-constexpr`.
  * @scenario Emit an event `Telemetry` with `uint32_t val` and `std::string tag` under `CppStandard::Cpp17`.
  * @expected Emits `explicit Telemetry(uint32_t val_, std::string tag_)` without `constexpr explicit`.
@@ -1541,14 +1541,14 @@ TEST(CppModelEmitterTest, CodegenSanitization_NeutralizesInjectionAndPreservesVa
 
 /**
  * @brief Verify default clean header omits <iostream> and dynamic_observer, and --freestanding omits all hosted STL.
- * @scenario Generate default and freestanding standalone C++17/C++20 headers from a sample FsmIr.
+ * @scenario Generate default and freestanding standalone C++17 headers from a sample FsmIr.
  * @expected Default header omits <iostream> and uses no_observer; freestanding header defines FSMC_FREESTANDING and
  *           omits <iostream>, <string>, <functional>, <mutex>, <thread>, dynamic_observer, and ThreadSafe alias.
  */
 TEST(CppModelEmitterTest, FreestandingAndCleanDefault_OmitsHostedStlAndDynamicObserver) {
     auto model = create_sample_ir();
 
-    // 1. Default standalone C++20 header must omit <iostream> and use no_observer on primary alias
+    // 1. Default standalone C++17 header must omit <iostream> and use no_observer on primary alias
     GeneratorOptions default_opts;
     default_opts.standalone = true;
     const std::string default_code = CppGenerator::generate_header(model, default_opts);
@@ -1572,4 +1572,122 @@ TEST(CppModelEmitterTest, FreestandingAndCleanDefault_OmitsHostedStlAndDynamicOb
         EXPECT_EQ(fs_code.find("using ThreadSafeDeviceController"), std::string::npos);
         EXPECT_NE(fs_code.find("::fsm::with_observer<::fsm::no_observer>"), std::string::npos);
     }
+}
+
+/**
+ * @brief C++17 table emitter resolves shallow [H] history targets on 3-level composites
+ * to the initial leaf substate (Leaf3) instead of the intermediate composite (Mid2), while preserving deep [H*].
+ */
+TEST(CppModelEmitterTest, ShallowHistoryOnThreeLevelComposite_TargetsInitialLeafNotComposite) {
+    FsmIr model;
+    model.name = "ThreeLevelHist";
+    model.initial_state = "Outer";
+
+    StateNode outer("Outer");
+    outer.is_composite = true;
+    outer.has_history = true;
+    outer.has_deep_history = true;
+    outer.initial_sub_state = "Mid1";
+
+    StateNode mid1("Mid1", "", "Outer");
+    mid1.is_composite = true;
+    mid1.initial_sub_state = "Leaf1";
+    StateNode leaf1("Leaf1", "", "Mid1");
+    StateNode leaf2("Leaf2", "", "Mid1");
+
+    StateNode mid2("Mid2", "", "Outer");
+    mid2.is_composite = true;
+    mid2.initial_sub_state = "Leaf3";
+    StateNode leaf3("Leaf3", "", "Mid2");
+    StateNode leaf4("Leaf4", "", "Mid2");
+
+    StateNode paused("Paused");
+    model.states = {outer, mid1, leaf1, leaf2, mid2, leaf3, leaf4, paused};
+    model.add_event("EvPause");
+    model.add_event("EvResumeShallow");
+    model.add_event("EvResumeDeep");
+
+    model.transitions.emplace_back("Outer", "Paused", "EvPause");
+    TransitionEdge t_sh("Paused", "Outer", "EvResumeShallow");
+    t_sh.target_is_history = true;
+    model.transitions.push_back(t_sh);
+
+    TransitionEdge t_dp("Paused", "Outer", "EvResumeDeep");
+    t_dp.target_is_history = true;
+    t_dp.target_is_deep_history = true;
+    model.transitions.push_back(t_dp);
+
+    std::ostringstream out;
+    GeneratorOptions opts;
+    CppModelEmitter::emit_transition_table(out, model, opts);
+    const std::string table = out.str();
+
+    // Shallow [H] must land on Leaf3 (initial leaf of Mid2), never on composite Mid2
+    EXPECT_NE(table.find("::fsm::row<Paused, EvResumeShallow, Leaf3>"), std::string::npos);
+    EXPECT_EQ(table.find("::fsm::row<Paused, EvResumeShallow, Mid2>"), std::string::npos);
+    // Deep [H*] must preserve direct Leaf4 restoration
+    EXPECT_NE(table.find("::fsm::row<Paused, EvResumeDeep, Leaf4>"), std::string::npos);
+}
+
+/**
+ * @brief CppModelEmitter::emit_events omits orphan `struct after_100ms {}` /
+ * `struct every_50ms {}` event structs when those names are only used as TimeTrigger transitions.
+ */
+TEST(CppModelEmitterTest, TimeTriggerOnlyEvents_DoNotEmitOrphanEventStructs) {
+    FsmIr model;
+    model.name = "TimedOnlyFsm";
+    model.initial_state = "Wait";
+    model.add_state("Wait");
+    model.add_state("Done");
+    model.add_event("after_100ms");
+    model.add_event("EvManual");
+
+    TransitionEdge t_time("Wait", "Done", "after_100ms");
+    t_time.trigger = TimeTrigger{TimeTriggerKind::After, 100};
+    model.add_transition(std::move(t_time));
+    model.add_transition(TransitionEdge("Done", "Wait", "EvManual"));
+
+    std::ostringstream out;
+    CppModelEmitter::emit_events(out, model);
+    const std::string str = out.str();
+    EXPECT_EQ(str.find("struct after_100ms"), std::string::npos);
+    EXPECT_NE(str.find("struct EvManual"), std::string::npos);
+}
+
+/**
+ * @brief Internal transitions on a composite parent state must emit
+ * `::fsm::internal_row<Outer, EvInt, ...>` instead of an external `::fsm::row<Outer, EvInt, Sub1, ...>`.
+ */
+TEST(CppModelEmitterTest, CompositeParentInternalTransition_EmitsInternalRow) {
+    FsmIr model;
+    model.name = "CompInternal";
+    model.initial_state = "Outer";
+
+    StateNode outer("Outer");
+    outer.is_composite = true;
+    outer.initial_sub_state = "Sub1";
+    model.add_state(std::move(outer));
+
+    StateNode sub1("Sub1");
+    sub1.parent_state = "Outer";
+    model.add_state(std::move(sub1));
+
+    StateNode sub2("Sub2");
+    sub2.parent_state = "Outer";
+    model.add_state(std::move(sub2));
+
+    model.add_event("EvTo2");
+    model.add_event("EvInt");
+
+    model.add_transition(TransitionEdge("Sub1", "Sub2", "EvTo2"));
+    model.add_transition(
+        TransitionEdge("Outer", "Outer", "EvInt", std::nullopt, std::nullopt, "", TransitionEdgeKind::Internal, 0));
+
+    std::ostringstream out;
+    GeneratorOptions opts;
+    CppModelEmitter::emit_transition_table(out, model, opts);
+    const std::string table = out.str();
+
+    EXPECT_NE(table.find("::fsm::internal_row<Outer, EvInt>"), std::string::npos);
+    EXPECT_EQ(table.find("::fsm::row<Outer, EvInt, Sub1>"), std::string::npos);
 }

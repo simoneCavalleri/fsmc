@@ -91,10 +91,10 @@ jobs:
               transition first Idle accept Go then Active;
           }
           EOF
-          "./pkg_dist/bin/fsmc${EXT}" -i smoke.sysml -o smoke_fsm.hpp --standalone --emit-c-abi --emit-manifest
-          "./pkg_dist/bin/fsmc${EXT}" -i smoke.sysml --target c99 -o smoke_c99.h --emit-manifest
+          "./pkg_dist/bin/fsmc${EXT}" -i smoke.sysml -d smoke_out --stem smoke --c-abi --manifest
+          "./pkg_dist/bin/fsmc${EXT}" -i smoke.sysml --target c99 -d smoke_out --stem smoke_c99 --manifest
           "./pkg_dist/bin/fsm-opt${EXT}" -i smoke.sysml --verify
-          rm -f smoke.sysml smoke_fsm.hpp smoke_c.h smoke_c.cpp smoke_c99.h smoke_c99.c smoke*.manifest.json
+          rm -rf smoke.sysml smoke_out
 
       - name: Collect Release Tools & Full SDK Archive
         shell: bash
@@ -115,7 +115,7 @@ jobs:
           fi
 
       - name: Upload Release Tools
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: fsmc-${{ matrix.platform_id }}
           path: dist/*

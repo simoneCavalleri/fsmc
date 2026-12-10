@@ -20,7 +20,7 @@ bool DiagramContractCombiner::combine(ir::FsmIr& model, const CompanionManifest&
         model.initial_state = manifest.initial_state;
     }
 
-    // 1b. Custom Domain Types (local and external bindings)
+    // 1b. Custom Domain Types (local and external bindings; deduplicate by name against @fsm: directives)
     for (const auto& t : manifest.types) {
         ir::TypeDefinition td;
         td.name = t.name;
@@ -34,7 +34,17 @@ bool DiagramContractCombiner::combine(ir::FsmIr& model, const CompanionManifest&
         for (const auto& lit : t.enum_literals) {
             td.literals.emplace_back(lit);
         }
-        model.custom_types.push_back(std::move(td));
+        bool merged = false;
+        for (auto& existing : model.custom_types) {
+            if (existing.name == td.name) {
+                existing = std::move(td);
+                merged = true;
+                break;
+            }
+        }
+        if (!merged) {
+            model.custom_types.push_back(std::move(td));
+        }
     }
 
     // 2. I/O Ports
@@ -65,6 +75,7 @@ bool DiagramContractCombiner::combine(ir::FsmIr& model, const CompanionManifest&
         for (const auto& a : s.attributes) {
             sig.attributes.emplace_back(a.name, ir::DataType::from_string(a.type), a.default_value);
         }
+        sig.validators = s.validators;
         model.add_signal(std::move(sig));
     }
 

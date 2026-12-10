@@ -1,6 +1,6 @@
 /**
  * @file test_differential_semantics.cpp
- * @brief Differential verification suite comparing IrSimulator (reference oracle) against generated C++17 and C++20
+ * @brief Differential verification suite comparing IrSimulator (reference oracle) against generated C++17 and C99
  * FSMs.
  */
 
@@ -18,20 +18,22 @@
 #include "fsm/backend/cpp/c_abi_generator.hpp"
 #include "fsm/backend/cpp/cpp_generator.hpp"
 #include "fsm/backend/manifest_emitter.hpp"
+#include "fsm/diagnostic/diagnostic_engine.hpp"
 #include "fsm/ir/fsm_ir.hpp"
 #include "fsm/ir/ir_simulator.hpp"
+#include "fsm/middleend/passes/sampled_change_trigger_pass.hpp"
 
 namespace fs = std::filesystem;
 
 namespace {
 
 /**
- * @brief Differential check: EFSM guards, register mutations, and state transitions match across IrSimulator, C++17,
- *        and C++20 generated code.
- * @scenario Run a 6-event trace through IrSimulator and identical compiled C++17 and C++20 standalone harnesses.
- * @expected IrSimulator, C++17, and C++20 produce the exact same final state and register values.
+ * @brief Differential check: EFSM guards, register mutations, and state transitions match across IrSimulator and C++17
+ *        generated code.
+ * @scenario Run a 6-event trace through IrSimulator and an identical compiled C++17 standalone harness.
+ * @expected IrSimulator and C++17 produce the exact same final state and register values.
  */
-TEST(DifferentialSemantics, EfsmGuardsActionsAndRegisters_MatchCpp17AndCpp20) {
+TEST(DifferentialSemantics, EfsmGuardsActionsAndRegisters_MatchCpp17) {
     using namespace fsm::ir;
     using namespace fsm::backend::cpp;
 
@@ -90,7 +92,7 @@ TEST(DifferentialSemantics, EfsmGuardsActionsAndRegisters_MatchCpp17AndCpp20) {
     const std::string json_report = report.to_json();
     EXPECT_NE(json_report.find("\"final_state\": \"Maintenance\""), std::string::npos);
 
-    // Compile and run equivalent C++17 and C++20 standalone generated FSMs
+    // Compile and run equivalent C++17 standalone generated FSM
     fs::path temp_dir = fs::temp_directory_path() / "fsmc_diff_semantics_test";
     fs::create_directories(temp_dir);
 
@@ -147,7 +149,6 @@ TEST(DifferentialSemantics, EfsmGuardsActionsAndRegisters_MatchCpp17AndCpp20) {
     };
 
     verify_cpp_std("-std=c++17", "cpp17");
-    verify_cpp_std("-std=c++20", "cpp20");
 
     fs::remove_all(temp_dir);
 }
@@ -194,7 +195,9 @@ TEST(DifferentialSemantics, HfsmLcaEntryExitAndHistory_IrSimulator) {
 
     model.transitions.emplace_back("SubA", "SubB", "Next");
     model.transitions.emplace_back("Active", "Standby", "Pause");
-    model.transitions.emplace_back("Standby", "Active", "Resume");
+    TransitionEdge resume_tr("Standby", "Active", "Resume");
+    resume_tr.target_is_history = true;
+    model.transitions.push_back(resume_tr);
 
     std::ostringstream log;
     auto report = fsm::tools::IrSimulator::simulate_detailed(model, "Next\nPause\nResume\n", log);
@@ -887,6 +890,682 @@ int main(void) {
 
     fs::remove_all(temp_dir);
 #endif
+}
+
+/**
+ * @brief Test Intent: Verify OMG UML 2.5.1 §14.2.3.8 Local vs External transition semantics in IrSimulator and
+ * CppGenerator (External exits/re-enters composite source; Local preserves composite source).
+ */
+TEST(DifferentialSemantics, LocalVsExternalTransitionSemantics_Uml251) {
+    using namespace fsm::ir;
+    auto build_model = [](TransitionEdgeKind kind) {
+        FsmIr ir;
+        ir.name = "LocalVsExt";
+        ir.initial_state = "Active";
+        ir.add_state("Active");
+        ir.find_state_mut("Active")->is_composite = true;
+        ir.find_state_mut("Active")->initial_sub_state = "SubA";
+        ir.add_state("SubA", "Active");
+        ir.add_state("SubB", "Active");
+        ir.add_signal(SignalDefinition("Switch"));
+
+        TransitionEdge tr("Active", "SubB", "Switch");
+        tr.kind = kind;
+        ir.add_transition(std::move(tr));
+        return ir;
+    };
+
+    {
+        FsmIr ext_ir = build_model(TransitionEdgeKind::External);
+        std::ostringstream log;
+        auto rep = IrSimulator::simulate_detailed(ext_ir, "Switch\n", log);
+        ASSERT_EQ(rep.steps.size(), 1U);
+        EXPECT_EQ(rep.steps[0].exited_states, (std::vector<std::string>{"SubA", "Active"}));
+        EXPECT_EQ(rep.steps[0].entered_states, (std::vector<std::string>{"Active", "SubB"}));
+    }
+
+    {
+        FsmIr loc_ir = build_model(TransitionEdgeKind::Local);
+        std::ostringstream log;
+        auto rep = IrSimulator::simulate_detailed(loc_ir, "Switch\n", log);
+        ASSERT_EQ(rep.steps.size(), 1U);
+        EXPECT_EQ(rep.steps[0].exited_states, (std::vector<std::string>{"SubA"}));
+        EXPECT_EQ(rep.steps[0].entered_states, (std::vector<std::string>{"SubB"}));
+
+        const std::string cpp = fsm::backend::cpp::CppGenerator::generate_header(loc_ir);
+        EXPECT_NE(cpp.find("::fsm::local_row<"), std::string::npos);
+    }
+}
+
+/**
+ * @brief Test Intent: Verify IrSimulator advances state_elapsed_ms via `tick <ms>` trace steps and triggers
+ * `TimeTrigger` (`after`) transitions.
+ */
+TEST(DifferentialSemantics, IrSimulator_TickAdvancesElapsedMsForTimeTriggers) {
+    using namespace fsm::ir;
+    FsmIr ir;
+    ir.name = "BlinkerSim";
+    ir.initial_state = "OffState";
+    ir.add_state("OffState");
+    ir.add_state("OnState");
+    TransitionEdge t("OffState", "OnState", "");
+    t.trigger = TimeTrigger(100U);
+    ir.add_transition(std::move(t));
+
+    std::ostringstream log;
+    auto rep = IrSimulator::simulate_detailed(ir, "tick 60\ntick 50\n", log);
+    ASSERT_EQ(rep.steps.size(), 2U);
+    EXPECT_FALSE(rep.steps[0].handled);
+    EXPECT_TRUE(rep.steps[1].handled);
+    EXPECT_EQ(rep.final_state, "OnState");
+}
+
+/**
+ * @brief Verify IrSimulator evaluates arithmetic initial_value,
+ * parses brace-wrapped `{k=v}` payloads, auto-fires eventless completion transitions, and distinguishes
+ * shallow [H] vs deep [H*] history on the same 3-level composite state.
+ */
+TEST(DifferentialSemantics, IrSimulator_ArithmeticInitBracePayloadCompletionAndMixedHistory) {
+    using namespace fsm::ir;
+
+    // 1. Arithmetic initial_value + brace payload {v=5} + eventless completion
+    {
+        FsmIr ir;
+        ir.name = "SimFeatures";
+        ir.initial_state = "Init";
+        ir.add_state("Init");
+        ir.add_state("Step");
+        ir.add_state("Done");
+        ir.add_variable(VariableDefinition("acc", DataType::int32(), "2 + 3 * 4"));
+        SignalDefinition ev_add("EvAdd");
+        ev_add.attributes.push_back(SignalAttribute{"v", DataType::int32()});
+        ir.add_signal(ev_add);
+
+        TransitionEdge t1("Init", "Step", "EvAdd");
+        ActionSignature a1("add_v");
+        a1.assignments.push_back(ActionAssignment{LValueTarget{"acc", LValueScope::Register}, "acc + v"});
+        t1.transition_action = a1;
+        ir.add_transition(t1);
+
+        TransitionEdge t2("Step", "Done", "");
+        t2.trigger = AnonymousTrigger{};
+        ir.add_transition(t2);
+
+        std::ostringstream log;
+        auto rep = IrSimulator::simulate_detailed(ir, "EvAdd {v=6}\n", log);
+        EXPECT_EQ(rep.final_state, "Done");
+        EXPECT_EQ(static_cast<int>(rep.final_registers.at("acc")), 20);
+    }
+
+    // 2. Mixed shallow [H] vs deep [H*] on 3-level composite
+    {
+        FsmIr ir;
+        ir.name = "HistSim";
+        ir.initial_state = "Outer";
+
+        StateNode outer("Outer");
+        outer.is_composite = true;
+        outer.has_history = true;
+        outer.has_deep_history = true;
+        outer.initial_sub_state = "Mid1";
+
+        StateNode mid1("Mid1", "", "Outer");
+        mid1.is_composite = true;
+        mid1.initial_sub_state = "Leaf1";
+        StateNode leaf1("Leaf1", "", "Mid1");
+        StateNode leaf2("Leaf2", "", "Mid1");
+
+        StateNode mid2("Mid2", "", "Outer");
+        mid2.is_composite = true;
+        mid2.initial_sub_state = "Leaf3";
+        StateNode leaf3("Leaf3", "", "Mid2");
+        StateNode leaf4("Leaf4", "", "Mid2");
+
+        StateNode paused("Paused");
+        ir.states = {outer, mid1, leaf1, leaf2, mid2, leaf3, leaf4, paused};
+        ir.transitions.emplace_back("Leaf1", "Leaf4", "EvJump");
+        ir.transitions.emplace_back("Outer", "Paused", "EvPause");
+
+        TransitionEdge t_deep("Paused", "Outer", "EvDeep");
+        t_deep.target_is_history = true;
+        t_deep.target_is_deep_history = true;
+        ir.transitions.push_back(t_deep);
+
+        TransitionEdge t_shallow("Paused", "Outer", "EvShallow");
+        t_shallow.target_is_history = true;
+        ir.transitions.push_back(t_shallow);
+
+        std::ostringstream log;
+        auto rep = IrSimulator::simulate_detailed(ir, "EvJump\nEvPause\nEvDeep\nEvPause\nEvShallow\n", log);
+        ASSERT_EQ(rep.steps.size(), 5U);
+        EXPECT_EQ(rep.steps[2].to_state, "Leaf4");
+        EXPECT_EQ(rep.steps[4].to_state, "Leaf3");
+    }
+
+    // 3. `else` fallback declared before guarded sibling in IrSimulator
+    {
+        FsmIr ir;
+        ir.name = "ElseOrderSim";
+        ir.initial_state = "S0";
+        ir.add_state("S0");
+        ir.add_state("Fallback");
+        ir.add_state("Matched");
+        ir.add_signal(SignalDefinition("EvGo"));
+
+        TransitionEdge t_else("S0", "Fallback", "EvGo");
+        t_else.set_guard("else");
+        ir.add_transition(t_else);
+
+        TransitionEdge t_if("S0", "Matched", "EvGo");
+        t_if.set_guard("x == 10");
+        ir.add_transition(t_if);
+
+        std::ostringstream log;
+        auto rep = IrSimulator::simulate_detailed(ir, "EvGo x=10\n", log);
+        EXPECT_EQ(rep.final_state, "Matched");
+    }
+}
+
+/**
+ * @brief 3-Way Differential Verification of portless internal `SignalEmitOp`
+ * run-to-completion dispatch across IrSimulator, C++17, and Native Pure-C99.
+ */
+TEST(DifferentialSemantics, InternalPortlessSignalEmit_DispatchesRunToCompletionAcrossAllRuntimes) {
+#if defined(_WIN32)
+    GTEST_SKIP() << "POSIX C/C++ compiler invocation test skipped on Windows.";
+#else
+    using namespace fsm::ir;
+    using namespace fsm::backend::cpp;
+
+    FsmIr model;
+    model.name = "RtcInternal";
+    model.initial_state = "S1";
+    model.add_state("S1");
+    StateNode s2("S2");
+    ActionSignature s2_entry("s2_entry");
+    SignalEmitOp se;
+    se.signal_name = "EvAuto";
+    s2_entry.instructions.emplace_back(se, "internal raise");
+    s2.entry_actions.push_back(s2_entry);
+    model.states.push_back(s2);
+    model.add_state("S3");
+
+    model.add_signal(SignalDefinition("EvStart"));
+    model.add_signal(SignalDefinition("EvAuto"));
+    model.add_transition(TransitionEdge("S1", "S2", "EvStart"));
+    model.add_transition(TransitionEdge("S2", "S3", "EvAuto"));
+
+    // 1. IrSimulator
+    std::ostringstream sim_log;
+    const auto sim_rep = IrSimulator::simulate_detailed(model, "EvStart\n", sim_log);
+    EXPECT_EQ(sim_rep.final_state, "S3");
+
+    const fs::path temp_dir = fs::temp_directory_path() / "fsmc_diff_rtc_internal";
+    fs::create_directories(temp_dir);
+
+    // 2. C++17 Standalone
+    GeneratorOptions opts;
+    opts.standalone = true;
+    opts.include_stubs = false;
+    {
+        std::ofstream(temp_dir / "rtc_internal.hpp") << CppGenerator::generate_header(model, opts);
+        std::ofstream(temp_dir / "main_cpp.cpp") << R"cpp(
+#include <cassert>
+#include "rtc_internal.hpp"
+            int main() {
+                using namespace fsm_generated;
+                RtcInternal sm;
+                RtcInternalInPorts in{};
+                RtcInternalOutPorts out{};
+                sm.dispatch(EvStart{}, in, out);
+                assert(sm.is_in<S3>());
+                return 0;
+            }
+        )cpp";
+    }
+    const std::string cxx_cmd = "c++ -std=c++17 -O2 -Wall -Wextra -Werror -I\"" + temp_dir.string() + "\" \"" +
+                                (temp_dir / "main_cpp.cpp").string() + "\" -o \"" + (temp_dir / "cpp_bin").string() +
+                                "\"";
+    ASSERT_EQ(std::system(cxx_cmd.c_str()), 0) << "C++17 RTC internal compile failed";
+    ASSERT_EQ(std::system(("\"" + (temp_dir / "cpp_bin").string() + "\"").c_str()), 0);
+
+    // 3. Pure-C99
+    const auto c99 = fsm::backend::c99::C99Generator::generate(model);
+    {
+        std::ofstream(temp_dir / "rtc_internal.h") << c99.header;
+        std::ofstream(temp_dir / "rtc_internal.c") << c99.source;
+        std::ofstream(temp_dir / "main_c.c") << R"c(
+#include <assert.h>
+#include <string.h>
+#include "rtc_internal.h"
+int main(void) {
+    rtc_internal_fsm_t fsm;
+    rtc_internal_in_ports_t in_p;
+    rtc_internal_out_ports_t out_p;
+    memset(&in_p, 0, sizeof(in_p));
+    memset(&out_p, 0, sizeof(out_p));
+    rtc_internal_init(&fsm);
+    assert(rtc_internal_dispatch_ev_start(&fsm, &in_p, &out_p) == RTC_INTERNAL_STATUS_OK);
+    assert(rtc_internal_current_state(&fsm) == RTC_INTERNAL_STATE_S3);
+    return 0;
+}
+)c";
+    }
+    const std::string c99_cmd = "cc -std=c99 -O2 -Wall -Wextra -Werror -pedantic -I\"" + temp_dir.string() + "\" \"" +
+                                (temp_dir / "rtc_internal.c").string() + "\" \"" + (temp_dir / "main_c.c").string() +
+                                "\" -o \"" + (temp_dir / "c99_bin").string() + "\"";
+    ASSERT_EQ(std::system(c99_cmd.c_str()), 0) << "Pure-C99 RTC internal compile failed";
+    ASSERT_EQ(std::system(("\"" + (temp_dir / "c99_bin").string() + "\"").c_str()), 0);
+
+    fs::remove_all(temp_dir);
+#endif
+}
+
+/**
+ * @brief Verify IrSimulator enum literal evaluation, struct field
+ * assignments/guards (v.x, v.y), and 3-way completion transition agreement (IrSimulator, C++17, Pure-C99)
+ * on guarded AnonymousTrigger with InPorts.
+ */
+TEST(DifferentialSemantics, EnumLiteralsStructFieldsAndGuardedCompletion_AgreeAcrossRuntimes) {
+    using namespace fsm::ir;
+
+    // 1. Enum literals in IrSimulator guards and assignments
+    {
+        FsmIr ir;
+        ir.name = "EnumSim";
+        ir.initial_state = "Init";
+        TypeDefinition op_mode("OpMode", TypeKind::Enum);
+        op_mode.literals.emplace_back("Off", 0);
+        op_mode.literals.emplace_back("Warmup", 1);
+        op_mode.literals.emplace_back("Auto", 2);
+        ir.add_type(op_mode);
+        ir.add_variable(VariableDefinition("cur_mode", DataType("OpMode"), "OpMode::Off"));
+        ir.add_variable(VariableDefinition("ok", DataType::int32(), "0"));
+        ir.add_state("Init");
+        ir.add_state("WrongState");
+        ir.add_state("WarmState");
+        ir.add_signal(SignalDefinition("EvStep1"));
+
+        TransitionEdge t_wrong("Init", "WrongState", "EvStep1");
+        t_wrong.set_guard("cur_mode == OpMode::Auto");
+        ActionSignature a_wrong("set_wrong");
+        a_wrong.assignments.emplace_back(LValueTarget("ok", LValueScope::Register), "-1");
+        t_wrong.transition_action = a_wrong;
+        ir.add_transition(t_wrong);
+
+        TransitionEdge t_ok("Init", "WarmState", "EvStep1");
+        t_ok.set_guard("cur_mode == OpMode::Off");
+        ActionSignature a_ok("set_warm");
+        a_ok.assignments.emplace_back(LValueTarget("cur_mode", LValueScope::Register), "OpMode::Warmup");
+        a_ok.assignments.emplace_back(LValueTarget("ok", LValueScope::Register), "1");
+        t_ok.transition_action = a_ok;
+        ir.add_transition(t_ok);
+
+        std::ostringstream log;
+        auto rep = IrSimulator::simulate_detailed(ir, "EvStep1\n", log);
+        EXPECT_EQ(rep.final_state, "WarmState");
+        EXPECT_EQ(static_cast<int>(rep.final_registers.at("cur_mode")), 1);
+        EXPECT_EQ(static_cast<int>(rep.final_registers.at("ok")), 1);
+    }
+
+    // 2. Struct field assignments & guards in IrSimulator (v.x, v.y tracked independently)
+    {
+        FsmIr ir;
+        ir.name = "StructSim";
+        ir.initial_state = "S0";
+        TypeDefinition vec2("Vec2", TypeKind::Struct);
+        vec2.fields.emplace_back("x", DataType::int32());
+        vec2.fields.emplace_back("y", DataType::int32());
+        ir.add_type(vec2);
+        ir.add_variable(VariableDefinition("v", DataType("Vec2")));
+        ir.add_state("S0");
+        ir.add_state("S1");
+        ir.add_state("Wrong");
+        ir.add_state("Good");
+        ir.add_signal(SignalDefinition("EvSet"));
+        ir.add_signal(SignalDefinition("EvCheck"));
+
+        TransitionEdge t1("S0", "S1", "EvSet");
+        ActionSignature a1("set_vec");
+        LValueTarget tx("v", LValueScope::Register);
+        tx.member_path.push_back("x");
+        LValueTarget ty("v", LValueScope::Register);
+        ty.member_path.push_back("y");
+        a1.assignments.emplace_back(tx, "10");
+        a1.assignments.emplace_back(ty, "20");
+        t1.transition_action = a1;
+        ir.add_transition(t1);
+
+        TransitionEdge t_bad("S1", "Wrong", "EvCheck");
+        t_bad.set_guard("v.x == 999 && v.y == 20");
+        ir.add_transition(t_bad);
+
+        TransitionEdge t_good("S1", "Good", "EvCheck");
+        t_good.set_guard("v.x == 10 && v.y == 20");
+        ir.add_transition(t_good);
+
+        std::ostringstream log;
+        auto rep = IrSimulator::simulate_detailed(ir, "EvSet\nEvCheck\n", log);
+        EXPECT_EQ(rep.final_state, "Good");
+        EXPECT_EQ(static_cast<int>(rep.final_registers.at("v.x")), 10);
+        EXPECT_EQ(static_cast<int>(rep.final_registers.at("v.y")), 20);
+    }
+
+    // 3. Guarded completion transition (AnonymousTrigger) across IrSimulator, C++17, and Pure-C99
+#if !defined(_WIN32)
+    {
+        using namespace fsm::backend::cpp;
+        FsmIr model;
+        model.name = "GuardedComp";
+        model.initial_state = "A";
+        model.add_port(PortDefinition("x", DataType::int32(), PortDirection::In));
+        model.add_variable(VariableDefinition("y", DataType::int32(), "0"));
+        model.add_state("A");
+        model.add_state("Mid");
+        model.add_state("B");
+        model.add_signal(SignalDefinition("EvGo"));
+
+        model.add_transition(TransitionEdge("A", "Mid", "EvGo"));
+        model.add_guard("x_gt_50", "x above 50", "x > 50", "x > 50");
+        TransitionEdge t_comp("Mid", "B", "");
+        t_comp.trigger = AnonymousTrigger{};
+        t_comp.set_guard("x_gt_50");
+        ActionSignature a_comp("set_y");
+        a_comp.assignments.emplace_back(LValueTarget("y", LValueScope::Register), "99");
+        t_comp.transition_action = a_comp;
+        model.add_transition(t_comp);
+
+        // IrSimulator: x=10 stays in Mid (y=0); x=80 auto-completes to B (y=99)
+        {
+            std::ostringstream log;
+            auto rep_low = IrSimulator::simulate_detailed(model, "EvGo {x=10}\n", log);
+            EXPECT_EQ(rep_low.final_state, "Mid");
+            EXPECT_EQ(static_cast<int>(rep_low.final_registers.at("y")), 0);
+
+            auto rep_hi = IrSimulator::simulate_detailed(model, "EvGo {x=80}\n", log);
+            EXPECT_EQ(rep_hi.final_state, "B");
+            EXPECT_EQ(static_cast<int>(rep_hi.final_registers.at("y")), 99);
+        }
+
+        const fs::path temp_dir = fs::temp_directory_path() / "fsmc_diff_guarded_comp";
+        fs::create_directories(temp_dir);
+
+        // C++17
+        GeneratorOptions opts;
+        opts.standalone = true;
+        opts.include_stubs = false;
+        {
+            std::ofstream(temp_dir / "gc.hpp") << CppGenerator::generate_header(model, opts);
+            std::ofstream(temp_dir / "main_cpp.cpp") << R"cpp(
+#include <cassert>
+#include "gc.hpp"
+                int main() {
+                    using namespace fsm_generated;
+                    {
+                        GuardedComp sm;
+                        GuardedCompInPorts in{};
+                        GuardedCompOutPorts out{};
+                        in.x = 10;
+                        sm.dispatch(EvGo{}, in, out);
+                        assert(sm.is_in<Mid>());
+                        assert(sm.registers().y == 0);
+                    }
+                    {
+                        GuardedComp sm;
+                        GuardedCompInPorts in{};
+                        GuardedCompOutPorts out{};
+                        in.x = 80;
+                        sm.dispatch(EvGo{}, in, out);
+                        assert(sm.is_in<B>());
+                        assert(sm.registers().y == 99);
+                    }
+                    return 0;
+                }
+            )cpp";
+        }
+        const std::string cxx_cmd = "c++ -std=c++17 -O2 -Wall -Wextra -Werror -I\"" + temp_dir.string() + "\" \"" +
+                                    (temp_dir / "main_cpp.cpp").string() + "\" -o \"" +
+                                    (temp_dir / "cpp_bin").string() + "\"";
+        ASSERT_EQ(std::system(cxx_cmd.c_str()), 0);
+        ASSERT_EQ(std::system(("\"" + (temp_dir / "cpp_bin").string() + "\"").c_str()), 0);
+
+        // Pure-C99
+        const auto c99 = fsm::backend::c99::C99Generator::generate(model);
+        {
+            std::ofstream(temp_dir / "guarded_comp.h") << c99.header;
+            std::ofstream(temp_dir / "guarded_comp.c") << c99.source;
+            std::ofstream(temp_dir / "main_c.c") << R"c(
+#include <assert.h>
+#include <string.h>
+#include "guarded_comp.h"
+int main(void) {
+    guarded_comp_fsm_t sm;
+    guarded_comp_in_ports_t in_p;
+    guarded_comp_out_ports_t out_p;
+    memset(&in_p, 0, sizeof(in_p));
+    memset(&out_p, 0, sizeof(out_p));
+    guarded_comp_init(&sm);
+    in_p.x = 10;
+    assert(guarded_comp_dispatch_ev_go(&sm, &in_p, &out_p) == GUARDED_COMP_STATUS_OK);
+    assert(guarded_comp_current_state(&sm) == GUARDED_COMP_STATE_MID);
+    assert(sm.regs.y == 0);
+
+    guarded_comp_init(&sm);
+    in_p.x = 80;
+    assert(guarded_comp_dispatch_ev_go(&sm, &in_p, &out_p) == GUARDED_COMP_STATUS_OK);
+    assert(guarded_comp_current_state(&sm) == GUARDED_COMP_STATE_B);
+    assert(sm.regs.y == 99);
+    return 0;
+}
+)c";
+        }
+        const std::string c99_cmd = "cc -std=c99 -O2 -Wall -Wextra -Werror -pedantic -I\"" + temp_dir.string() +
+                                    "\" \"" + (temp_dir / "guarded_comp.c").string() + "\" \"" +
+                                    (temp_dir / "main_c.c").string() + "\" -o \"" + (temp_dir / "c99_bin").string() +
+                                    "\"";
+        ASSERT_EQ(std::system(c99_cmd.c_str()), 0);
+        ASSERT_EQ(std::system(("\"" + (temp_dir / "c99_bin").string() + "\"").c_str()), 0);
+
+        fs::remove_all(temp_dir);
+    }
+#endif
+}
+
+/**
+ * @brief Verify UML 2.5.1 non-history composite reset,
+ * ancestor watchdog timer preservation across child transitions, IrSimulator do_activity_action + ChangeTrigger +
+ * time_invariant reporting, and Pure-C99 / C-ABI invariant violation queries.
+ */
+TEST(DifferentialSemantics, NonHistoryResetAncestorTimersDoActivityChangeTriggerAndTimeInvariants) {
+    using namespace fsm::ir;
+
+    // 1. Non-history transition to composite with history enters initial_sub_state (IrSim + C++17 + C99)
+    {
+        FsmIr ir;
+        ir.name = "HistReset";
+        ir.initial_state = "Outer";
+        StateNode outer("Outer");
+        outer.is_composite = true;
+        outer.has_history = true;
+        outer.initial_sub_state = "Sub1";
+        ir.add_state(outer);
+        ir.add_state("Sub1", "Outer");
+        ir.add_state("Sub2", "Outer");
+        ir.add_state("Paused");
+        ir.add_signal(SignalDefinition("EvNext"));
+        ir.add_signal(SignalDefinition("EvPause"));
+        ir.add_signal(SignalDefinition("EvHist"));
+        ir.add_signal(SignalDefinition("EvFresh"));
+        ir.add_transition(TransitionEdge("Sub1", "Sub2", "EvNext"));
+        ir.add_transition(TransitionEdge("Outer", "Paused", "EvPause"));
+        TransitionEdge t_h("Paused", "Outer", "EvHist");
+        t_h.target_is_history = true;
+        ir.add_transition(t_h);
+        ir.add_transition(TransitionEdge("Paused", "Outer", "EvFresh"));  // target_is_history == false!
+
+        std::ostringstream log;
+        auto rep = IrSimulator::simulate_detailed(ir, "EvNext\nEvPause\nEvHist\nEvPause\nEvFresh\n", log);
+        ASSERT_EQ(rep.steps.size(), 5U);
+        EXPECT_EQ(rep.steps[2].to_state, "Sub2");
+        EXPECT_EQ(rep.steps[4].to_state, "Sub1");
+
+        const std::string cpp = fsm::backend::cpp::CppGenerator::generate_header(ir);
+        EXPECT_NE(cpp.find("::fsm::row<Paused, EvFresh, Sub1>"), std::string::npos);
+    }
+
+    // 2. Composite ancestor watchdog timer survives internal child transition (IrSim + C++17 + C99)
+    {
+        FsmIr ir;
+        ir.name = "WatchdogComp";
+        ir.initial_state = "Active";
+        StateNode active("Active");
+        active.is_composite = true;
+        active.initial_sub_state = "S1";
+        ir.add_state(active);
+        ir.add_state("S1", "Active");
+        ir.add_state("S2", "Active");
+        ir.add_state("TimedOut");
+        ir.add_signal(SignalDefinition("EvSub"));
+        ir.add_transition(TransitionEdge("S1", "S2", "EvSub"));
+        TransitionEdge t_wd("Active", "TimedOut", "");
+        t_wd.trigger = TimeTrigger(100U);
+        ir.add_transition(t_wd);
+
+        std::ostringstream log;
+        auto rep = IrSimulator::simulate_detailed(ir, "tick 60\nEvSub\ntick 50\n", log);
+        EXPECT_EQ(rep.final_state, "TimedOut");
+
+#if !defined(_WIN32)
+        const fs::path temp_dir = fs::temp_directory_path() / "fsmc_diff_watchdog_comp";
+        fs::create_directories(temp_dir);
+        fsm::backend::cpp::GeneratorOptions opts;
+        opts.standalone = true;
+        opts.include_stubs = false;
+        std::ofstream(temp_dir / "wd.hpp") << fsm::backend::cpp::CppGenerator::generate_header(ir, opts);
+        std::ofstream(temp_dir / "main_cpp.cpp") << R"cpp(
+#include <cassert>
+#include "wd.hpp"
+            int main() {
+                using namespace fsm_generated;
+                WatchdogComp sm;
+                sm.step(60);
+                sm.dispatch(EvSub{});
+                sm.step(50);
+                assert(sm.is_in<TimedOut>());
+                return 0;
+            }
+        )cpp";
+        const std::string cxx_cmd = "c++ -std=c++17 -O2 -Wall -Wextra -Werror -I\"" + temp_dir.string() + "\" \"" +
+                                    (temp_dir / "main_cpp.cpp").string() + "\" -o \"" +
+                                    (temp_dir / "cpp_bin").string() + "\"";
+        ASSERT_EQ(std::system(cxx_cmd.c_str()), 0);
+        ASSERT_EQ(std::system(("\"" + (temp_dir / "cpp_bin").string() + "\"").c_str()), 0);
+
+        const auto c99 = fsm::backend::c99::C99Generator::generate(ir);
+        std::ofstream(temp_dir / "watchdog_comp.h") << c99.header;
+        std::ofstream(temp_dir / "watchdog_comp.c") << c99.source;
+        std::ofstream(temp_dir / "main_c.c") << R"c(
+#include <assert.h>
+#include <string.h>
+#include "watchdog_comp.h"
+int main(void) {
+    watchdog_comp_fsm_t sm;
+    watchdog_comp_in_ports_t inp;
+    watchdog_comp_out_ports_t outp;
+    memset(&inp, 0, sizeof(inp));
+    memset(&outp, 0, sizeof(outp));
+    watchdog_comp_init(&sm);
+    watchdog_comp_tick(&sm, 60, &inp, &outp);
+    watchdog_comp_dispatch_ev_sub(&sm, &inp, &outp);
+    watchdog_comp_tick(&sm, 50, &inp, &outp);
+    assert(watchdog_comp_current_state(&sm) == WATCHDOG_COMP_STATE_TIMED_OUT);
+    return 0;
+}
+)c";
+        const std::string c99_cmd = "cc -std=c99 -O2 -Wall -Wextra -Werror -pedantic -I\"" + temp_dir.string() +
+                                    "\" \"" + (temp_dir / "watchdog_comp.c").string() + "\" \"" +
+                                    (temp_dir / "main_c.c").string() + "\" -o \"" + (temp_dir / "c99_bin").string() +
+                                    "\"";
+        ASSERT_EQ(std::system(c99_cmd.c_str()), 0);
+        ASSERT_EQ(std::system(("\"" + (temp_dir / "c99_bin").string() + "\"").c_str()), 0);
+        fs::remove_all(temp_dir);
+#endif
+    }
+
+    // 3. IrSimulator do_activity_action + ChangeTrigger + time_invariant & C99 invariant query
+    {
+        FsmIr ir;
+        ir.name = "ContEfsm";
+        ir.initial_state = "Monitoring";
+        ir.add_port(PortDefinition("temp", DataType::int32(), PortDirection::In));
+        ir.add_variable(VariableDefinition("ticks", DataType::int32(), "0"));
+        StateNode mon("Monitoring");
+        ActionSignature do_act("Monitoring_do");
+        do_act.assignments.emplace_back(LValueTarget("ticks", LValueScope::Register), "ticks + 1");
+        mon.do_activity = "Monitoring_do";
+        mon.do_activity_action = do_act;
+        mon.time_invariant = StateTimeInvariant("stay", TimeInvariantOp::LessEqual, 15U, TimeUnit::Milliseconds);
+        ir.add_state(mon);
+        ir.add_state("Alarm");
+        TransitionEdge t_chg("Monitoring", "Alarm", "");
+        t_chg.trigger = ChangeTrigger("temp > 100", true);
+        ir.add_transition(t_chg);
+
+        std::ostringstream log;
+        auto rep = IrSimulator::simulate_detailed(ir, "tick 10 temp=50\ntick 10 temp=120\n", log);
+        EXPECT_EQ(rep.final_state, "Alarm");
+        EXPECT_EQ(static_cast<int>(rep.final_registers.at("ticks")), 2);
+        EXPECT_NE(log.str().find("[INVARIANT VIOLATION]"), std::string::npos);
+
+        const auto c99 = fsm::backend::c99::C99Generator::generate(ir);
+        EXPECT_NE(c99.header.find("cont_efsm_has_invariant_violation"), std::string::npos);
+        EXPECT_NE(c99.source.find("fsm->invariant_violated = true;"), std::string::npos);
+    }
+}
+
+/**
+ * @brief IrSimulator latches declared `in` ports across steps and evaluates lowered
+ * `__change_*` sampled ChangeTrigger guards fail-closed so substate transitions do not spuriously fire them.
+ */
+TEST(DifferentialSemantics, SampledChangeTrigger_DoesNotSpuriouslyFireOnSubstateTransition) {
+    using namespace fsm::ir;
+    FsmIr ir;
+    ir.name = "ChangeChildSim";
+    ir.initial_state = "Monitoring";
+    ir.add_port(PortDefinition("temp", DataType::int32(), PortDirection::In));
+
+    StateNode mon("Monitoring");
+    mon.is_composite = true;
+    mon.initial_sub_state = "Sub1";
+    ir.add_state(std::move(mon));
+
+    StateNode sub1("Sub1");
+    sub1.parent_state = "Monitoring";
+    ir.add_state(std::move(sub1));
+
+    StateNode sub2("Sub2");
+    sub2.parent_state = "Monitoring";
+    ir.add_state(std::move(sub2));
+
+    ir.add_state("Alarm");
+    ir.add_event("EvSwitch");
+
+    ir.add_transition(TransitionEdge("Sub1", "Sub2", "EvSwitch"));
+    TransitionEdge t_chg("Monitoring", "Alarm", "");
+    t_chg.trigger = ChangeTrigger("temp > 100", true);
+    ir.add_transition(std::move(t_chg));
+
+    fsm::middleend::passes::SampledChangeTriggerPass pass;
+    fsm::diagnostic::DiagnosticEngine diag;
+    ASSERT_TRUE(pass.run(ir, diag));
+
+    std::ostringstream log1;
+    const auto rep1 = IrSimulator::simulate_detailed(ir, "tick 10 temp=50\nEvSwitch\n", log1);
+    EXPECT_EQ(rep1.final_state, "Sub2") << log1.str();
+
+    std::ostringstream log2;
+    const auto rep2 = IrSimulator::simulate_detailed(ir, "tick 10 temp=50\nEvSwitch\ntick 10 temp=120\n", log2);
+    EXPECT_EQ(rep2.final_state, "Alarm") << log2.str();
 }
 
 }  // namespace

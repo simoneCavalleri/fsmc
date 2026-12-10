@@ -401,7 +401,7 @@ TEST(ScxmlSerializerTest, SerializesParallelStateAsParallelElement) {
 }
 
 /**
- * @brief Regression: W3C SCXML space-separated `event="Start Boot"` on a `<transition>` expands into separate
+ * @brief W3C SCXML space-separated `event="Start Boot"` on a `<transition>` expands into separate
  * `TransitionEdge` entries for each event rather than a single `Start_Boot` event.
  * @scenario Parse `<transition event="Start Boot" target="Running"/>`.
  * @expected Two transitions (`Start` and `Boot`) targeting `Running`.
@@ -428,7 +428,7 @@ TEST(ScxmlParser, SpaceSeparatedEvents_SplitIntoSeparateTransitions) {
 }
 
 /**
- * @brief Regression: Single-quoted SCXML string `<data id="msg" expr="'hello'"/>` normalizes outer
+ * @brief Single-quoted SCXML string `<data id="msg" expr="'hello'"/>` normalizes outer
  * single quotes to double quotes (`"\"hello\""`) so C++ codegen does not emit a multi-char character literal.
  * @scenario Parse `<datamodel><data id="msg" expr="'hello'"/></datamodel>`.
  * @expected `msg` variable has `type.primitive() == PrimitiveTypeKind::String` and `initial_value == "\"hello\""`.
@@ -454,7 +454,7 @@ TEST(ScxmlParser, SingleQuotedDataString_NormalizesToDoubleQuotes) {
 }
 
 /**
- * @brief Regression: Multiple SCXML transitions between the same `source` and `target` states
+ * @brief Multiple SCXML transitions between the same `source` and `target` states
  * (e.g. internal transitions for `Ping` and `Tick`) receive distinct synthetic action names
  * so their `<assign>` operations do not collide in C++ codegen.
  * @scenario Parse `<state id="Idle">` with two internal transitions `Ping` (`x = x + 1`) and `Tick` (`x = x + 2`).
@@ -488,7 +488,7 @@ TEST(ScxmlParser, MultipleTransitionsSameEndpoints_GenerateDistinctSyntheticActi
 }
 
 /**
- * @brief Regression: `ScxmlSerializer` must not emit a bogus `<send event="<action name>"/>` for synthesized
+ * @brief `ScxmlSerializer` must not emit a bogus `<send event="<action name>"/>` for synthesized
  * assignment actions (entry actions and transition actions that only carry assignments).
  * @scenario Parse SCXML with an `<onentry>` assignment and a transition `<assign>`, then re-serialize.
  * @expected The output keeps the `<assign>` elements and contains no `<send>` element.
@@ -522,7 +522,7 @@ TEST(ScxmlSerializerTest, AssignmentOnlyActions_DoNotEmitBogusSend) {
 }
 
 /**
- * @brief Regression: `ScxmlSerializer` preserves `model.properties` (`<!-- @fsm:property ... -->`)
+ * @brief `ScxmlSerializer` preserves `model.properties` (`<!-- @fsm:property ... -->`)
  * and `state.time_invariant` (`invariant="..."`) across SCXML roundtrips.
  * @scenario Serialize an FSM with `FormalProperty("safe", "G (not Bad)")` and state `Active` (`500[ms]`), then
  * re-parse.
@@ -558,7 +558,7 @@ TEST(ScxmlSerializerTest, PropertiesAndTimeInvariant_PreservedAcrossRoundtrip) {
 }
 
 /**
- * @brief Regression: `ScxmlSerializer` and `ScxmlParser` preserve `Fork`, `Join`, `EntryPoint`,
+ * @brief `ScxmlSerializer` and `ScxmlParser` preserve `Fork`, `Join`, `EntryPoint`,
  * `ExitPoint`, and `Final` state kinds across SCXML roundtrips.
  * @scenario Serialize an FSM with `Fork`, `Join`, `EntryPoint`, `ExitPoint`, and `Final` states, then re-parse.
  * @expected Re-parsed IR preserves all five `StateKind` values.
@@ -597,7 +597,7 @@ TEST(ScxmlSerializerTest, PseudostatesAndFinalKind_PreservedAcrossRoundtrip) {
 }
 
 /**
- * @brief Regression: `ScxmlSerializer` emits `event="when(<expr>)"` for `ChangeTrigger`
+ * @brief `ScxmlSerializer` emits `event="when(<expr>)"` for `ChangeTrigger`
  * transitions so `ScxmlParser` preserves `ChangeTrigger` across SCXML roundtrips.
  * @scenario Serialize a transition with `ChangeTrigger("count > 5")` to SCXML and re-parse.
  * @expected Serialized SCXML contains `event="when(count &gt; 5)"` and re-parsed transition holds `ChangeTrigger`.
@@ -626,7 +626,7 @@ TEST(ScxmlSerializerTest, ChangeTrigger_PreservedAcrossRoundtrip) {
 }
 
 /**
- * @brief Regression: `ScxmlSerializer` emits `kind="choice"` for `ChoiceNode` entries so
+ * @brief `ScxmlSerializer` emits `kind="choice"` for `ChoiceNode` entries so
  * `ScxmlParser` preserves `choice_nodes` across SCXML roundtrips.
  * @scenario Serialize an FSM with `ChoiceNode("C1")` to SCXML and re-parse.
  * @expected Serialized SCXML contains `kind="choice"` and re-parsed IR has `is_choice_node("C1") == true`.
@@ -653,7 +653,7 @@ TEST(ScxmlSerializerTest, ChoiceNode_PreservedAcrossRoundtrip) {
 }
 
 /**
- * @brief Regression: `ScxmlSerializer` and `ScxmlParser` preserve multiple `traceability_reqs`
+ * @brief `ScxmlSerializer` and `ScxmlParser` preserve multiple `traceability_reqs`
  * (`satisfies="REQ_001, REQ_002"`) and typed `SignalDefinition::attributes` across SCXML roundtrips.
  * @scenario Serialize an FSM with `Idle` carrying `{"REQ_001", "REQ_002"}` and signal `Telemetry{uint32 val, string
  * tag}`, then re-parse.
@@ -694,10 +694,12 @@ TEST(ScxmlSerializerTest, MultiReqsAndSignalAttributes_PreservedAcrossRoundtrip)
 }
 
 /**
- * @brief Regression: `ScxmlSerializer` emits `type="local"` on `TransitionEdgeKind::Local`
- * transitions so `ScxmlParser` preserves `Local` kind across W3C SCXML roundtrips.
+ * @brief `ScxmlSerializer` emits W3C SCXML 1.0 compliant `type="internal" fsm:local="true"`
+ * on `TransitionEdgeKind::Local` transitions (never non-standard `type="local"`) so `ScxmlParser`
+ * preserves `Local` kind across W3C SCXML roundtrips.
  * @scenario Serialize a composite state `Comp` with a `Local` transition `Comp -> S2`, then re-parse.
- * @expected Serialized SCXML contains `type="local"` and re-parsed transition has `kind == TransitionEdgeKind::Local`.
+ * @expected Serialized SCXML uses `type="internal"` without `type="local"` and re-parsed transition has `kind ==
+ * TransitionEdgeKind::Local`.
  */
 TEST(ScxmlSerializerTest, LocalTransition_PreservedAcrossRoundtrip) {
     FsmIr ir;
@@ -713,7 +715,8 @@ TEST(ScxmlSerializerTest, LocalTransition_PreservedAcrossRoundtrip) {
     ir.add_transition(t);
 
     const std::string xml = ScxmlSerializer::serialize(ir);
-    EXPECT_NE(xml.find("type=\"local\""), std::string::npos) << xml;
+    EXPECT_EQ(xml.find("type=\"local\""), std::string::npos) << xml;
+    EXPECT_NE(xml.find("type=\"internal\""), std::string::npos) << xml;
 
     ScxmlParser parser;
     FsmIr parsed;
@@ -721,6 +724,61 @@ TEST(ScxmlSerializerTest, LocalTransition_PreservedAcrossRoundtrip) {
     ASSERT_TRUE(parser.parse(xml, parsed, err)) << err.render_to_string();
     ASSERT_EQ(parsed.transitions.size(), 1u);
     EXPECT_EQ(parsed.transitions[0].kind, TransitionEdgeKind::Local);
+}
+
+/**
+ * @brief Test Intent: Verify W3C SCXML <initial><transition target="..."/></initial> child elements are parsed
+ * for both root <scxml> and composite <state> elements.
+ */
+TEST(ScxmlParserTest, InitialChildElement_ResolvesRootAndCompositeInitialState) {
+    const std::string scxml = R"(<?xml version="1.0" encoding="UTF-8"?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" name="ScxmlInitTest">
+  <initial><transition target="Active"/></initial>
+  <state id="Idle"/>
+  <state id="Active">
+    <initial><transition target="Sub2"/></initial>
+    <state id="Sub1"/>
+    <state id="Sub2"/>
+  </state>
+</scxml>
+)";
+    ScxmlParser parser;
+    FsmIr ir;
+    fsm::diagnostic::DiagnosticEngine diag;
+    ASSERT_TRUE(parser.parse(scxml, ir, diag)) << diag.render_to_string();
+    EXPECT_EQ(ir.initial_state, "Active");
+    const auto* active = ir.find_state("Active");
+    ASSERT_NE(active, nullptr);
+    EXPECT_EQ(active->initial_sub_state, "Sub2");
+}
+
+/**
+ * @brief Test Intent: Verify W3C SCXML `<history><transition target="S2"/></history>` records the default
+ * history target distinct from the composite state's `initial` substate.
+ */
+TEST(ScxmlParserTest, HistoryDefaultTransitionTarget_ParsedIntoHistoryDefaultSubState) {
+    const std::string scxml = R"(<?xml version="1.0" encoding="UTF-8"?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" name="HistDef" initial="Standby">
+  <state id="Standby">
+    <transition event="EnterHist" target="Work_h"/>
+  </state>
+  <state id="Work" initial="S1">
+    <history id="Work_h" type="shallow">
+      <transition target="S2"/>
+    </history>
+    <state id="S1"/>
+    <state id="S2"/>
+  </state>
+</scxml>
+)";
+    ScxmlParser parser;
+    FsmIr ir;
+    fsm::diagnostic::DiagnosticEngine diag;
+    ASSERT_TRUE(parser.parse(scxml, ir, diag)) << diag.render_to_string();
+    const auto* work = ir.find_state("Work");
+    ASSERT_NE(work, nullptr);
+    EXPECT_EQ(work->initial_sub_state, "S1");
+    EXPECT_EQ(work->history_default_sub_state, "S2");
 }
 
 }  // namespace

@@ -11,15 +11,8 @@
 
 namespace fsm::tools {
 
-struct OptOptions {
-    std::string input_path;
-    std::string output_path;
-    std::string format_override;
+struct OptOptions : CommonCliOptions {
     std::string custom_passes;
-    std::string submachine_dir;
-    std::string emit_format = "ir";
-    bool emit_explicit = false;
-    std::string diagnostic_format = "text";
     bool profile = false;
     bool verify_only = false;
     bool verify_ir = false;
@@ -28,14 +21,8 @@ struct OptOptions {
     bool prune_dead = false;
     bool print_before_all = false;
     bool print_after_all = false;
-    bool werror = false;
-    std::string pipe_through_cmd;
-    std::vector<std::string> pass_plugins;
-    bool show_help = false;
-    bool show_version = false;
-    bool list_passes = false;
-    bool is_valid = true;
-    std::string error_message;
+
+    OptOptions() { emit_format = "ir"; }
 };
 
 inline void print_opt_help(const char* prog_name) {
@@ -43,46 +30,47 @@ inline void print_opt_help(const char* prog_name) {
         << "============================================================================\n"
         << " fsm-opt : Formal FSM Intermediate Representation (IR) Optimizer & Linter\n"
         << "============================================================================\n\n"
-        << "Usage: " << prog_name << " -i <model_file> [OPTIONS]\n"
-        << "       " << prog_name << " [OPTIONS] <model_file>\n\n"
+        << "Usage: " << prog_name << " [OPTIONS] <model_file>\n"
+        << "       " << prog_name << " -i <model_file> -e <format> [-o <out_file>]\n\n"
         << "Input & Output Options:\n"
-        << "  -i, --input <file>        Input model or IR file (.sysml, .puml, .mmd, .xmi, .scxml, .json, .dot, .xml)\n"
+        << "  -i, --input <file>        Input model or IR file (or '-' for stdin)\n"
         << "  -o, --output <file>       Output file path (default: stdout)\n"
-        << "  --format <fmt>            Override parser format (sysml2, plantuml, mermaid, cameo, scxml, json, dot, "
-           "stateflow)\n\n"
+        << "  -f, --format <fmt>        Override input parser format (auto, sysml2, scxml, stateflow, smv, cameo,\n"
+        << "                            plantuml, mermaid, dot, json, ir-json)\n"
+        << "  -e, --emit <fmt>          Output format (default: 'ir'): ir, sysml2, scxml, xstate, smv, stateflow,\n"
+        << "                            cameo, plantuml, mermaid, dot\n"
+        << "  -s, --sidecar <file>      Companion typed manifest (.fsm.yaml/.fsm.json; auto-discovered if omitted)\n"
+        << "  -I, --import-dir <dir>    SysML v2 package search directory (repeatable)\n"
+        << "  --state-def <name>        Select a specific SysML v2 'state def' in multi-machine files\n"
+        << "  --list-machines[=json]    List all 'state def' machines in a SysML v2 file and exit\n"
+        << "  --submachine-dir <dir>    Search directory for external submachine files\n\n"
         << "IR Optimization & Pass Pipeline:\n"
-        << "  --passes=<p1,p2,...>      Execute customized comma-separated pass pipeline\n"
+        << "  -O0, -O1, -O2             Optimization level when --passes is not specified (default: -O1)\n"
+        << "  -p, --passes <p1,p2,...>  Execute an explicit comma-separated pass pipeline\n"
         << "  --list-passes             List all available Middle-End passes and exit\n"
         << "  --dump-pipeline           Print scheduled pass pipeline DAG, prerequisites, and invalidations\n"
         << "  --verify-ir               Verify FsmGraphOps::is_well_formed(ir) after every pass\n"
-        << "  --prune-dead              Enable dead state and dead transition pruning pass\n"
+        << "  --prune                   Enable dead state and dead transition pruning pass\n"
         << "  --print-before-all        Print IR JSON before running passes\n"
         << "  --print-after-all         Print IR JSON after running passes\n"
-        << "  --diagnostic-format <fmt> Diagnostic output format: 'text', 'json', or 'github'\n"
-        << "  -Werror                   Treat all diagnostic warnings as fatal errors\n\n"
-        << "IR Serialization & Formal Emission:\n"
-        << "  --emit-ir                 Emit optimized canonical JSON Intermediate Representation (default)\n"
-        << "  --emit-puml               Emit canonical PlantUML state diagram\n"
-        << "  --emit-mmd                Emit canonical Mermaid stateDiagram-v2\n"
-        << "  --emit-sysml              Emit canonical OMG SysML v2 state definition\n"
-        << "  --emit-json               Emit canonical XState JSON\n"
-        << "  --emit-dot                Emit canonical Graphviz DOT diagram\n"
-        << "  --emit-scxml              Emit canonical W3C SCXML statechart\n"
-        << "  --emit-cameo              Emit canonical Cameo / MagicDraw OMG XMI 2.1\n"
-        << "  --emit-smv                Emit canonical nuXmv / SMV formal verification specification\n"
-        << "  --emit-stateflow          Emit canonical MathWorks Simulink Stateflow XML\n\n"
-        << "Analysis, Model Checking & Metrics:\n"
-        << "  --metrics, --stats        Display formal graph complexity, states, and transition metrics\n"
+        << "  --pipe-through <cmd>      Filter canonical IR JSON through an external command\n"
+        << "  --load-pass-plugin <path> Load a custom pass plugin shared library (.so)\n\n"
+        << "Analysis, Verification & Diagnostics:\n"
+        << "  --metrics                 Display formal graph complexity, states, and transition metrics\n"
         << "  --profile                 Print PassManager execution times and optimization stats\n"
-        << "  --verify, --check         Run formal model checking passes (Safety, LTL/CTL, Reachability)\n\n"
-        << "General Options:\n"
+        << "  -V, --verify              Run formal verification and exit without emitting IR\n"
+        << "  --diagnostics <fmt>       Diagnostic output format: 'text' (default), 'json', or 'github'\n"
+        << "  -Werror                   Treat all diagnostic warnings as fatal errors\n"
+        << "  -w                        Suppress all warnings\n"
+        << "  -Wno-<code>               Suppress warnings with the given diagnostic code (repeatable)\n"
+        << "  --verbose                 Print status summaries to stderr\n"
         << "  -h, --help                Show this help message and exit\n"
         << "  -v, --version             Show version information and exit\n\n"
         << "Examples:\n"
-        << "  " << prog_name << " -i model.sysml --emit-ir -o model.ir.json\n"
-        << "  " << prog_name << " -i model.sysml --passes=guard-simplification,dead-state-pruning --emit-ir\n"
-        << "  " << prog_name << " -i controller.puml --emit-smv -o controller.smv\n"
-        << "  " << prog_name << " -i aerospace.sysml --metrics --verify\n\n";
+        << "  " << prog_name << " -i model.sysml -O2 -e ir -o model.ir.json\n"
+        << "  " << prog_name << " -i model.sysml --passes=guard-simplification,dead-state-pruning\n"
+        << "  " << prog_name << " -i controller.puml -e smv -o controller.smv\n"
+        << "  " << prog_name << " -i aerospace.sysml --metrics -V\n\n";
 }
 
 inline void print_available_passes() {
@@ -99,9 +87,24 @@ inline void print_available_passes() {
 
 inline OptOptions parse_opt_args(int argc, char* argv[]) {
     OptOptions opts;
+    bool end_of_options = false;
 
     for (int i = 1; i < argc; ++i) {
         std::string_view arg = argv[i];
+        if (end_of_options) {
+            if (opts.input_path.empty()) {
+                opts.input_path = arg;
+            } else {
+                opts.is_valid = false;
+                opts.error_message = "Unexpected positional argument: " + std::string(arg);
+                return opts;
+            }
+            continue;
+        }
+        if (arg == "--") {
+            end_of_options = true;
+            continue;
+        }
         if (arg == "-h" || arg == "--help") {
             opts.show_help = true;
             return opts;
@@ -110,13 +113,7 @@ inline OptOptions parse_opt_args(int argc, char* argv[]) {
             opts.show_version = true;
             return opts;
         }
-        if (arg == "--list-passes") {
-            opts.list_passes = true;
-            return opts;
-        }
-        if (parse_common_compiler_arg(arg, i, argc, argv, opts.input_path, opts.output_path, opts.format_override,
-                                      opts.submachine_dir, opts.diagnostic_format, opts.pipe_through_cmd,
-                                      opts.pass_plugins, opts.werror, opts.error_message)) {
+        if (parse_common_compiler_arg(arg, i, argc, argv, opts)) {
             if (!opts.error_message.empty()) {
                 opts.is_valid = false;
                 return opts;
@@ -128,51 +125,21 @@ inline OptOptions parse_opt_args(int argc, char* argv[]) {
                 opts.is_valid = false;
                 return opts;
             }
-        } else if (arg == "--prune-dead") {
+        } else if (arg == "--prune") {
             opts.prune_dead = true;
         } else if (arg == "--print-before-all") {
             opts.print_before_all = true;
         } else if (arg == "--print-after-all") {
             opts.print_after_all = true;
-        } else if (arg == "--metrics" || arg == "--stats") {
+        } else if (arg == "--metrics") {
             opts.show_metrics = true;
-        } else if (arg == "--emit-ir") {
-            opts.emit_format = "ir";
-            opts.emit_explicit = true;
-        } else if (arg == "--emit-puml") {
-            opts.emit_format = "puml";
-            opts.emit_explicit = true;
-        } else if (arg == "--emit-mmd") {
-            opts.emit_format = "mmd";
-            opts.emit_explicit = true;
-        } else if (arg == "--emit-sysml") {
-            opts.emit_format = "sysml";
-            opts.emit_explicit = true;
-        } else if (arg == "--emit-json") {
-            opts.emit_format = "json";
-            opts.emit_explicit = true;
-        } else if (arg == "--emit-dot") {
-            opts.emit_format = "dot";
-            opts.emit_explicit = true;
-        } else if (arg == "--emit-scxml") {
-            opts.emit_format = "scxml";
-            opts.emit_explicit = true;
-        } else if (arg == "--emit-cameo" || arg == "--emit-xmi") {
-            opts.emit_format = "cameo";
-            opts.emit_explicit = true;
-        } else if (arg == "--emit-smv" || arg == "--emit-nuxmv") {
-            opts.emit_format = "smv";
-            opts.emit_explicit = true;
-        } else if (arg == "--emit-stateflow" || arg == "--emit-sfx" || arg == "--emit-simulink") {
-            opts.emit_format = "stateflow";
-            opts.emit_explicit = true;
         } else if (arg == "--profile") {
             opts.profile = true;
         } else if (arg == "--dump-pipeline") {
             opts.dump_pipeline = true;
         } else if (arg == "--verify-ir") {
             opts.verify_ir = true;
-        } else if (arg == "--verify" || arg == "--check") {
+        } else if (arg == "-V" || arg == "--verify") {
             opts.verify_only = true;
         } else if (!arg.starts_with("-") || arg == "-") {
             if (opts.input_path.empty()) {

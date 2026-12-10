@@ -271,7 +271,7 @@ TEST(ParserFactoryTest, AutoDetectsStateflowXmlOverCameoXmi) {
 }
 
 /**
- * @brief Regression (F2.2): Verify LexerUtils::parse_transition_label handles nested brackets in guards.
+ * @brief Verify LexerUtils::parse_transition_label handles nested brackets in guards.
  */
 TEST(LexerUtils, ParseTransitionLabel_HandlesNestedBracketsInGuard) {
     auto [evt, guard, action] = LexerUtils::parse_transition_label("EvCheck [arr[0] == 1] / DoWork");

@@ -24,13 +24,13 @@ public:
 
 | Optimization Level | Configured Passes | Primary Purpose |
 | :--- | :--- | :--- |
-| **`-O0, --no-opt`** | Only `HierarchyCanonicalization` | Raw translation directly preserving input AST structure for debugging. |
+| **`-O0`** | Only `HierarchyCanonicalization` | Raw translation directly preserving input AST structure for debugging. |
 | **`-O1` (Default)** | Canonicalization, Guard Simplification, Determinism, Race Checks, Choice Completeness, Model Checking | Standard safety checks, invariant validation, and algebraic boolean simplification. |
-| **`-O2, --optimize`** | All `-O1` passes + `ConstantFolding`, `DeadStatePruning`, `WcetAnalysis`, and optionally `StateMinimization` | Aggressive code size reduction, removal of dead states, and worst-case execution time bounds. |
+| **`-O2`** | All `-O1` passes + `ConstantFolding`, `DeadStatePruning`, `WcetAnalysis`, and optionally `StateMinimization` | Aggressive code size reduction, removal of dead states, and worst-case execution time bounds. |
 
 You can also run custom pass sequences using `fsm-opt`:
 ```bash
-fsm-opt -i model.sysml --passes=canonicalize,constant-folding,dead-state-pruning -o optimized.json
+fsm-opt -i model.sysml --passes=canonicalize,constant-folding,dead-state-pruning -e ir -o optimized.json
 ```
 
 ---
@@ -180,6 +180,11 @@ flowchart TD
 
 #### 32. `wcet-analysis` (`WcetAnalysisPass`)
 * **What it does**: Evaluates micro-step cascade bounds and proves absence of zero-time Zeno cycles.
+
+### Extensibility Pass (Not Part of the 7 Stages)
+
+#### 33. `pipe-through` (`PipeThroughPass`)
+* **What it does**: Serializes the canonical IR to JSON, pipes it through an external Unix filter command (`--pipe-through <cmd>`), and replaces the IR with the filter's JSON output (or fails on a non-zero exit status). It is the 34th registered pass and is only scheduled when `--pipe-through` is given. See *Mechanism A* in the Extensibility section below.
 
 ---
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cctype>
 #include <filesystem>
 #include <fstream>
@@ -215,13 +216,87 @@ inline std::string infer_fsm_name_from_file(const std::string& path) {
     return result;
 }
 
+inline std::string to_snake_case_stem(std::string_view input) {
+    std::string out;
+    out.reserve(input.size() + 8U);
+    for (std::size_t i = 0; i < input.size(); ++i) {
+        const unsigned char ch = static_cast<unsigned char>(input[i]);
+        if (std::isalnum(ch) == 0) {
+            if (!out.empty() && out.back() != '_') {
+                out.push_back('_');
+            }
+            continue;
+        }
+        if (std::isupper(ch) != 0) {
+            if (i > 0 && !out.empty() && out.back() != '_') {
+                const unsigned char prev = static_cast<unsigned char>(input[i - 1]);
+                const bool next_lower =
+                    (i + 1 < input.size() && std::islower(static_cast<unsigned char>(input[i + 1])) != 0);
+                if (std::islower(prev) != 0 || std::isdigit(prev) != 0 || (std::isupper(prev) != 0 && next_lower)) {
+                    out.push_back('_');
+                }
+            }
+            out.push_back(static_cast<char>(std::tolower(ch)));
+        } else {
+            out.push_back(static_cast<char>(ch));
+        }
+    }
+    while (!out.empty() && out.back() == '_') {
+        out.pop_back();
+    }
+    return out.empty() ? std::string("fsm") : out;
+}
+
+inline std::string escape_depfile_path(std::string_view path) {
+    std::string out;
+    out.reserve(path.size() + 8U);
+    for (char c : path) {
+        if (c == ' ' || c == '\t' || c == '#' || c == '\\') {
+            out.push_back('\\');
+        } else if (c == '$') {
+            out.push_back('$');
+        }
+        out.push_back(c);
+    }
+    return out;
+}
+
+inline bool write_depfile(const std::string& depfile_path, const std::vector<std::string>& outputs,
+                          const std::vector<std::string>& deps, std::string& error_msg) {
+    if (depfile_path.empty() || outputs.empty()) {
+        return true;
+    }
+    std::ostringstream ss;
+    for (std::size_t i = 0; i < outputs.size(); ++i) {
+        if (i > 0) {
+            ss << " ";
+        }
+        ss << escape_depfile_path(outputs[i]);
+    }
+    ss << ":";
+    std::vector<std::string> unique_deps;
+    for (const auto& dep : deps) {
+        if (dep.empty() || is_stdin_path(dep) || is_stdout_path(dep)) {
+            continue;
+        }
+        if (std::find(unique_deps.begin(), unique_deps.end(), dep) == unique_deps.end()) {
+            unique_deps.push_back(dep);
+            ss << " " << escape_depfile_path(dep);
+        }
+    }
+    ss << "\n";
+    return write_file_content(depfile_path, ss.str(), error_msg);
+}
+
 /**
  * @brief Creates a stateful filesystem submachine resolver for SubmachineInliningPass.
  */
 inline std::function<const fsm::ir::FsmIr*(const std::string&)> create_filesystem_submachine_resolver(
-    const std::string& input_file, const std::string& submachine_dir = "") {
+    const std::string& input_file, const std::string& submachine_dir = "",
+    std::shared_ptr<std::vector<std::string>> loaded_files = nullptr) {
     auto loaded_submachines = std::make_shared<std::map<std::string, fsm::ir::FsmIr>>();
-    return [input_file, submachine_dir, loaded_submachines](const std::string& sub_name) -> const fsm::ir::FsmIr* {
+    return [input_file, submachine_dir, loaded_submachines,
+            loaded_files](const std::string& sub_name) -> const fsm::ir::FsmIr* {
         if (!is_valid_path_string(sub_name) || sub_name.find("..") != std::string::npos) {
             return nullptr;
         }
@@ -245,8 +320,13 @@ inline std::function<const fsm::ir::FsmIr*(const std::string&)> create_filesyste
                                                       ".xmi",   ".scxml",     ".json",     ".dot", ".gv",
                                                       ".sfx",   ".stateflow", ".slx",      ".smv"};
 
+        std::vector<fs::path> candidates;
+        candidates.push_back(search_dir / sub_name);
         for (const char* ext : kExtensions) {
-            fs::path candidate = search_dir / (sub_name + ext);
+            candidates.push_back(search_dir / (sub_name + ext));
+        }
+
+        for (const auto& candidate : candidates) {
             std::error_code ec;
             if (fs::exists(candidate, ec) && fs::is_regular_file(candidate, ec)) {
                 std::string read_err;
@@ -259,6 +339,9 @@ inline std::function<const fsm::ir::FsmIr*(const std::string&)> create_filesyste
                         if (sub_parser->parse(sub_content, sub_ir, sub_diag)) {
                             if (sub_ir.name.empty() || sub_ir.name == "Fsm" || sub_ir.name == "MyStateMachine") {
                                 sub_ir.name = sub_name;
+                            }
+                            if (loaded_files != nullptr) {
+                                loaded_files->push_back(candidate.string());
                             }
                             sub_ir.normalize_hierarchy();
                             (*loaded_submachines)[sub_name] = std::move(sub_ir);

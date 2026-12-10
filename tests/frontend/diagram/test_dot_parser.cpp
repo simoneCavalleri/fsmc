@@ -83,7 +83,7 @@ TEST(DotParser, ClusterSubgraph_ParsedAsCompositeState) {
 }
 
 /**
- * @brief Regression: scoped initial node names (e.g. `initial_Active`) inside cluster subgraphs set
+ * @brief scoped initial node names (e.g. `initial_Active`) inside cluster subgraphs set
  *        `initial_sub_state` without requiring an explicit `[shape=point]` node declaration.
  * @scenario Parse a DOT digraph containing `initial -> Active` and `initial_Active -> Idle` inside `cluster_Active`.
  * @expected `initial_Active` is not added as a regular state and `Active->initial_sub_state` is `Idle`.
@@ -114,7 +114,7 @@ TEST(DotParser, ScopedInitialIdentifiers_PopulateInitialSubstateWithoutPointShap
 }
 
 /**
- * @brief Regression: DOT transition action assignments (`/ x = 42`) populate `ActionSignature::assignments`.
+ * @brief DOT transition action assignments (`/ x = 42`) populate `ActionSignature::assignments`.
  * @scenario Parse a DOT edge `Idle -> Done [label="EvGo [ok == true] / x = 42"];`.
  * @expected `transition_action->assignments` contains `x = 42`.
  */
@@ -137,7 +137,7 @@ TEST(DotParser, TransitionActionAssignments_PopulatedInActionSignature) {
 }
 
 /**
- * @brief Regression: DOT state lifecycle assignments (`(entry / x = 10)` / `(exit / x += 1)`) populate
+ * @brief DOT state lifecycle assignments (`(entry / x = 10)` / `(exit / x += 1)`) populate
  * `ActionSignature::assignments`.
  * @scenario Parse a DOT node with `(entry / x = 10)` and `(exit / x += 1)` labels.
  * @expected `entry_actions` and `exit_actions` contain populated assignment records.
@@ -170,7 +170,7 @@ TEST(DotParser, StateLifecycleAssignments_PopulatedInEntryAndExitActions) {
 }
 
 /**
- * @brief Regression: inline `(prio=N)` inside DOT edge labels is stripped from `TransitionEdge::event`.
+ * @brief inline `(prio=N)` inside DOT edge labels is stripped from `TransitionEdge::event`.
  * @scenario Parse a DOT edge with `[label="(prio=5) CellsBalancedEvent / DisableShunts"]`.
  * @expected `trans.priority == 5` and `trans.event == "CellsBalancedEvent"` (no `prio5_` prefix).
  */
@@ -192,7 +192,7 @@ TEST(DotParser, InlinePriorityLabel_StripsPrefixFromEventName) {
 }
 
 /**
- * @brief Regression: DOT subgraphs marked with `// @fsm:parallel` or dashed style populate `StateKind::Parallel` and
+ * @brief DOT subgraphs marked with `// @fsm:parallel` or dashed style populate `StateKind::Parallel` and
  * `orthogonal_regions`.
  * @scenario Parse a DOT parallel cluster containing two region subgraphs.
  * @expected Parent state has `StateKind::Parallel` and 2 `orthogonal_regions` with their initial substates.
@@ -236,7 +236,7 @@ TEST(DotParser, ParallelCluster_PopulatesOrthogonalRegions) {
 }
 
 /**
- * @brief Regression: DOT `__hist_<State>__` nodes with `label="H"` or `label="H*"` populate `has_history` and
+ * @brief DOT `__hist_<State>__` nodes with `label="H"` or `label="H*"` populate `has_history` and
  * `has_deep_history` on the enclosing composite state.
  * @scenario Parse DOT subgraphs containing `__hist_Shallow__ [shape=circle, label="H"]` and
  * `__hist_Deep__ [shape=circle, label="H*"]`.
@@ -279,7 +279,7 @@ TEST(DotParser, HistoryPseudostate_PopulatesShallowAndDeepHistory) {
 }
 
 /**
- * @brief Regression: Graphviz DOT quoted node identifiers (`"Idle State" -> "Active State"`) are unquoted
+ * @brief Graphviz DOT quoted node identifiers (`"Idle State" -> "Active State"`) are unquoted
  * and sanitized cleanly instead of failing with "No valid states or transitions extracted".
  * @scenario Parse DOT with quoted node names on initial, attribute, and edge lines.
  * @expected `initial_state == "Idle_State"` and transition `Idle_State -> Active_State` on `Start`.
@@ -304,7 +304,7 @@ TEST(DotParser, QuotedNodeNames_ParsedIntoValidStatesAndTransitions) {
 }
 
 /**
- * @brief Regression: Graphviz DOT `label="..."` with escaped quotes (`\"`) preserves full guard and
+ * @brief Graphviz DOT `label="..."` with escaped quotes (`\"`) preserves full guard and
  * action expressions instead of truncating at the first escaped quote.
  * @scenario Parse DOT edge `Idle -> Done [label="Go [msg == \"a/b\"] / msg = \"c/d\""];`.
  * @expected Event is `Go`, guard expression is `msg == "a/b"`, and action invocation is `msg = "c/d"`.
@@ -332,7 +332,7 @@ TEST(DotParser, EscapedQuotesInEdgeLabel_PreservesGuardAndAction) {
 }
 
 /**
- * @brief Regression: Graphviz DOT quoted `subgraph "cluster_Active Mode"` creates composite state
+ * @brief Graphviz DOT quoted `subgraph "cluster_Active Mode"` creates composite state
  * `Active_Mode` with nested child states instead of flattening children to top-level.
  * @scenario Parse DOT with `subgraph "cluster_Active Mode"` containing `"Sub A" -> "Sub B"`.
  * @expected `Active_Mode` exists with `is_composite == true` and `Sub_A`/`Sub_B` have `parent_state == "Active_Mode"`.
@@ -363,7 +363,7 @@ TEST(DotParser, QuotedSubgraphCluster_CreatesCompositeState) {
 }
 
 /**
- * @brief Regression: Graphviz DOT node labels with unparenthesized `entry / ...`, `exit / ...`,
+ * @brief Graphviz DOT node labels with unparenthesized `entry / ...`, `exit / ...`,
  * `do / ...`, and `defer ...` lines populate state lifecycle actions and deferred events.
  * @scenario Parse DOT state `Idle [label="Idle\nentry / x = 1; y = 2;\nexit / x = 3;\ndo / spin\ndefer Ping"];`.
  * @expected `entry_actions`, `exit_actions`, `do_activity`, and `deferred_events` are populated on `Idle`.
@@ -394,7 +394,7 @@ TEST(DotParser, UnparenthesizedLifecycleAndDeferInNodeLabel_PopulatedCleanly) {
 }
 
 /**
- * @brief Regression: Multiple DOT transitions between the same `source` and `target` states
+ * @brief Multiple DOT transitions between the same `source` and `target` states
  * assigning to the same variable receive disambiguated synthetic action names (`Idle_Done_act_x`,
  * `Idle_Done_act_x_2`) so their assignments do not collide in C++ codegen.
  * @scenario Parse DOT with `Idle -> Done [label="Ev1 / x = 1"]` and `Idle -> Done [label="Ev2 / x = 2"]`.
@@ -420,7 +420,7 @@ TEST(DotParser, MultipleTransitionsSameEndpoints_DisambiguateAssignmentActionNam
 }
 
 /**
- * @brief Regression: `DotParser` reconstructs `TimeTrigger` when parsing `after_<N>ms` /
+ * @brief `DotParser` reconstructs `TimeTrigger` when parsing `after_<N>ms` /
  * `every_<N>ms` transition labels emitted by `DotSerializer`.
  * @scenario Parse DOT with `Busy -> Idle [label="after_100ms"];`.
  * @expected Transition has a `TimeTrigger` with `duration_in_ms() == 100`.
@@ -442,7 +442,7 @@ TEST(DotParser, TimeTriggerEventLabel_PopulatesTimeTrigger) {
 }
 
 /**
- * @brief Regression: `DotSerializer` emits `comment="internal"` on `TransitionEdgeKind::Internal`
+ * @brief `DotSerializer` emits `comment="internal"` on `TransitionEdgeKind::Internal`
  * edges so `DotParser` preserves `Internal` kind across Graphviz DOT roundtrips.
  * @scenario Serialize an internal transition `Busy --Ping--> Busy` to DOT and re-parse.
  * @expected Re-parsed transition has `kind == TransitionEdgeKind::Internal`.
@@ -468,7 +468,7 @@ TEST(DotParser, InternalTransition_PreservedAcrossSerializerRoundtrip) {
 }
 
 /**
- * @brief Regression: `DotSerializer` omits `init=` when `var.initial_value` is empty and preserves
+ * @brief `DotSerializer` omits `init=` when `var.initial_value` is empty and preserves
  * port/variable metadata (`min`, `max`, `unit`, `constraint`) across DOT roundtrips.
  * @scenario Serialize an FSM with an uninitialized `string` variable and constrained `in` port, then re-parse.
  * @expected Serialized DOT has no `init=` on the uninitialized variable, and re-parsed IR preserves empty
@@ -515,7 +515,7 @@ TEST(DotParser, UninitializedVarAndPortMetadata_PreservedAcrossSerializerRoundtr
 }
 
 /**
- * @brief Regression: `DotSerializer` emits `// @fsm:state` directives for `traceability_reqs`
+ * @brief `DotSerializer` emits `// @fsm:state` directives for `traceability_reqs`
  * and `time_invariant` on both leaf and composite states so `DotParser` preserves them across roundtrips.
  * @scenario Serialize an FSM with leaf `Idle` (`REQ_001`) and composite `Active` (`500[ms]`), then re-parse.
  * @expected Re-parsed `Idle` has `traceability_reqs == {"REQ_001"}` and `Active` has `time_invariant == "500[ms]"`.
@@ -551,7 +551,7 @@ TEST(DotParser, StateReqsAndTimeInvariant_PreservedAcrossSerializerRoundtrip) {
 }
 
 /**
- * @brief Regression: `DotSerializer` emits `kind=...` on `@fsm:state` directives for `Fork`,
+ * @brief `DotSerializer` emits `kind=...` on `@fsm:state` directives for `Fork`,
  * `Join`, `EntryPoint`, `ExitPoint`, and `Final` states so `DotParser` preserves them across roundtrips.
  * @scenario Serialize an FSM with `Fork`, `Join`, `EntryPoint`, `ExitPoint`, and `Final` states, then re-parse.
  * @expected Re-parsed IR preserves all five `StateKind` values.
@@ -590,7 +590,7 @@ TEST(DotParser, PseudostatesAndFinalKind_PreservedAcrossSerializerRoundtrip) {
 }
 
 /**
- * @brief Regression: `DotSerializer` emits `when(<expr>)` for `ChangeTrigger` transitions
+ * @brief `DotSerializer` emits `when(<expr>)` for `ChangeTrigger` transitions
  * so `DotParser` preserves `ChangeTrigger` across roundtrips.
  * @scenario Serialize a transition with `ChangeTrigger("count > 5")` to DOT and re-parse.
  * @expected Serialized DOT contains `when(count > 5)` and re-parsed transition holds `ChangeTrigger`.
@@ -619,7 +619,7 @@ TEST(DotParser, ChangeTrigger_PreservedAcrossSerializerRoundtrip) {
 }
 
 /**
- * @brief Regression: `DotSerializer` emits typed signal payload attributes and validators on
+ * @brief `DotSerializer` emits typed signal payload attributes and validators on
  * `// @fsm:signal` directives so `DotParser` preserves `SignalDefinition::attributes` across roundtrips.
  * @scenario Serialize an FSM with signal `Telemetry{uint32 val, string tag}` to DOT and re-parse.
  * @expected Re-parsed `Telemetry` signal preserves both attributes (`val`, `tag`) and validator.
@@ -652,7 +652,7 @@ TEST(DotParser, SignalAttributesAndValidator_PreservedAcrossSerializerRoundtrip)
 }
 
 /**
- * @brief Regression: `DotSerializer` and `DotParser` preserve `TransitionEdgeKind::Local`
+ * @brief `DotSerializer` and `DotParser` preserve `TransitionEdgeKind::Local`
  * via `comment="local"` edge attributes.
  * @scenario Serialize a composite FSM with a local self-transition and an external transition to DOT and re-parse.
  * @expected Re-parsed local transition has `kind == TransitionEdgeKind::Local`; external remains `External`.
@@ -702,6 +702,48 @@ TEST(DotParser, LocalTransition_PreservedAcrossSerializerRoundtrip) {
     }
     EXPECT_TRUE(found_local);
     EXPECT_TRUE(found_external);
+}
+
+/**
+ * @brief `DotSerializer` and `DotParser` preserve both Shallow (`[H]`)
+ * and Deep (`[H*]`) History transition targets across DOT roundtrips.
+ */
+TEST(DotParser, ShallowAndDeepHistoryTransitions_PreservedAcrossSerializerRoundtrip) {
+    FsmIr ir;
+    ir.name = "DotHistRt";
+    ir.initial_state = "Outer";
+    auto& outer = ir.add_state("Outer");
+    outer.is_composite = true;
+    outer.initial_sub_state = "Sub1";
+    outer.has_history = true;
+    outer.has_deep_history = true;
+    ir.add_state("Sub1", "Outer");
+    ir.add_state("Paused");
+
+    TransitionEdge pause("Outer", "Paused", "Pause");
+    ir.add_transition(pause);
+    TransitionEdge resume("Paused", "Outer", "Resume");
+    resume.target_is_history = true;
+    resume.target_is_deep_history = true;
+    ir.add_transition(resume);
+
+    const std::string dot = DotSerializer::serialize(ir);
+    EXPECT_NE(dot.find("__hist_Outer__"), std::string::npos) << dot;
+
+    DotParser parser;
+    FsmIr parsed;
+    fsm::diagnostic::DiagnosticEngine err;
+    ASSERT_TRUE(parser.parse(dot, parsed, err)) << err.render_to_string();
+    bool found_resume = false;
+    for (const auto& t : parsed.transitions) {
+        if (t.event == "Resume") {
+            EXPECT_EQ(t.target, "Outer");
+            EXPECT_TRUE(t.target_is_history);
+            EXPECT_TRUE(t.target_is_deep_history);
+            found_resume = true;
+        }
+    }
+    EXPECT_TRUE(found_resume);
 }
 
 }  // namespace

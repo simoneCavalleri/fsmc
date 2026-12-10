@@ -230,8 +230,8 @@ TEST(TraitsAndHooks, HookSafeInvocations_OptionalCallbacks_InvokedWhenPresent) {
     EXPECT_EQ(reg.enter_count, 1);  // no ports overload → unchanged
 
     // 2. State with on_enter(in, out, reg, srv) — no event overload.
-    //    When the event-carrying call_on_enter is used, it falls back to the
-    //    ports overload to guarantee the hook is called during a transition.
+    // When the event-carrying call_on_enter is used, it falls back to the
+    // ports overload to guarantee the hook is called during a transition.
     StateWithRegOnly s2;
     fsm::call_on_enter(s2, ev, in, out, reg, srv);  // fallback to on_enter(in, out, reg, srv)
     EXPECT_EQ(reg.enter_count, 3);                  // ports hook: += 2  → cumulative: 1+2 = 3

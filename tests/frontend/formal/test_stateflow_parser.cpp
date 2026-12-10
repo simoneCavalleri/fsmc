@@ -404,7 +404,7 @@ TEST(StateflowParser, FractionalDurationsAndGuardRawExpressions_Preserved) {
 }
 
 /**
- * @brief Regression: composite state initial_substate is preserved by StateflowParser and StateflowSerializer.
+ * @brief composite state initial_substate is preserved by StateflowParser and StateflowSerializer.
  * @scenario Parse a Stateflow chart with a composite state using `<transition dst="..."/>` and `initial="..."`,
  *           then serialize and re-parse it.
  * @expected Both forms populate `initial_substate` on the composite StateNode and survive roundtrip serialization.
@@ -433,7 +433,8 @@ TEST(StateflowParser, CompositeInitialSubstate_RoundtripsViaAttributeAndInitialT
     EXPECT_EQ(active->initial_sub_state, "Idle");
 
     const std::string serialized = StateflowSerializer::serialize(model);
-    EXPECT_NE(serialized.find("<P Name=\"initial\">Idle</P>"), std::string::npos);
+    EXPECT_EQ(serialized.find("<P Name=\"initial\">"), std::string::npos) << serialized;
+    EXPECT_NE(serialized.find("<dst><P Name=\"SSID\">"), std::string::npos) << serialized;
 
     FsmIr reparsed;
     ASSERT_TRUE(parser.parse(serialized, reparsed, err)) << "Re-parse error: " << err.render_to_string();
@@ -443,7 +444,7 @@ TEST(StateflowParser, CompositeInitialSubstate_RoundtripsViaAttributeAndInitialT
 }
 
 /**
- * @brief Regression: Stateflow transition action blocks with variable assignments populate
+ * @brief Stateflow transition action blocks with variable assignments populate
  * `ActionSignature::assignments`.
  * @scenario Parse a Stateflow transition with `labelString="EvGo [a &gt; 0 &amp;&amp; b &lt; 10] / { x = a; y += 1 }"`.
  * @expected `transition_action->assignments` contains `x = a` and `y = y + 1` rather than sanitizing `x = a` as a
@@ -477,7 +478,7 @@ TEST(StateflowParser, TransitionActionAssignments_PopulatedInActionSignature) {
 }
 
 /**
- * @brief Regression: Stateflow state `entry` / `exit` attributes with variable assignments populate `assignments`.
+ * @brief Stateflow state `entry` / `exit` attributes with variable assignments populate `assignments`.
  * @scenario Parse a Stateflow chart with `entry="x = 10" exit="x = 20"` on `S1` and `entry="x += 5"` on `S2`.
  * @expected Both `entry_actions` and `exit_actions` contain structured `ActionAssignment` entries.
  */
@@ -652,7 +653,7 @@ TEST(StateflowParserTest, MarksIncomingTransitionsToHistoryCompositeAsHistoryTar
 }
 
 /**
- * @brief Regression: Stateflow MATLAB `~=` and `~` guard operators are normalized to `!=` and `!`.
+ * @brief Stateflow MATLAB `~=` and `~` guard operators are normalized to `!=` and `!`.
  * @scenario Parse a Stateflow transition with `labelString="Go[x ~= 0 && ~fault]"`.
  * @expected Guard atoms contain `"x != 0"` and `"fault"` negated via `fsm::not_<fault>`.
  */
@@ -687,7 +688,7 @@ TEST(StateflowParser, MatlabNegationOperators_NormalizedToCpp) {
 }
 
 /**
- * @brief Regression: `StateflowParser` strips MATLAB `%` line comments inside guard and action
+ * @brief `StateflowParser` strips MATLAB `%` line comments inside guard and action
  * expressions so comments like `[x == 0 % check zero]` do not corrupt the guard expression.
  * @scenario Parse Stateflow transition `Go [x == 0 % check zero] / x = 1; % done`.
  * @expected Guard `raw_expression == "x == 0"` and action assigns `x = 1`.
@@ -720,7 +721,7 @@ TEST(StateflowParser, MatlabPercentCommentsInGuardAndAction_StrippedCleanly) {
 }
 
 /**
- * @brief Regression: Multiple Stateflow transitions between the same `source` and `target` states
+ * @brief Multiple Stateflow transitions between the same `source` and `target` states
  * assigning to the same variable receive disambiguated synthetic action names (`Idle_Done_act_x`,
  * `Idle_Done_act_x_2`) so their assignments do not collide in C++ codegen.
  * @scenario Parse Stateflow XML with `Ev1 / x = 1` and `Ev2 / x = 2` from `Idle` to `Done`.
@@ -752,7 +753,7 @@ TEST(StateflowParser, MultipleTransitionsSameEndpoints_DisambiguateAssignmentAct
 }
 
 /**
- * @brief Regression: `StateflowSerializer` preserves `model.properties`, `state.traceability_reqs`,
+ * @brief `StateflowSerializer` preserves `model.properties`, `state.traceability_reqs`,
  * and `state.time_invariant` across Stateflow XML roundtrips.
  * @scenario Serialize an FSM with `FormalProperty("safe", "G (not Bad)")` and state `Active` (`REQ_001`, `500[ms]`),
  * then re-parse with `StateflowParser`.
@@ -791,7 +792,7 @@ TEST(StateflowParser, PropertiesReqsAndTimeInvariant_PreservedAcrossSerializerRo
 }
 
 /**
- * @brief Regression: `StateflowSerializer` emits `when(<expr>)` for `ChangeTrigger` transitions
+ * @brief `StateflowSerializer` emits `when(<expr>)` for `ChangeTrigger` transitions
  * so `StateflowParser` preserves `ChangeTrigger` across Stateflow XML roundtrips.
  * @scenario Serialize a transition with `ChangeTrigger("count > 5")` to Stateflow XML and re-parse.
  * @expected Serialized XML contains `when(count &gt; 5)` and re-parsed transition holds `ChangeTrigger`.
@@ -915,6 +916,78 @@ TEST(StateflowParser, ParsesNativeMathWorksStateflowXmlWithoutFsmComments) {
     EXPECT_EQ(model.transitions[0].target, "Engaged");
     EXPECT_EQ(model.transitions[0].event, "EvPress");
     EXPECT_TRUE(model.transitions[0].target_is_history);
+}
+
+/**
+ * @brief `StateflowSerializer` and `StateflowParser` preserve Deep History
+ * (`target_is_history == true`, `target_is_deep_history == true`) across Stateflow XML roundtrips.
+ */
+TEST(StateflowParser, DeepHistoryTransition_PreservedAcrossSerializerRoundtrip) {
+    FsmIr ir;
+    ir.name = "SfDeepHistRt";
+    ir.initial_state = "Outer";
+    auto& outer = ir.add_state("Outer");
+    outer.is_composite = true;
+    outer.initial_sub_state = "Sub1";
+    ir.add_state("Sub1", "Outer");
+    ir.add_state("Paused");
+
+    ir.add_transition(TransitionEdge("Outer", "Paused", "Pause"));
+    TransitionEdge resume("Paused", "Outer", "Resume");
+    resume.target_is_history = true;
+    resume.target_is_deep_history = true;
+    ir.add_transition(resume);
+
+    const std::string xml = StateflowSerializer::serialize(ir);
+    StateflowParser parser;
+    FsmIr parsed;
+    fsm::diagnostic::DiagnosticEngine err;
+    ASSERT_TRUE(parser.parse(xml, parsed, err)) << err.render_to_string();
+
+    bool found_resume = false;
+    for (const auto& t : parsed.transitions) {
+        if (t.event == "Resume") {
+            EXPECT_EQ(t.target, "Outer");
+            EXPECT_TRUE(t.target_is_history);
+            EXPECT_TRUE(t.target_is_deep_history);
+            found_resume = true;
+        }
+    }
+    EXPECT_TRUE(found_resume);
+}
+
+/**
+ * @brief Stateflow `during:` / `du:` EFSM assignments populate `StateNode::do_activity_action`
+ * and roundtrip through `StateflowSerializer`.
+ */
+TEST(StateflowParser, DuringAssignment_PopulatesDoActivityActionAndRoundtrips) {
+    const std::string xml = R"xml(<?xml version="1.0" encoding="UTF-8"?>
+<Stateflow>
+  <machine name="M">
+    <chart id="1" name="DuChart">
+      <data name="ticks" scope="LOCAL_DATA" dataType="int32" initialValue="0"/>
+      <state id="10" name="Active" labelString="Active&#10;during: ticks = ticks + 10;"/>
+      <state id="20" name="Done"/>
+      <transition dst="Active"/>
+      <transition src="Active" dst="Done" labelString="EvStop"/>
+    </chart>
+  </machine>
+</Stateflow>
+)xml";
+
+    StateflowParser parser;
+    FsmIr model;
+    fsm::diagnostic::DiagnosticEngine err;
+    ASSERT_TRUE(parser.parse(xml, model, err)) << err.render_to_string();
+
+    const auto* active = model.find_state("Active");
+    ASSERT_NE(active, nullptr);
+    ASSERT_TRUE(active->do_activity_action.has_value());
+    ASSERT_EQ(active->do_activity_action->assignments.size(), 1u);
+    EXPECT_EQ(active->do_activity_action->assignments[0].target.name, "ticks");
+
+    const std::string rt_xml = StateflowSerializer::serialize(model);
+    EXPECT_NE(rt_xml.find("during: ticks = ticks + 10"), std::string::npos) << rt_xml;
 }
 
 }  // namespace

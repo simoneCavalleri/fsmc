@@ -153,8 +153,12 @@ std::optional<ActionSignature> try_parse_assignment_action(std::string_view raw_
     static const std::regex inc_regex(
         R"(^((?:(?:out|in|reg|local)\.)?)?(?:(?:service|context)\.)?([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)\s*(\+\+|--)$)",
         std::regex::optimize);
+    static const std::regex send_regex(
+        R"(^send\s+(?:new\s+)?([A-Za-z_][A-Za-z0-9_]*)(?:\s*\(([^)]*)\))?(?:\s+via\s+([A-Za-z_][A-Za-z0-9_]*))?$)",
+        std::regex::optimize);
 
     std::vector<ActionAssignment> assignments;
+    std::vector<ActionAstNode> instructions;
     std::string raw_str(raw_action);
     std::stringstream ss(raw_str);
     std::string stmt;
@@ -177,30 +181,58 @@ std::optional<ActionSignature> try_parse_assignment_action(std::string_view raw_
                 rhs = rhs.substr(rfirst, rlast - rfirst + 1);
             }
             LValueTarget tgt(scope_prefix + var_path);
-            if (op == "=") {
-                assignments.push_back({tgt, rhs});
-            } else if (op == "+=") {
-                assignments.push_back({tgt, var_path + " + " + rhs});
+            std::string resolved_rhs = rhs;
+            if (op == "+=") {
+                resolved_rhs = var_path + " + " + rhs;
             } else if (op == "-=") {
-                assignments.push_back({tgt, var_path + " - " + rhs});
+                resolved_rhs = var_path + " - " + rhs;
             } else if (op == "*=") {
-                assignments.push_back({tgt, var_path + " * (" + rhs + ")"});
+                resolved_rhs = var_path + " * (" + rhs + ")";
             } else if (op == "/=") {
-                assignments.push_back({tgt, var_path + " / (" + rhs + ")"});
+                resolved_rhs = var_path + " / (" + rhs + ")";
             }
+            assignments.push_back({tgt, resolved_rhs});
+            instructions.emplace_back(StoreOp{tgt, AssignmentOp::Assign, resolved_rhs, std::nullopt});
         } else if (std::regex_match(trimmed, m, inc_regex)) {
             std::string scope_prefix = m[1].str();
             std::string var_path = m[2].str();
             std::string op = m[3].str();
             LValueTarget tgt(scope_prefix + var_path);
-            assignments.push_back({tgt, op == "++" ? (var_path + " + 1") : (var_path + " - 1")});
+            std::string resolved_rhs = (op == "++") ? (var_path + " + 1") : (var_path + " - 1");
+            assignments.push_back({tgt, resolved_rhs});
+            instructions.emplace_back(StoreOp{tgt, AssignmentOp::Assign, resolved_rhs, std::nullopt});
+        } else if (std::regex_match(trimmed, m, send_regex)) {
+            SignalEmitOp emit_op;
+            emit_op.signal_name = m[1].str();
+            if (m[2].matched) {
+                std::stringstream arg_ss(m[2].str());
+                std::string arg;
+                while (std::getline(arg_ss, arg, ',')) {
+                    size_t af = arg.find_first_not_of(" \t\r\n");
+                    if (af != std::string::npos) {
+                        size_t al = arg.find_last_not_of(" \t\r\n");
+                        emit_op.arguments.push_back(arg.substr(af, al - af + 1));
+                    }
+                }
+            }
+            if (m[3].matched && !m[3].str().empty()) {
+                emit_op.target_port = m[3].str();
+            }
+            instructions.emplace_back(std::move(emit_op));
         }
     }
 
-    if (assignments.empty()) {
+    if (assignments.empty() && instructions.empty()) {
         return std::nullopt;
     }
-    std::string target_id = assignments.front().target.name;
+    std::string target_id;
+    if (!assignments.empty()) {
+        target_id = assignments.front().target.name;
+    } else if (const auto* se = std::get_if<SignalEmitOp>(&instructions.front().op)) {
+        target_id = "send_" + se->signal_name;
+    } else {
+        target_id = "act";
+    }
     for (char& ch : target_id) {
         if (std::isalnum(static_cast<unsigned char>(ch)) == 0 && ch != '_') {
             ch = '_';
@@ -208,18 +240,79 @@ std::optional<ActionSignature> try_parse_assignment_action(std::string_view raw_
     }
     ActionSignature sig(fallback_prefix + "_" + target_id);
     sig.assignments = std::move(assignments);
+    const bool has_non_store_inst = std::any_of(instructions.begin(), instructions.end(), [](const ActionAstNode& i) {
+        return !std::holds_alternative<StoreOp>(i.op);
+    });
+    if (has_non_store_inst) {
+        sig.instructions = std::move(instructions);
+    }
     return sig;
 }
 
 std::string format_action_expression(const ActionSignature& act) {
-    if (!act.assignments.empty()) {
+    std::vector<std::string> parts;
+    bool has_inst_writes = false;
+    for (const auto& inst : act.instructions) {
+        if (std::holds_alternative<StoreOp>(inst.op) || std::holds_alternative<PortWriteOp>(inst.op)) {
+            has_inst_writes = true;
+            break;
+        }
+    }
+    if (!has_inst_writes) {
+        for (const auto& a : act.assignments) {
+            parts.push_back(a.target.full_path() + " " + std::string(assignment_op_to_string(a.op)) + " " +
+                            a.expression);
+        }
+    }
+    for (const auto& inst : act.instructions) {
+        if (const auto* st = std::get_if<StoreOp>(&inst.op)) {
+            parts.push_back(st->target.full_path() + " " + std::string(assignment_op_to_string(st->op)) + " " +
+                            st->expression);
+        } else if (const auto* pw = std::get_if<PortWriteOp>(&inst.op)) {
+            parts.push_back(pw->port_name + " = " + pw->expression);
+        } else if (const auto* se = std::get_if<SignalEmitOp>(&inst.op)) {
+            std::string s = "send " + se->signal_name;
+            if (!se->arguments.empty()) {
+                s += "(";
+                for (std::size_t i = 0; i < se->arguments.size(); ++i) {
+                    if (i > 0) {
+                        s += ", ";
+                    }
+                    s += se->arguments[i];
+                }
+                s += ")";
+            }
+            if (se->target_port.has_value() && !se->target_port->empty()) {
+                s += " via " + *se->target_port;
+            }
+            parts.push_back(std::move(s));
+        } else if (const auto* call = std::get_if<ActionCallOp>(&inst.op)) {
+            std::string s;
+            const bool has_res = call->result_target.has_value() && !call->result_target->name.empty();
+            if (has_res) {
+                s += call->result_target->full_path() + " = ";
+            }
+            s += call->function_name;
+            if (has_res || !call->arguments.empty()) {
+                s += "(";
+                for (std::size_t i = 0; i < call->arguments.size(); ++i) {
+                    if (i > 0) {
+                        s += ", ";
+                    }
+                    s += call->arguments[i];
+                }
+                s += ")";
+            }
+            parts.push_back(std::move(s));
+        }
+    }
+    if (!parts.empty()) {
         std::string expr;
-        for (std::size_t i = 0; i < act.assignments.size(); ++i) {
+        for (std::size_t i = 0; i < parts.size(); ++i) {
             if (i > 0) {
                 expr += "; ";
             }
-            const auto& a = act.assignments[i];
-            expr += a.target.full_path() + " " + std::string(assignment_op_to_string(a.op)) + " " + a.expression;
+            expr += parts[i];
         }
         return expr;
     }

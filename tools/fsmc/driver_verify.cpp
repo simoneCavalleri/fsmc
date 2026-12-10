@@ -79,54 +79,54 @@ bool is_nuxmv_available() noexcept {
     return false;
 }
 
-void perform_req_audit(const fsm::ir::FsmIr& model) {
-    std::cout << "============================================================================\n"
-              << " Requirement Traceability Matrix (@fsm:req) : " << model.name << "\n"
-              << "============================================================================\n";
+void perform_req_audit(const fsm::ir::FsmIr& model, std::ostream& out) {
+    out << "============================================================================\n"
+        << " Requirement Traceability Matrix (@fsm:req) : " << model.name << "\n"
+        << "============================================================================\n";
     std::size_t req_count = 0;
     if (!model.satisfies_reqs.empty()) {
-        std::cout << " Model '" << model.name << "' -> Requirements: ";
+        out << " Model '" << model.name << "' -> Requirements: ";
         for (const auto& r : model.satisfies_reqs) {
-            std::cout << "[" << r << "] ";
+            out << "[" << r << "] ";
             ++req_count;
         }
-        std::cout << "\n";
+        out << "\n";
     }
     for (const auto& st : model.states) {
         if (!st.traceability_reqs.empty()) {
-            std::cout << " State '" << st.name << "' -> Requirements: ";
+            out << " State '" << st.name << "' -> Requirements: ";
             for (const auto& r : st.traceability_reqs) {
-                std::cout << "[" << r << "] ";
+                out << "[" << r << "] ";
                 ++req_count;
             }
-            std::cout << "\n";
+            out << "\n";
         }
     }
     for (const auto& t : model.transitions) {
         if (!t.traceability_reqs.empty()) {
-            std::cout << " Transition '" << t.source << " -> " << t.target << "' -> Requirements: ";
+            out << " Transition '" << t.source << " -> " << t.target << "' -> Requirements: ";
             for (const auto& r : t.traceability_reqs) {
-                std::cout << "[" << r << "] ";
+                out << "[" << r << "] ";
                 ++req_count;
             }
-            std::cout << "\n";
+            out << "\n";
         }
     }
     for (const auto& prop : model.properties) {
         if (!prop.traceability_req.empty()) {
-            std::cout << " Formal Property '" << prop.name << "' -> Requirement: [" << prop.traceability_req << "]\n";
+            out << " Formal Property '" << prop.name << "' -> Requirement: [" << prop.traceability_req << "]\n";
             ++req_count;
         }
     }
-    std::cout << " Total Requirements Mapped: " << req_count << "\n"
-              << "============================================================================\n\n";
+    out << " Total Requirements Mapped: " << req_count << "\n"
+        << "============================================================================\n\n";
 }
 
 int run_nuxmv_verification(const FsmcOptions& opts, const fsm::ir::FsmIr& model, const DiagnosticEngine& diag_engine) {
     std::cout << "============================================================================\n"
               << " Formal Model Verification Report (Engine: nuXmv): " << model.name << "\n"
               << "============================================================================\n"
-              << " Input File:       " << opts.input_file << "\n"
+              << " Input File:       " << opts.input_path << "\n"
               << " States:           " << model.states.size() << "\n"
               << " Total Events:     " << model.signals.size() << "\n"
               << " Transitions:      " << model.transitions.size() << "\n"
@@ -351,7 +351,7 @@ int run_nuxmv_verification(const FsmcOptions& opts, const fsm::ir::FsmIr& model,
     }
 
     const bool is_valid = !diag_engine.has_errors();
-    if (opts.werror && diag_engine.has_warnings()) {
+    if (opts.warnings_as_errors && diag_engine.has_warnings()) {
         std::cerr << "\n[ERROR] -Werror enabled: verification failed due to warnings.\n";
         all_passed = false;
     }
@@ -375,7 +375,7 @@ int print_verification_report(const FsmcOptions& opts, const fsm::ir::FsmIr& mod
     std::cout << "============================================================================\n"
               << " Formal Model Verification Report: " << model.name << "\n"
               << "============================================================================\n"
-              << " Input File:       " << opts.input_file << "\n"
+              << " Input File:       " << opts.input_path << "\n"
               << " States:           " << model.states.size() << "\n"
               << " Total Events:     " << model.signals.size() << "\n"
               << " Transitions:      " << model.transitions.size() << "\n"
@@ -403,7 +403,7 @@ int print_verification_report(const FsmcOptions& opts, const fsm::ir::FsmIr& mod
     }
 
     bool all_valid = !diag_engine.has_errors();
-    if (opts.werror && diag_engine.has_warnings()) {
+    if (opts.warnings_as_errors && diag_engine.has_warnings()) {
         std::cerr << "\n[ERROR] -Werror enabled: verification failed due to warnings.\n";
         all_valid = false;
     }
@@ -426,13 +426,18 @@ int print_verification_report(const FsmcOptions& opts, const fsm::ir::FsmIr& mod
                 if (!ce.empty()) {
                     std::cout << "  " << ce;
                 }
-                if (!opts.export_cex_gtest.empty() && !res.counterexample_trace.empty()) {
-                    std::string gtest_code = CounterexampleGTestExporter::export_gtest(model, res, "", opts.ns_name);
+                if (!opts.cex_gtest.empty() && !res.counterexample_trace.empty()) {
+                    const std::string hdr_hint =
+                        opts.output_path.empty() ? "" : std::filesystem::path(opts.output_path).filename().string();
+                    const std::string effective_ns =
+                        opts.ns_explicit ? opts.ns_name : (!model.package.empty() ? model.package : opts.ns_name);
+                    std::string gtest_code =
+                        CounterexampleGTestExporter::export_gtest(model, res, hdr_hint, effective_ns);
                     std::string write_err;
-                    if (!write_file_content(opts.export_cex_gtest, gtest_code, write_err)) {
+                    if (!write_file_content(opts.cex_gtest, gtest_code, write_err)) {
                         std::cerr << "Error exporting counterexample GTest: " << write_err << "\n";
-                    } else {
-                        std::cout << "  [EXPORTED] Counterexample GTest written to: " << opts.export_cex_gtest << "\n";
+                    } else if (opts.verbose) {
+                        std::cerr << "[SUCCESS] Counterexample GTest written to: " << opts.cex_gtest << "\n";
                     }
                 }
             }

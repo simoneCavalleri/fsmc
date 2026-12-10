@@ -258,7 +258,7 @@ ASSIGN
 }
 
 /**
- * @brief Regression: SMV boolean guard expressions must not be corrupted by sanitize_identifier.
+ * @brief SMV boolean guard expressions must not be corrupted by sanitize_identifier.
  * @scenario Parse SMV transitions with compound boolean guards (`battery_mv > 3200 && !fault_active`).
  *           Before the fix, sanitize_identifier() was called on the raw expression, replacing
  *           >, &&, ! with underscores and producing a meaningless guard name that was
@@ -392,7 +392,7 @@ ASSIGN
 }
 
 /**
- * @brief Regression: inline `-- action:` comments after `;` must not swallow the next case branch.
+ * @brief inline `-- action:` comments after `;` must not swallow the next case branch.
  * @scenario Parse an SMV next(state) case block where transitions end with `; -- action: <name>`.
  * @expected All transitions and their commented actions are preserved without dropping following rows.
  */
@@ -432,7 +432,7 @@ ASSIGN
 }
 
 /**
- * @brief Regression: SMV equality `=` and `TRUE`/`FALSE` literals in guards are normalized for C++ / semantic passes.
+ * @brief SMV equality `=` and `TRUE`/`FALSE` literals in guards are normalized for C++ / semantic passes.
  * @scenario Parse an SMV transition guard `(arm_cmd = TRUE) & (fault = FALSE)`.
  * @expected Guard raw_expression uses `==`, `&&`, `true`, and `false` instead of mutating `=`.
  */
@@ -551,7 +551,7 @@ ASSIGN
 }
 
 /**
- * @brief Regression: SMV disjunctive event clauses `(event = Go | event = Force)` and `event in {Go, Force}`
+ * @brief SMV disjunctive event clauses `(event = Go | event = Force)` and `event in {Go, Force}`
  * expand into separate `TransitionEdge` entries instead of a single mangled event name.
  * @scenario Parse SMV `next(state)` with `state = Idle & (event = Go | event = Force) : Active;`.
  * @expected Two transitions (`Go` and `Force`) from `Idle` to `Active`.
@@ -582,7 +582,7 @@ ASSIGN
 }
 
 /**
- * @brief Regression: `SmvParser` infers `DataType::string()` when `init(var) := "..."` has a quoted
+ * @brief `SmvParser` infers `DataType::string()` when `init(var) := "..."` has a quoted
  * string literal, preventing invalid `uint32_t var{"..."}` in generated C++.
  * @scenario Parse SMV with `label : 0..100;` and `init(label) := "hello world";`.
  * @expected `label` variable has `type.primitive() == PrimitiveTypeKind::String` and `initial_value == "\"hello
@@ -614,7 +614,7 @@ ASSIGN
 }
 
 /**
- * @brief Regression: `SmvParser` parses multi-line `LTLSPEC -- <name>`, `CTLSPEC -- <name>`, and
+ * @brief `SmvParser` parses multi-line `LTLSPEC -- <name>`, `CTLSPEC -- <name>`, and
  * `INVARSPEC -- <name>` specifications emitted by `SmvSerializer`, extracting both the property name
  * from the `--` comment and the formula on the following line.
  * @scenario Parse SMV with multi-line `LTLSPEC -- liveness` and `CTLSPEC -- temp_bound`.
@@ -651,7 +651,7 @@ CTLSPEC -- can_run
 }
 
 /**
- * @brief Regression: `SmvParser` reconstructs `TimeTrigger` from `timer_<State> >= <ms>` clauses
+ * @brief `SmvParser` reconstructs `TimeTrigger` from `timer_<State> >= <ms>` clauses
  * emitted by `SmvSerializer` and removes the synthetic `timer_<State>` counter from `model.variables`.
  * @scenario Parse SMV with `timer_Busy : 0..100;` and `state = Busy & timer_Busy >= 100 : Idle;`.
  * @expected Transition has `TimeTrigger` with `duration_in_ms() == 100` and `timer_Busy` is not in `variables`.
@@ -682,7 +682,7 @@ ASSIGN
 }
 
 /**
- * @brief Regression: `SmvSerializer` emits `-- kind=internal` on `TransitionEdgeKind::Internal`
+ * @brief `SmvSerializer` emits `-- kind=internal` on `TransitionEdgeKind::Internal`
  * transitions so `SmvParser` preserves `Internal` kind across nuXmv/SMV roundtrips.
  * @scenario Serialize an internal transition `Idle --Ping / x = x + 1--> Idle` to SMV and re-parse.
  * @expected Serialized SMV contains `kind=internal` and re-parsed transition has `kind ==
@@ -717,7 +717,7 @@ TEST(SmvParser, InternalTransition_PreservedAcrossSerializerRoundtrip) {
 }
 
 /**
- * @brief Regression: `SmvSerializer` emits `-- @fsm:enum`, `-- @fsm:struct`, `-- @fsm:port`, and
+ * @brief `SmvSerializer` emits `-- @fsm:enum`, `-- @fsm:struct`, `-- @fsm:port`, and
  * `-- @fsm:var` directives and `SmvParser` restores them without duplicating ports into `variables`
  * or clobbering `int32` variable types with `uint32`.
  * @scenario Serialize an FSM with an enum, struct, `in` port, and `int32` variable (`init="-5"`), then re-parse.
@@ -772,7 +772,7 @@ TEST(SmvParser, PortsEnumsStructsAndTypedVars_PreservedAcrossSerializerRoundtrip
 }
 
 /**
- * @brief Regression: `SmvSerializer` emits `invariant="..."`, `kind=parallel`, and `-- @fsm:req`
+ * @brief `SmvSerializer` emits `invariant="..."`, `kind=parallel`, and `-- @fsm:req`
  * directives so `SmvParser` preserves `time_invariant`, `StateKind::Parallel`, and `traceability_reqs`.
  * @scenario Serialize an FSM with a parallel state and an active state carrying `REQ_001` and `500[ms]`, then re-parse.
  * @expected Re-parsed IR keeps `StateKind::Parallel`, `traceability_reqs == {"REQ_001"}`, and `time_invariant ==
@@ -809,7 +809,7 @@ TEST(SmvParser, StateReqsTimeInvariantAndParallelKind_PreservedAcrossRoundtrip) 
 }
 
 /**
- * @brief Regression: `SmvSerializer` emits `-- @fsm:choice name=...` directives for `ChoiceNode`
+ * @brief `SmvSerializer` emits `-- @fsm:choice name=...` directives for `ChoiceNode`
  * entries so `SmvParser` preserves `choice_nodes` without turning them into regular states.
  * @scenario Serialize an FSM with `ChoiceNode("C1")` to SMV and re-parse.
  * @expected Re-parsed IR has `is_choice_node("C1") == true`, `!choice_nodes.empty()`, and `find_state("C1") ==
@@ -838,7 +838,7 @@ TEST(SmvParser, ChoiceNode_PreservedAcrossSerializerRoundtrip) {
 }
 
 /**
- * @brief Regression: `SmvSerializer` emits `-- @fsm:signal` directives for typed payload
+ * @brief `SmvSerializer` emits `-- @fsm:signal` directives for typed payload
  * `SignalDefinition::attributes` and `validators` so `SmvParser` preserves them across roundtrips.
  * @scenario Serialize an FSM with signal `Telemetry{uint32 val, string tag}` and validator `val > 0`, then re-parse.
  * @expected Re-parsed `Telemetry` preserves both payload attributes and validator.
@@ -871,7 +871,7 @@ TEST(SmvParser, SignalAttributesAndValidator_PreservedAcrossSerializerRoundtrip)
 }
 
 /**
- * @brief Regression: `SmvSerializer` and `SmvParser` preserve `TransitionEdgeKind::Local`
+ * @brief `SmvSerializer` and `SmvParser` preserve `TransitionEdgeKind::Local`
  * via `-- kind=local` transition comments.
  * @scenario Serialize an FSM with a local transition and an external transition to SMV and re-parse.
  * @expected Re-parsed local transition has `kind == TransitionEdgeKind::Local`; external remains `External`.
@@ -921,6 +921,91 @@ TEST(SmvParser, LocalTransition_PreservedAcrossSerializerRoundtrip) {
     }
     EXPECT_TRUE(found_local);
     EXPECT_TRUE(found_external);
+}
+
+/**
+ * @brief SmvParser parses standard NuSMV `next(var) := case ... esac;` variable
+ * updates without relying on `-- action:` comments, and populates `FormalProperty::ast` for `LTLSPEC`.
+ */
+TEST(SmvParser, StandardNextVarCaseAndLtlSpecAst_ParsedWithoutActionComments) {
+    const std::string smv_content = R"(MODULE main
+VAR
+  state : {Idle, Busy, Error};
+  retries : 0..5;
+  event : {none, EvRun, EvFail};
+ASSIGN
+  init(state) := Idle;
+  init(retries) := 0;
+  next(state) := case
+    state = Idle & event = EvRun : Busy;
+    state = Busy & event = EvFail & retries < 3 : Idle;
+    state = Busy & event = EvFail & retries >= 3 : Error;
+    TRUE : state;
+  esac;
+  next(retries) := case
+    state = Busy & event = EvFail & retries < 3 : retries + 1;
+    TRUE : retries;
+  esac;
+LTLSPEC G (state != Error)
+)";
+
+    SmvParser parser;
+    FsmIr model;
+    fsm::diagnostic::DiagnosticEngine err;
+    ASSERT_TRUE(parser.parse(smv_content, model, err)) << err.render_to_string();
+
+    bool found_retry_inc = false;
+    for (const auto& tr : model.transitions) {
+        if (tr.source == "Busy" && tr.target == "Idle" && tr.transition_action.has_value()) {
+            for (const auto& a : tr.transition_action->assignments) {
+                if (a.target.name == "retries" && a.expression == "retries + 1") {
+                    found_retry_inc = true;
+                }
+            }
+        }
+    }
+    EXPECT_TRUE(found_retry_inc);
+    ASSERT_EQ(model.properties.size(), 1u);
+    EXPECT_TRUE(model.properties[0].ast.has_value());
+}
+
+/**
+ * @brief SmvParser strips outer parentheses only when they wrap the entire guard
+ * expression, preserving balanced parentheses on compound conjunctive guards `((v_x > 0) & (offset = -5))`.
+ */
+TEST(SmvParserTest, CompoundConjunctiveGuard_PreservesBalancedParentheses) {
+    const std::string smv = R"(
+MODULE main
+VAR
+  state : {Idle, Active};
+  event : {none, EvGo};
+  v_x : 0..100;
+  offset : -100..100;
+ASSIGN
+  init(state) := Idle;
+  init(offset) := -5;
+  next(state) := case
+    state = Idle & event = EvGo & ((v_x > 0) & (offset = -5)) : Active;
+    TRUE : state;
+  esac;
+)";
+    SmvParser parser;
+    FsmIr model;
+    fsm::diagnostic::DiagnosticEngine diag;
+    ASSERT_TRUE(parser.parse(smv, model, diag));
+    ASSERT_EQ(model.transitions.size(), 1u);
+    ASSERT_TRUE(model.transitions[0].guard.has_value());
+    const std::string& g = *model.transitions[0].guard;
+    int depth = 0;
+    for (char ch : g) {
+        if (ch == '(') {
+            ++depth;
+        } else if (ch == ')') {
+            --depth;
+            EXPECT_GE(depth, 0) << "Unbalanced guard: " << g;
+        }
+    }
+    EXPECT_EQ(depth, 0) << "Unbalanced guard: " << g;
 }
 
 }  // namespace

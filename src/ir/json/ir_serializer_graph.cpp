@@ -327,6 +327,21 @@ void emit_state(std::ostream& out, const StateNode& state, const FsmIr& model, i
         need_comma = true;
     }
 
+    if (!state.orthogonal_components.empty()) {
+        if (need_comma) {
+            out << ",\n";
+        }
+        out << pad << "  \"orthogonal_components\": [";
+        for (size_t i = 0; i < state.orthogonal_components.size(); ++i) {
+            if (i > 0) {
+                out << ", ";
+            }
+            out << "\"" << escape_json(state.orthogonal_components[i]) << "\"";
+        }
+        out << "]";
+        need_comma = true;
+    }
+
     if (!state.entry_actions.empty()) {
         if (need_comma) {
             out << ",\n";
@@ -442,6 +457,15 @@ void emit_state(std::ostream& out, const StateNode& state, const FsmIr& model, i
         }
         out << pad << "  \"do\": \"" << escape_json(*state.do_activity) << "\",\n";
         out << pad << "  \"do_activity\": \"" << escape_json(*state.do_activity) << "\"";
+        need_comma = true;
+    }
+
+    if (state.do_activity_action.has_value() && !state.do_activity_action->empty()) {
+        if (need_comma) {
+            out << ",\n";
+        }
+        out << pad << "  \"do_activity_action\": ";
+        emit_action_signature_object(out, *state.do_activity_action);
         need_comma = true;
     }
 

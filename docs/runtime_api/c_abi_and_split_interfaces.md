@@ -6,10 +6,10 @@
 
 ## 1. Split Headers by Default (`*_ports.hpp` + `*_fsm.hpp`)
 
-When compiling to a file without `--standalone`, `fsmc` automatically emits two decoupled headers:
+When compiling into a directory (`-d <dir>`, default `--layout split`), `fsmc` emits two decoupled headers:
 
 ```bash
-fsmc -i motor.sysml -o build/motor_fsm.hpp --namespace motor
+fsmc -i motor.sysml -d build --namespace motor
 # Produces:
 #   build/motor_ports.hpp  (I/O ports, external type aliases, registers, events, ServicesContract)
 #   build/motor_fsm.hpp    (transition table, state machine engine, constexpr MotorIrSha256)
@@ -17,7 +17,7 @@ fsmc -i motor.sysml -o build/motor_fsm.hpp --namespace motor
 
 ### Why Split?
 - **Zero `fsm.hpp` Dependency in `*_ports.hpp`**: Hardware drivers and HAL translation units include **only** `motor_ports.hpp`. Modifying states, guards, or transitions in the model does **not** trigger recompilation of HAL drivers.
-- **Single-Header Mode (`--standalone`)**: Pass `--standalone` whenever you explicitly want a single self-contained header combining runtime, ports, and FSM engine (e.g. quick prototypes or stdout emission).
+- **Single-Header Mode (`-o <file>` or `--layout single`)**: `-o build/motor_fsm.hpp` writes **one** self-contained header combining runtime, ports, and FSM engine (quick prototypes, stdout emission); with `-d <dir>` pass `--layout single` for the same result. Multi-file layouts always need `-d`.
 
 ---
 
@@ -86,12 +86,12 @@ If `ControlLawService` is missing a required method or has an incompatible retur
 
 ---
 
-## 4. Pure C99 Zero-Allocation ABI (`--emit-c-abi`)
+## 4. Pure C99 Zero-Allocation ABI (`--c-abi`)
 
-Pass `--emit-c-abi` (or `EMIT_C_ABI` in `fsmc_target_sources`) to generate a strict C99 (`-std=c99 -Wall -Wextra -Werror -pedantic`) FFI layer alongside the C++17 headers:
+Pass `--c-abi` together with `-d <dir>` (or `C_ABI` in `fsmc_target_sources`; `-o <file>` is rejected for multi-file output) to generate a strict C99 (`-std=c99 -Wall -Wextra -Werror -pedantic`) FFI layer alongside the C++17 headers:
 
 ```bash
-fsmc -i thermal_controller.ir.json -o out/thermal_controller_fsm.hpp --emit-c-abi
+fsmc -i thermal_controller.ir.json -d out --stem thermal_controller --c-abi
 # Produces:
 #   out/thermal_controller_ports.hpp
 #   out/thermal_controller_fsm.hpp
@@ -141,12 +141,12 @@ void run_controller(void) {
 
 ---
 
-## 5. System Manifest, Real-Time Bounds & SHA-256 Attestation (`--emit-manifest`)
+## 5. System Manifest, Real-Time Bounds & SHA-256 Attestation (`--manifest`)
 
-Pass `--emit-manifest` (or `--emit-manifest=<path.json>`) to emit a canonical `*.manifest.json` conforming to `schemas/fsm_manifest.schema.json`:
+Pass `--manifest` (or `--manifest=<path.json>`) to emit a canonical `*.manifest.json` conforming to `schemas/fsm_manifest.schema.json`:
 
 ```bash
-fsmc -i thermal_controller.ir.json -o out/thermal_controller_fsm.hpp --emit-c-abi --emit-manifest
+fsmc -i thermal_controller.ir.json -d out --stem thermal_controller --c-abi --manifest
 ```
 
 The manifest records `ir_sha256`, generated artifact paths, states, ports, registers, events, typed services, external types, requirements, verification status, and static real-time **scheduling bounds** (`wcet_max_microsteps`, `max_event_queue_bound`, `zeno_free`) computed by `WcetAnalysisPass` and `EventQueueBoundPass`:
@@ -167,23 +167,23 @@ The exact same `ir_sha256` digest is embedded across all three artifacts:
 
 Both `schemas/fsm_ir.schema.json` and `schemas/fsm_manifest.schema.json` are continuously validated against live compiler outputs by `scripts/verify_schemas.py` in CI.
 
-See [`examples/07_modular_toolchain_c_abi/`](https://github.com/simoneCavalleri/fsmc/tree/main/examples/07_modular_toolchain_c_abi) for a complete runnable CMake project combining split headers, external PODs, `ServicesContract`, and `--emit-c-abi`.
+See [`examples/07_modular_toolchain_c_abi/`](https://github.com/simoneCavalleri/fsmc/tree/main/examples/07_modular_toolchain_c_abi) for a complete runnable CMake project combining split headers, external PODs, `ServicesContract`, and `--c-abi`.
 
 ---
 
 ## 6. Native Bare-Metal Pure-C99 (`--target c99`) & Zero-Heap Outbox
 
-When the target MCU toolchain has **no C++ compiler or C++ runtime at all**, pass `--target c99` (or `TARGET c99` in `fsmc_target_sources`) instead of `--emit-c-abi`:
+When the target MCU toolchain has **no C++ compiler or C++ runtime at all**, pass `--target c99` (or `TARGET c99` in `fsmc_target_sources`) instead of `--c-abi`. See the full [Native Pure-C99 Backend](c99_backend.md) reference:
 
 ```bash
-fsmc -i watchdog_controller.sysml --target c99 -o watchdog_controller.h --emit-manifest
+fsmc -i watchdog_controller.sysml --target c99 -d gen --stem watchdog_controller --manifest
 # Produces:
 #   watchdog_controller.h              (Strict ISO C99 header)
 #   watchdog_controller.c              (Strict ISO C99 implementation — zero C++)
 #   watchdog_controller.manifest.json  (System integration manifest + SHA-256)
 ```
 
-| Feature | `--target c99` (Native Bare-Metal C99) | `--target cpp --emit-c-abi` (C99 FFI over C++17) |
+| Feature | `--target c99` (Native Bare-Metal C99) | `--target cpp --c-abi` (C99 FFI over C++17) |
 | :--- | :--- | :--- |
 | **Target Compiler** | Pure ISO C99 compiler (`gcc -std=c99`, `clang`, IAR, Keil) | C++17 compiler for `*_c.cpp` + C99/Rust/Python caller |
 | **Generated Files** | `<stem>.h` + `<stem>.c` | `<stem>_ports.hpp` + `<stem>_fsm.hpp` + `<stem>_c.h` + `<stem>_c.cpp` |

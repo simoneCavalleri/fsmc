@@ -27,6 +27,24 @@ std::string get_fsm_attr(const std::shared_ptr<XmlNode>& node, const std::string
     return node->get_attr(name);
 }
 
+std::string find_child_initial_target(const std::shared_ptr<XmlNode>& node) {
+    for (const auto& child : node->children) {
+        if (child->tag == "initial" ||
+            (child->tag.size() > 8 && child->tag.compare(child->tag.size() - 8, 8, ":initial") == 0)) {
+            for (const auto& sub : child->children) {
+                if (sub->tag == "transition" ||
+                    (sub->tag.size() > 11 && sub->tag.compare(sub->tag.size() - 11, 11, ":transition") == 0)) {
+                    std::string target = sub->get_attr("target");
+                    if (!target.empty()) {
+                        return target;
+                    }
+                }
+            }
+        }
+    }
+    return {};
+}
+
 }  // namespace
 
 bool ScxmlParser::parse(std::string_view content, FsmIr& out_ir, diagnostic::DiagnosticEngine& diag) {
@@ -70,6 +88,9 @@ bool ScxmlParser::parse_impl(std::string_view content, FsmIr& model, std::string
     }
 
     std::string root_init = scxml_node->get_attr("initial");
+    if (root_init.empty()) {
+        root_init = find_child_initial_target(scxml_node);
+    }
     if (!root_init.empty()) {
         model.initial_state = sanitize_identifier(root_init);
     }
@@ -216,6 +237,9 @@ void ScxmlParser::parse_scxml_children(const std::shared_ptr<XmlNode>& parent_no
             }
 
             std::string sub_initial = child->get_attr("initial");
+            if (sub_initial.empty()) {
+                sub_initial = find_child_initial_target(child);
+            }
             if (!current_parent_state.empty()) {
                 auto* parent = model.find_state_mut(current_parent_state);
                 if (parent != nullptr) {
@@ -371,6 +395,15 @@ void ScxmlParser::parse_scxml_children(const std::shared_ptr<XmlNode>& parent_no
                 } else if (entry_child->tag == "send" || entry_child->tag == "raise" ||
                            ends_with(entry_child->tag, ":send") || ends_with(entry_child->tag, ":raise")) {
                     std::string evt = entry_child->get_attr("event");
+                    std::string delay_attr = entry_child->get_attr("delay");
+                    std::string send_id = entry_child->get_attr("id");
+                    static const std::regex timer_ev_re(R"(^(after|every)_[0-9]+(?:\.[0-9]+)?(ms|us|s|m)$)",
+                                                        std::regex::optimize);
+                    if (!delay_attr.empty() &&
+                        (send_id.rfind("_timer_", 0) == 0 || std::regex_match(evt, timer_ev_re))) {
+                        // W3C SCXML timer-scheduling <send id="_timer_..." event="after_..." delay="..."/>
+                        continue;
+                    }
                     if (!evt.empty()) {
                         std::string s_evt = sanitize_identifier(evt);
                         if (act.name.empty()) {
@@ -486,6 +519,15 @@ void ScxmlParser::parse_scxml_children(const std::shared_ptr<XmlNode>& parent_no
                 curr_state->has_history = true;
                 if (is_deep) {
                     curr_state->has_deep_history = true;
+                }
+                for (const auto& hchild : child->children) {
+                    if (hchild->tag == "transition" || ends_with(hchild->tag, ":transition")) {
+                        std::string h_tgt = hchild->get_attr("target");
+                        if (!h_tgt.empty()) {
+                            curr_state->history_default_sub_state = sanitize_identifier(h_tgt);
+                            break;
+                        }
+                    }
                 }
             }
             if (!hist_id.empty()) {
@@ -613,8 +655,21 @@ void ScxmlParser::parse_scxml_transition(const std::shared_ptr<XmlNode>& trans_n
     }
 
     std::string trans_type_attr = trans_node->get_attr("type");
-    bool is_internal = target_tokens.empty() || trans_type_attr == "internal";
-    bool is_local = !is_internal && trans_type_attr == "local";
+    std::string fsm_local_attr = get_fsm_attr(trans_node, "local");
+    bool is_local = false;
+    bool is_internal = false;
+    if (target_tokens.empty()) {
+        is_internal = true;
+    } else if (fsm_local_attr == "true" || trans_type_attr == "local") {
+        is_local = true;
+    } else if (trans_type_attr == "internal") {
+        // W3C SCXML 1.0 §3.5: type="internal" with a target distinct from source is a UML local transition.
+        if (sanitize_identifier(dst) == sanitize_identifier(src)) {
+            is_internal = true;
+        } else {
+            is_local = true;
+        }
+    }
 
     TransitionEdge trans;
     trans.source = sanitize_identifier(src);

@@ -406,7 +406,7 @@ TEST(PlantUmlSerializerTest, ParallelStateOmitsInitialSubstateAndRoundtripsThree
 }
 
 /**
- * @brief Regression: PlantUML composite state headers with quoted display alias (`state "Label" as Comp {`)
+ * @brief PlantUML composite state headers with quoted display alias (`state "Label" as Comp {`)
  * preserve hierarchy and initial substate without overwriting root `initial_state`.
  * @scenario Parse `[*] --> Comp` with `state "Composite Label" as Comp { [*] --> Sub1 }`.
  * @expected `ir.initial_state == "Comp"`, `Comp->is_composite == true`, `Comp->initial_sub_state == "Sub1"`,
@@ -438,7 +438,7 @@ Comp --> Done : Finish
 }
 
 /**
- * @brief Regression: PlantUML standalone `[H]` / `[H*]` history target inside a composite state
+ * @brief PlantUML standalone `[H]` / `[H*]` history target inside a composite state
  * resolves to the enclosing composite state instead of failing with "invalid source or target".
  * @scenario Parse PlantUML composite state `Comp` with `Sub2 --> [H] : Back`.
  * @expected Transition targets `Comp` with `TransitionEdgeKind::History` and `Comp->has_history == true`.
@@ -467,7 +467,7 @@ state Comp {
 }
 
 /**
- * @brief Regression: `PlantUmlParser` reconstructs `TimeTrigger` when parsing `after_<N>ms` /
+ * @brief `PlantUmlParser` reconstructs `TimeTrigger` when parsing `after_<N>ms` /
  * `every_<N>ms` transition labels emitted by `PlantUmlSerializer`.
  * @scenario Parse PlantUML with `Busy --> Idle : after_100ms`.
  * @expected Transition has a `TimeTrigger` with `duration_in_ms() == 100`.
@@ -489,7 +489,7 @@ Busy --> Idle : after_100ms
 }
 
 /**
- * @brief Regression: `PlantUmlSerializer` emits `State : Event / Action` for
+ * @brief `PlantUmlSerializer` emits `State : Event / Action` for
  * `TransitionEdgeKind::Internal` transitions so `PlantUmlParser` preserves `Internal` kind across roundtrips.
  * @scenario Serialize an internal transition `Busy --Ping--> Busy` to PlantUML and re-parse.
  * @expected Re-parsed transition has `kind == TransitionEdgeKind::Internal`.
@@ -515,7 +515,7 @@ TEST(PlantUmlParser, InternalTransition_PreservedAcrossSerializerRoundtrip) {
 }
 
 /**
- * @brief Regression: `PlantUmlSerializer` emits `when(<expr>)` for `ChangeTrigger` transitions
+ * @brief `PlantUmlSerializer` emits `when(<expr>)` for `ChangeTrigger` transitions
  * so `PlantUmlParser` preserves `ChangeTrigger` across roundtrips.
  * @scenario Serialize a transition with `ChangeTrigger("count > 5")` to PlantUML and re-parse.
  * @expected Serialized PlantUML contains `when(count > 5)` and re-parsed transition holds `ChangeTrigger`.
@@ -544,7 +544,7 @@ TEST(PlantUmlParser, ChangeTrigger_PreservedAcrossSerializerRoundtrip) {
 }
 
 /**
- * @brief Regression: `PlantUmlSerializer` and `PlantUmlParser` preserve `TransitionEdgeKind::Local`
+ * @brief `PlantUmlSerializer` and `PlantUmlParser` preserve `TransitionEdgeKind::Local`
  * via `' @fsm:local` directives.
  * @scenario Serialize a composite FSM with a local transition and an external transition to PlantUML and re-parse.
  * @expected Re-parsed local transition has `kind == TransitionEdgeKind::Local`; external remains `External`.
@@ -594,6 +594,174 @@ TEST(PlantUmlParser, LocalTransition_PreservedAcrossSerializerRoundtrip) {
     }
     EXPECT_TRUE(found_local);
     EXPECT_TRUE(found_external);
+}
+
+/**
+ * @brief Test Intent: Verify explicitly declared composite substates retain pinned parent_state across outer
+ * cross-boundary transitions after hierarchy normalization.
+ */
+TEST(PlantUmlParserTest, CompositeHierarchy_PreservesPinnedParentOnOuterTransitions) {
+    const std::string puml = R"(
+@startuml
+[*] --> Operational
+state Operational {
+    [*] --> Machining
+    state Machining {
+        [*] --> Roughing
+        Roughing --> Finishing : Next
+    }
+    Machining --> Standby : Done
+}
+Operational --> EStop : EStopCmd
+@enduml
+)";
+    FsmIr ir;
+    fsm::diagnostic::DiagnosticEngine diag;
+    PlantUmlParser parser;
+    ASSERT_TRUE(parser.parse(puml, ir, diag)) << diag.render_to_string();
+    ir.normalize_hierarchy();
+
+    const auto* mach = ir.find_state("Machining");
+    ASSERT_NE(mach, nullptr);
+    EXPECT_EQ(mach->parent_state, "Operational");
+    const auto* rough = ir.find_state("Roughing");
+    ASSERT_NE(rough, nullptr);
+    EXPECT_EQ(rough->parent_state, "Machining");
+}
+
+/**
+ * @brief Test Intent: Verify PlantUML supports both OMG UML 2.5 `State : Event / defer` and `State : defer / Event`
+ * without corrupting event names with leading underscores.
+ */
+TEST(PlantUmlParserTest, DeferredEvent_UmlStandardSlashDeferAndDeferSlashSyntax) {
+    const std::string puml = R"(
+@startuml
+[*] --> S1
+S1 : EvUml / defer
+S1 : defer / EvSlash
+S1 --> S2 : Go
+@enduml
+)";
+    FsmIr ir;
+    fsm::diagnostic::DiagnosticEngine diag;
+    PlantUmlParser parser;
+    ASSERT_TRUE(parser.parse(puml, ir, diag)) << diag.render_to_string();
+    const auto* s1 = ir.find_state("S1");
+    ASSERT_NE(s1, nullptr);
+    EXPECT_EQ(s1->deferred_events, (std::vector<std::string>{"EvUml", "EvSlash"}));
+}
+
+/**
+ * @brief PlantUML parses `after(500ms)` / `every(100ms)` as `TimeTrigger`
+ * and records `parse_warnings` for unrecognized `@fsm:...` directives.
+ */
+TEST(PlantUmlParserTest, TimeTriggerCallSyntaxAndUnknownDirectiveWarning) {
+    const std::string puml = R"(
+@startuml TimedWarn
+' @fsm:typo_directive foo=bar
+[*] --> Wait
+Wait --> Done : after(500ms)
+Done --> Done : every(100ms)
+@enduml
+)";
+    FsmIr ir;
+    fsm::diagnostic::DiagnosticEngine diag;
+    PlantUmlParser parser;
+    ASSERT_TRUE(parser.parse(puml, ir, diag)) << diag.render_to_string();
+    ASSERT_EQ(ir.transitions.size(), 2u);
+    ASSERT_TRUE(std::holds_alternative<TimeTrigger>(ir.transitions[0].trigger));
+    EXPECT_EQ(std::get<TimeTrigger>(ir.transitions[0].trigger).duration_in_ms(), 500U);
+    ASSERT_TRUE(std::holds_alternative<TimeTrigger>(ir.transitions[1].trigger));
+    EXPECT_EQ(std::get<TimeTrigger>(ir.transitions[1].trigger).kind, TimeTriggerKind::Every);
+    EXPECT_EQ(std::get<TimeTrigger>(ir.transitions[1].trigger).duration_in_ms(), 100U);
+    ASSERT_FALSE(ir.parse_warnings.empty());
+    EXPECT_NE(ir.parse_warnings[0].find("typo_directive"), std::string::npos);
+}
+
+/**
+ * @brief PlantUML parses `state Login <<submachine:AuthSub>>` into `StateNode::submachine`.
+ */
+TEST(PlantUmlParserTest, SubmachineStereotype_PopulatesSubmachineRef) {
+    const std::string puml = R"(
+@startuml HostApp
+[*] --> Idle
+state Login <<submachine:AuthSub>>
+Idle --> Login : EvStart
+@enduml
+)";
+    FsmIr ir;
+    fsm::diagnostic::DiagnosticEngine diag;
+    PlantUmlParser parser;
+    ASSERT_TRUE(parser.parse(puml, ir, diag)) << diag.render_to_string();
+    const StateNode* login = ir.find_state("Login");
+    ASSERT_NE(login, nullptr);
+    ASSERT_TRUE(login->submachine.has_value());
+    EXPECT_EQ(login->submachine->fsm_name, "AuthSub");
+}
+
+/**
+ * @brief Cross-boundary transition inside an intermediate composite state must not
+ * duplicate already-declared nested leaf StateNodes.
+ */
+TEST(PlantUmlParserTest, NestedCompositeCrossBoundaryTransition_NoDuplicateStates) {
+    const std::string puml = R"(
+@startuml
+[*] --> Outer
+state Outer {
+  [*] --> Mid1
+  state Mid1 {
+    [*] --> Leaf1
+    state Leaf1
+  }
+  state Mid2 {
+    [*] --> Leaf3
+    state Leaf3
+    state Leaf4
+  }
+  Leaf1 --> Leaf4 : EvJump
+}
+@enduml
+)";
+    FsmIr ir;
+    fsm::diagnostic::DiagnosticEngine diag;
+    PlantUmlParser parser;
+    ASSERT_TRUE(parser.parse(puml, ir, diag)) << diag.render_to_string();
+
+    std::size_t leaf1_count = 0;
+    std::size_t leaf4_count = 0;
+    for (const auto& s : ir.states) {
+        if (s.name == "Leaf1") {
+            ++leaf1_count;
+            EXPECT_EQ(s.parent_state, "Mid1");
+        } else if (s.name == "Leaf4") {
+            ++leaf4_count;
+            EXPECT_EQ(s.parent_state, "Mid2");
+        }
+    }
+    EXPECT_EQ(leaf1_count, 1U);
+    EXPECT_EQ(leaf4_count, 1U);
+}
+
+/**
+ * @brief PlantUML `Active : do / ticks = ticks + 1` populates `StateNode::do_activity_action`.
+ */
+TEST(PlantUmlParserTest, DoActivityAssignment_PopulatesDoActivityAction) {
+    const std::string puml = R"(
+@startuml
+' @fsm:var ticks : int32_t = 0
+[*] --> Active
+Active : do / ticks = ticks + 1
+@enduml
+)";
+    FsmIr ir;
+    fsm::diagnostic::DiagnosticEngine diag;
+    PlantUmlParser parser;
+    ASSERT_TRUE(parser.parse(puml, ir, diag)) << diag.render_to_string();
+    const StateNode* active = ir.find_state("Active");
+    ASSERT_NE(active, nullptr);
+    ASSERT_TRUE(active->do_activity_action.has_value());
+    ASSERT_EQ(active->do_activity_action->assignments.size(), 1U);
+    EXPECT_EQ(active->do_activity_action->assignments[0].target.name, "ticks");
 }
 
 }  // namespace

@@ -14,3 +14,16 @@ This showcase compiles a SysML v2 controller (`watchdog_controller.sysml`) direc
 cmake --build build --target baremetal_c99_controller_example
 ./build/bin/baremetal_c99_controller_example
 ```
+
+## Manual Compilation (C99 toolchain only)
+
+```bash
+# Fast validation of the C99 bare-metal lowering (no files written)
+fsmc -i watchdog_controller.sysml --target c99 --check
+
+# Multi-file output requires -d <dir> (watchdog_controller.h + watchdog_controller.c + manifest)
+fsmc -i watchdog_controller.sysml --target c99 -d gen --stem watchdog_controller --manifest
+
+# Build with a pure C99 compiler: no C++ compiler or runtime needed
+cc -std=c99 -Wall -Wextra -Werror -pedantic -Igen main.c gen/watchdog_controller.c -o watchdog_runner
+```

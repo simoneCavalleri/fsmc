@@ -10,7 +10,7 @@ The repository is structured into distinct, decoupled compiler layers on top of 
 
 ```text
 fsmc/
-├── CMakePresets.json    # Standard configure/build/test presets (release, debug, asan-ubsan)
+├── CMakePresets.json    # Standard configure/build/test presets (gcc-release, clang-release, asan-ubsan, tsan, coverage)
 ├── include/fsm/
 │   ├── ir/              # Unified AST, JSON DOM, Expression AST, & IrSimulator (FsmIr, StateNode, TransitionEdge, PortDefinition)
 │   ├── middleend/       # PassManager, Structural Lowering, EFSM Interval Analysis, ModelChecker & CounterexampleExporter
@@ -30,7 +30,7 @@ fsmc/
 │   ├── fsmc/            # Primary Compiler Driver CLI (orchestration, codegen, verification)
 │   └── fsm-opt/         # Standalone Formal IR Optimizer, Linter & Roundtrip Formatter CLI
 ├── examples/            # 10 End-to-End Aerospace, Automotive, Bare-Metal C99 & Multi-FSM Showcases
-├── tests/               # Modular GoogleTest Suites (92 test suites / 107 CTest targets)
+├── tests/               # Modular GoogleTest Suites (92 test files / 105 CTest targets)
 │   ├── backend/     # Codegen, roundtrip lossless export, and backend/cpp/runtime tests
 │   ├── frontend/    # Frontend tests partitioned into formal/ and diagram/
 │   ├── ir/          # Serialization and AST integrity
@@ -97,13 +97,13 @@ fsmc/
             ┌──────────────────┴──────────────────┐
             ▼                                     ▼
 ┌───────────────────────────────┐   ┌───────────────────────────┐
-│ 4a. C++ Code Generator Engine │   │ 4b. Diagram & SMV Emitters│
+│ 4a. C++17 / Pure-C99 Codegen  │   │ 4b. Diagram & SMV Emitters│
 │  • Backend Preflight Validator│   │  • SysML v2 Serializer    │
 │  • LCA Boundary Action Fusion │   │  • Stateflow Serializer   │
 │  • Cartesian Product Lowering │   │  • PlantUML Serializer    │
-│  • Standalone (SSOT bundled)  │   │  • Mermaid Serializer     │
-│  • Modular C++ (.hpp/.cpp)    │   │  • Cameo XMI Serializer   │
-│  • C++17 (SFINAE) / C++20     │   │  • SCXML Serializer       │
+│  • Single header (bundled rt) │   │  • Mermaid Serializer     │
+│  • Split ports/fsm + C ABI    │   │  • Cameo XMI Serializer   │
+│  • C99Generator (--target c99)│   │  • SCXML Serializer       │
 │  • Zero-heap embedded runtime │   │  • Graphviz DOT Serializer│
 │  • State Residence Invariants │   │  • JSON IR Serializer     │
 │  • Deterministic timer manager│   │  • nuXmv / SMV Serializer │
@@ -112,8 +112,19 @@ fsmc/
 │  • SPSC & Thread-safe wrappers│   │                           │
 └───────────────┬───────────────┘   └─────────────┬─────────────┘
                 ▼                                 ▼
-       Generated C++ Header               Exported Diagram / SMV
+       Generated C++17+ / Pure-C99        Exported Diagram / SMV
 ```
+
+### Backend Target Selection & Lowering (`TargetCapabilities`)
+
+Before a code generator runs, the driver lowers the verified `FsmIr` to what the selected backend can express. Each backend declares its constraints through `TargetCapabilities` (`include/fsm/ir/target_capabilities.hpp`), and `PassManager::create_lowering_pipeline(caps)` schedules only the lowering passes that backend needs:
+
+| Backend | CLI | Generator | Capabilities / Lowering | Output |
+| :--- | :--- | :--- | :--- | :--- |
+| **C++17+** | `--target cpp` (default) | `CppGenerator` (+ `CAbiGenerator` for `--c-abi`) | Native HFSM, history, orthogonal regions and deferred events handled by the template runtime; `CppBackendValidator` preflight | `-o <file>` single header, or `-d <dir>` split `*_ports.hpp` + `*_fsm.hpp` (+ `*_c.h` / `*_c.cpp`) |
+| **Pure-C99** | `--target c99` | `C99Generator` (`include/fsm/backend/c99/c99_generator.hpp`) | `TargetCapabilities::c99_baremetal()`: fork/join, shallow/deep history, orthogonal product, choice inlining, junction chaining and sampled change triggers are lowered into a flat state graph; deferred events use a native static queue | `-d <dir>`: `<stem>.h` + `<stem>.c` (zero C++ runtime) |
+
+`fsmc --check [-t cpp|c99]` runs exactly this lowering plus backend validation without writing any file. See the [Native Pure-C99 Backend](../runtime_api/c99_backend.md) reference for the generated API.
 
 ---
 
@@ -132,7 +143,7 @@ enum class FrontendKind : std::uint8_t {
     - Formal specifications and structured metamodels; C++ code generation proceeds directly without requiring `--allow-diagram`.
 2. **`FrontendKind::Diagram` (`include/fsm/frontend/diagram/`)**:
     - Visual diagram notations where types and metadata may be supplied via `@fsm:*` directives or `.fsm.yaml` sidecars.
-    - C++ code generation requires explicit confirmation via `--allow-diagram` (or `--allow-diagram-codegen`) and emits `warning[W0301]`.
+    - C++ code generation requires explicit confirmation via `--allow-diagram` (or a sidecar via `--sidecar`) and emits `warning[W0301]`.
 
 ---
 

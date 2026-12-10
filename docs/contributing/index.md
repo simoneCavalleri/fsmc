@@ -9,7 +9,7 @@ Welcome to the **`fsmc` Developer & Contributing Hub**. Whether you are extendin
 | Resource | Focus Area | Description | Link |
 | :--- | :--- | :--- | :--- |
 | **Developer Guide & Recipes** | Extensibility & Workflows | Step-by-step developer recipes for adding parsers, middle-end passes, serializers, and runtime features. | [Developer Guide](../internals/developer_guide.md) |
-| **Test Suite Catalog** | Quality & Verification | Comprehensive catalog of all 92 unit, integration, and showcase test suites (107 CTest targets). | [Test Suite Catalog](../reference/test_suite_catalog.md) |
+| **Test Suite Catalog** | Quality & Verification | Comprehensive catalog of all 92 unit, integration, and showcase test files (105 CTest targets). | [Test Suite Catalog](../reference/test_suite_catalog.md) |
 | **CMake Integration Reference** | Build System Automation | Documentation of `fsmc_target_sources` macro and imported CMake interface libraries. | [CMake Reference](../reference/cmake_integration.md) |
 | **Compiler Architecture** | Pipeline & Drivers | Detailed design of compiler stages, data flow, and Intermediate Representation. | [Compiler Architecture](../internals/architecture.md) |
 | **Canonical IR AST Specification** | Data Model | Formal specification of `FsmIr`, `StateNode`, `TransitionEdge`, and port definitions. | [IR Specification](../internals/fsm_ir_specification.md) |
@@ -25,10 +25,10 @@ Welcome to the **`fsmc` Developer & Contributing Hub**. Whether you are extendin
    cd fsmc
    ```
 
-2. **Configure and Build C++ Targets:**
+2. **Configure and Build C++ Targets (using `CMakePresets.json`):**
    ```bash
-   cmake -B build -DCMAKE_BUILD_TYPE=Debug -DFSMC_ENABLE_TESTING=ON
-   cmake --build build -j$(nproc)
+   cmake --preset gcc-release          # also: clang-release, asan-ubsan, tsan, coverage
+   cmake --build --preset gcc-release -j$(nproc)
    ```
 
 3. **(Optional) Setup Documentation Environment:**
@@ -40,13 +40,16 @@ Welcome to the **`fsmc` Developer & Contributing Hub**. Whether you are extendin
 
 4. **Run the Full Verification Pipeline:**
    ```bash
-   # Step A: Ensure standalone runtime headers are synchronized
+   # Step A: Ensure standalone runtime headers and test catalog are synchronized
    python3 scripts/generate_standalone_runtime.py --check
+   python3 scripts/generate_test_catalog.py --check
 
-   # Step B: Run all 107 CTest targets (unit tests, examples, and doc gate)
-   ctest --test-dir build --output-on-failure
+   # Step B: Run all 105 CTest targets (unit tests, examples, and doc gate)
+   ctest --preset gcc-release --output-on-failure
 
-   # Step C: Run standalone documentation quality gate and build MkDocs site
+   # Step C: Run JSON schema, diagram rendering, and documentation quality gates
+   python3 scripts/verify_schemas.py
+   python3 scripts/verify_diagram_renderings.py
    python3 scripts/verify_docs.py
    mkdocs build
 

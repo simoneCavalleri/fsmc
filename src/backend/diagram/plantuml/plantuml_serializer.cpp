@@ -41,7 +41,9 @@ void emit_leaf_state(std::ostream& out, const StateNode& state, const std::strin
     for (const auto& act : state.entry_actions) {
         out << pad << state.name << " : entry / " << format_action_expression(act) << "\n";
     }
-    if (state.do_activity.has_value() && !state.do_activity->empty()) {
+    if (state.do_activity_action.has_value()) {
+        out << pad << state.name << " : do / " << format_action_expression(*state.do_activity_action) << "\n";
+    } else if (state.do_activity.has_value() && !state.do_activity->empty()) {
         out << pad << state.name << " : do / " << *state.do_activity << "\n";
     }
     for (const auto& act : state.exit_actions) {
@@ -113,8 +115,16 @@ void emit_state(std::ostream& out, const StateNode& state, const FsmIr& model,
     if (!is_parallel && !state.initial_sub_state.empty()) {
         out << pad << "  [*] --> " << state.initial_sub_state << "\n";
     }
-    if (state.has_history || state.has_deep_history) {
-        out << pad << "  " << (state.has_deep_history ? "[H*]" : "[H]") << "\n";
+    bool has_incoming_history_edge = false;
+    for (const auto& t : model.transitions) {
+        if (t.target == state.name && (t.target_is_history || t.target_is_deep_history)) {
+            has_incoming_history_edge = true;
+            break;
+        }
+    }
+    if ((state.has_history || state.has_deep_history) && !has_incoming_history_edge &&
+        !state.initial_sub_state.empty()) {
+        out << pad << "  " << (state.has_deep_history ? "[H*]" : "[H]") << " --> " << state.initial_sub_state << "\n";
     }
 
     if (state.time_invariant.has_value() && !state.time_invariant->empty()) {
@@ -123,7 +133,9 @@ void emit_state(std::ostream& out, const StateNode& state, const FsmIr& model,
     for (const auto& act : state.entry_actions) {
         out << pad << "  " << state.name << " : entry / " << format_action_expression(act) << "\n";
     }
-    if (state.do_activity.has_value() && !state.do_activity->empty()) {
+    if (state.do_activity_action.has_value()) {
+        out << pad << "  " << state.name << " : do / " << format_action_expression(*state.do_activity_action) << "\n";
+    } else if (state.do_activity.has_value() && !state.do_activity->empty()) {
         out << pad << "  " << state.name << " : do / " << *state.do_activity << "\n";
     }
     for (const auto& act : state.exit_actions) {

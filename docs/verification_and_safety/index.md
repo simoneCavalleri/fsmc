@@ -12,8 +12,10 @@ Given a state machine model with formal annotations (`controller.sysml`):
 
 ```sysml
 package SystemOperations {
+    private import ScalarValues::*;
+
     state def Controller {
-        in port battery_charge : Real { assert constraint { self >= 0.0 and self <= 100.0; } }
+        in battery_charge : Real { assert constraint { battery_charge >= 0.0 and battery_charge <= 100.0 } }
         
         // Safety property: mutually exclusive operational states
         // @fsm:property DisjointState = "G !(Active && Fault)";
@@ -64,6 +66,27 @@ fsmc -i controller.sysml --verify
 
 ---
 
+## `--check` vs `--verify`: Which One Should I Run?
+
+| | `fsmc --check` | `fsmc -V` / `--verify` |
+| :--- | :--- | :--- |
+| **Purpose** | Fast static, semantic and **target lowering** validation | Full exhaustive verification report |
+| **What it runs** | Parsing, `verify-ir-integrity`, semantic validation, then the lowering pipeline and backend validator for `-t cpp` (default) or `-t c99` | Everything above plus LTL/CTL model checking, EFSM interval analysis, race/livelock/WCET checks, `@fsm:property` proofs |
+| **Output files** | None (exit code + diagnostics only) | None (verification report; optional `--cex-gtest <file>`) |
+| **Typical cost** | Milliseconds | Grows with the explored state space |
+| **Use it** | On every save, in IDE hooks and pre-commit; to confirm a model can be generated for `-t c99` | In CI gates, before releases and for certification evidence (`--rtm=<file>`, `--harness <file>`) |
+
+```bash
+# Local development loop: is this model valid and generatable for both backends?
+fsmc -i controller.sysml --check
+fsmc -i controller.sysml --check -t c99
+
+# CI gate: prove properties, treat warnings as errors, emit structured diagnostics
+fsmc -i controller.sysml -V -Werror --diagnostics=json --cex-gtest controller_cex_test.cpp
+```
+
+---
+
 ## The Verification Pipeline
 
 `fsmc` evaluates models through a sequence of static analysis and model checking passes:
@@ -106,7 +129,7 @@ flowchart TD
 Explore the dedicated chapters below for detailed specifications, mathematical principles, and practical examples:
 
 - **[Temporal Model Checking (LTL & CTL)](model_checking.md)**: Details on transition graph evaluation, temporal operators (`G`, `F`, `U`, `X`, `->`), and counterexample failure traces.
-- **[Interactive IR Simulation & Trace Analysis](ir_simulation.md)**: Running `--simulate`, JSON trace inputs, `--trace-out` reports, and `--export-cex-gtest`.
+- **[Interactive IR Simulation & Trace Analysis](ir_simulation.md)**: Running `--simulate`, JSON trace inputs, `--trace-out` reports, and `--cex-gtest`.
 - **[EFSM Data Path & Interval Analysis](interval_analysis.md)**: Variable interval propagation $[\text{lo}, \text{hi}]$ and detecting unsatisfiable guards (`W0302`).
 - **[MC/DC Test Synthesis](mcdc_synthesis.md)**: Synthesis of GoogleTest C++ suites verifying Modified Condition / Decision Coverage on guard conditions.
 - **[Requirement Traceability Matrix (RTM)](rtm_matrix.md)**: Tagging requirements with `satisfy requirement` / `@fsm:state satisfies` and exporting coverage reports.

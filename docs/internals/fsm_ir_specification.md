@@ -4,7 +4,7 @@ This document provides the formal specification of the **`FsmIr` (Finite State M
 
 ```
 [ Frontend Parsers ] ──▶  FsmIr  ──▶ [ PassManager ] ──▶ [ Codegen Backends & Serializers ]
-(SysML v2, Cameo XMI,     (AST)      (33 Registered      (C++17, C++20, JSON, SysML v2,
+(SysML v2, Cameo XMI,     (AST)      (34 Registered      (C++17+, Pure-C99, JSON, SysML v2,
  SCXML, Stateflow XML,                Passes)             Cameo, SCXML, Stateflow, SMV,
  PlantUML, Mermaid, DOT,                                  Mermaid, PlantUML, DOT, RTM)
  JSON, nuXmv SMV)
@@ -429,9 +429,18 @@ All structural hierarchies, orthogonal regions, guard boolean trees, formal veri
 
 `FsmIr` defines explicit, versioned, fail-closed JSON contracts designed for composable MBSE toolchains—allowing external SysML parsers, math/HAL libraries, multi-FSM orchestrators, CI pipelines, and automated tooling to interoperate without coupling to internal compiler APIs:
 
-- **Canonical `ir-json` Schema (`schemas/fsm_ir.schema.json`)**: Versioned with `"ir_schema_version": "1.0"`, ingested directly via `fsmc --input-format=ir-json` (or `.ir.json` extension) and validated by the mandatory `verify-ir-integrity` pass (`E_IR_ROOT`, `E_IR_DUP_ID`, `E_IR_HIERARCHY`, `E_IR_DANGLING_REF`, `E_IR_TYPE_MISMATCH`). Preserves `source_line` on states and transitions.
+- **Canonical `ir-json` Schema (`schemas/fsm_ir.schema.json`)**: Versioned with `"ir_schema_version": "1.0"`, ingested directly via `fsmc -f ir-json` (or `.ir.json` extension) and validated by the mandatory `verify-ir-integrity` pass (`E_IR_ROOT`, `E_IR_DUP_ID`, `E_IR_HIERARCHY`, `E_IR_DANGLING_REF`, `E_IR_TYPE_MISMATCH`). Preserves `source_line` on states and transitions.
 - **Language-Agnostic External Type References (`external_ref`)**: `TypeDefinition` supports `"external_ref": { "module": "shared_types", "symbol": "shared.BatteryStatus" }`, lowered by the C++ backend into `#include "shared_types.hpp"` and `using BatteryStatus = ::shared::BatteryStatus;` inside `*_ports.hpp`.
-- **Explicit Typed Services (`services` + `ActionCallOp::result_target`)**: Declares typed service signatures (`name`, `params`, `return_type`, `pure`, `noexcept`) verified at compile time via C++17 expression-SFINAE (`<Model>ServicesContract<Srv>`) and exposed as C99 function pointers (`<prefix>_services_t`) under `--emit-c-abi`.
-- **System Manifest (`schemas/fsm_manifest.schema.json`)**: Emitted via `--emit-manifest[=<file>]` containing `ir_sha256` (pure C++ FIPS 180-4 SHA-256 matching `constexpr <Model>IrSha256` in `*_fsm.hpp` and `<prefix>_ir_sha256()` in `*_c.h`), generated artifact paths, ports, registers, events, services, external types, requirements, verification summary, and static real-time `scheduling` bounds (`wcet_max_microsteps`, `max_event_queue_bound`, `zeno_free`).
+- **Explicit Typed Services (`services` + `ActionCallOp::result_target`)**: Declares typed service signatures (`name`, `params`, `return_type`, `pure`, `noexcept`) verified at compile time via C++17 expression-SFINAE (`<Model>ServicesContract<Srv>`) and exposed as C99 function pointers (`<prefix>_services_t`) under `--c-abi` and in the native Pure-C99 backend (`--target c99`).
+- **System Manifest (`schemas/fsm_manifest.schema.json`)**: Emitted via `--manifest[=<file>]` containing `ir_sha256` (pure C++ FIPS 180-4 SHA-256 matching `constexpr <Model>IrSha256` in `*_fsm.hpp` and `<prefix>_ir_sha256()` in `*_c.h`), generated artifact paths, ports, registers, events, services, external types, requirements, verification summary, and static real-time `scheduling` bounds (`wcet_max_microsteps`, `max_event_queue_bound`, `zeno_free`).
 
+## 7. Target Capabilities & Backend Lowering
 
+`FsmIr` is target-neutral. `TargetCapabilities` (`include/fsm/ir/target_capabilities.hpp`) describes which IR constructs a backend can emit natively; the lowering pipeline rewrites everything else before code generation:
+
+| Capability profile | Used by | Effect on the IR |
+| :--- | :--- | :--- |
+| C++17 runtime (default) | `--target cpp`, `--c-abi` | HFSM, history, orthogonal regions and deferred events are kept; handled by the template runtime. |
+| `TargetCapabilities::c99_baremetal()` | `--target c99` (`C99Generator`) | `fork-join-lowering`, `history-lowering`, `orthogonal-product`, `choice-inlining`, `connective-junction-chaining` and `sampled-change-trigger` flatten the model; the generated `<prefix>_fsm_t` carries state, registers, timers and an optional static deferred queue. |
+
+The same `ir_sha256` of the canonical IR is embedded in every artifact (`*.manifest.json`, `<Model>IrSha256`, `<prefix>_ir_sha256()` in both `*_c.h` and the native `<stem>.h`). The `IrSimulator`, C++17 and Pure-C99 outputs are verified step-by-step equivalent by the differential test suite.

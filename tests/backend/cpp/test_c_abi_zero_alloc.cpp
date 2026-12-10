@@ -512,3 +512,90 @@ int main(void) {
 
     ASSERT_EQ(std::system(("\"" + bin.string() + "\"").c_str()), 0) << "C99 parity runner failed";
 }
+
+/**
+ * @brief Verify C-ABI `<prefix>_current_state()` reports the exact active leaf substate
+ * inside a composite state rather than masking it behind the composite parent via `is_in<Parent>()`.
+ */
+TEST(CAbiZeroAlloc, CompositeHierarchy_CurrentStateReportsExactActiveLeafSubstate) {
+    FsmIr ir;
+    ir.name = "CompAbiFsm";
+    ir.initial_state = "Outer";
+    ir.package = "comp_pkg";
+
+    auto& outer = ir.add_state("Outer");
+    outer.is_composite = true;
+    outer.initial_sub_state = "Sub1";
+    ir.add_state("Sub1", "Outer");
+    ir.add_state("Sub2", "Outer");
+    ir.add_state("Escaped");
+    ir.add_signal(SignalDefinition("EvNext"));
+    ir.add_signal(SignalDefinition("EvEscape"));
+    ir.add_transition(TransitionEdge("Sub1", "Sub2", "EvNext"));
+    ir.add_transition(TransitionEdge("Outer", "Escaped", "EvEscape"));
+
+    GeneratorOptions opts;
+    opts.standalone = true;
+    const auto c_bundle = CAbiGenerator::generate(ir, opts, "comp_fsm.hpp", "comp_c.h");
+
+    EXPECT_NE(c_bundle.source.find("sm->is_in_state<::comp_pkg::Outer>()"), std::string::npos);
+    EXPECT_NE(c_bundle.source.find("sm->is_in_state<::comp_pkg::Sub1>()"), std::string::npos);
+    EXPECT_EQ(c_bundle.source.find("sm->is_in<::comp_pkg::Outer>()"), std::string::npos);
+}
+
+/**
+ * @brief C-ABI omits synthetic `TimeTrigger` dispatchers (`after_*`)
+ * and initializes `cpp_out` via `to_cpp_out(out_ports)` so untouched actuator ports are latched.
+ */
+TEST(CAbiZeroAlloc, TimeTriggerOmittedFromDispatchersAndOutPortsLatched) {
+    FsmIr ir;
+    ir.name = "TimedAbi";
+    ir.initial_state = "Waiting";
+    ir.package = "timed_pkg";
+    ir.add_port(PortDefinition("pwm", DataType::int32(), PortDirection::Out));
+    ir.add_state("Waiting");
+    ir.add_state("Done");
+    ir.add_signal(SignalDefinition("after_100ms"));
+    ir.add_signal(SignalDefinition("EvPing"));
+
+    TransitionEdge t("Waiting", "Done", "after_100ms");
+    t.trigger = TimeTrigger(TimeTriggerKind::After, 100, TimeUnit::Milliseconds);
+    ir.add_transition(t);
+
+    GeneratorOptions opts;
+    opts.standalone = true;
+    const auto c_bundle = CAbiGenerator::generate(ir, opts, "timed_abi.hpp", "timed_abi_c.h");
+
+    EXPECT_EQ(c_bundle.header.find("dispatch_after_100ms"), std::string::npos);
+    EXPECT_EQ(c_bundle.source.find("dispatch_after_100ms"), std::string::npos);
+    EXPECT_NE(c_bundle.source.find("to_cpp_out(out_ports)"), std::string::npos);
+}
+
+/**
+ * @brief CAbiGenerator exposes emitted SignalEmitOp outbox fields in `<prefix>_out_ports_t`
+ * and populates them in `from_cpp_out(...)`.
+ */
+TEST(CAbiZeroAllocTest, EmittedSignalOutbox_ExposedAndPopulatedInCAbi) {
+    FsmIr ir;
+    ir.name = "EmitCabi";
+    ir.initial_state = "Idle";
+    ir.add_state("Idle");
+    ir.add_state("Alarm");
+    ir.add_signal(SignalDefinition("EvTrip"));
+    ir.add_signal(SignalDefinition("EvAlert"));
+
+    ActionSignature act("send_alert");
+    SignalEmitOp emit_op;
+    emit_op.signal_name = "EvAlert";
+    act.instructions.emplace_back(emit_op, "emit EvAlert");
+    ir.add_transition(TransitionEdge("Idle", "Alarm", "EvTrip", std::nullopt, std::move(act)));
+
+    GeneratorOptions opts;
+    opts.standalone = true;
+    const auto c_bundle = CAbiGenerator::generate(ir, opts, "emit_cabi.hpp", "emit_cabi_c.h");
+
+    EXPECT_NE(c_bundle.header.find("EMIT_CABI_OUT_EV_ALERT"), std::string::npos) << c_bundle.header;
+    EXPECT_NE(c_bundle.header.find("outbox[EMIT_CABI_MAX_OUTBOX]"), std::string::npos) << c_bundle.header;
+    EXPECT_NE(c_bundle.header.find("size_t outbox_count;"), std::string::npos) << c_bundle.header;
+    EXPECT_NE(c_bundle.source.find("out_ports->outbox_count = n_out;"), std::string::npos) << c_bundle.source;
+}

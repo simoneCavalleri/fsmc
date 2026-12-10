@@ -373,7 +373,7 @@ TEST(MermaidSerializerTest, ParallelStateOmitsInitialSubstateAndRoundtripsThreeR
 }
 
 /**
- * @brief Regression: Mermaid composite state headers with quoted display alias (`state "Label" as Comp {`)
+ * @brief Mermaid composite state headers with quoted display alias (`state "Label" as Comp {`)
  * preserve hierarchy and initial substate without overwriting root `initial_state`.
  * @scenario Parse `[*] --> Comp` with `state "Composite Label" as Comp { [*] --> Sub1 }`.
  * @expected `ir.initial_state == "Comp"`, `Comp->is_composite == true`, `Comp->initial_sub_state == "Sub1"`,
@@ -404,7 +404,7 @@ Comp --> Done : Finish
 }
 
 /**
- * @brief Regression: `MermaidSerializer` emits `%% @fsm:port` directives so `in`/`out` ports survive
+ * @brief `MermaidSerializer` emits `%% @fsm:port` directives so `in`/`out` ports survive
  * Mermaid roundtrips.
  * @scenario Serialize an `FsmIr` with `in` and `out` ports to Mermaid, then re-parse with `MermaidParser`.
  * @expected Both ports (`temp_in`, `alarm_out`) are preserved with their types and directions.
@@ -434,7 +434,7 @@ TEST(MermaidParser, Ports_RoundtripThroughDirectives) {
 }
 
 /**
- * @brief Regression: Mermaid standalone `[H]` / `[H*]` history target inside a composite state
+ * @brief Mermaid standalone `[H]` / `[H*]` history target inside a composite state
  * resolves to the enclosing composite state instead of failing with "invalid source or target state".
  * @scenario Parse Mermaid composite state `Comp` with `Sub2 --> [H*] : Back`.
  * @expected Transition targets `Comp`, `Comp->has_history == true`, and `Comp->has_deep_history == true`.
@@ -463,7 +463,7 @@ TEST(MermaidParser, StandaloneHistoryTargetInsideComposite_ResolvesToParent) {
 }
 
 /**
- * @brief Regression: `MermaidParser` reconstructs `TimeTrigger` when parsing `after_<N>ms` /
+ * @brief `MermaidParser` reconstructs `TimeTrigger` when parsing `after_<N>ms` /
  * `every_<N>ms` transition labels emitted by `MermaidSerializer`.
  * @scenario Parse Mermaid with `Busy --> Idle : after_100ms`.
  * @expected Transition has a `TimeTrigger` with `duration_in_ms() == 100`.
@@ -484,7 +484,7 @@ TEST(MermaidParser, TimeTriggerEventLabel_PopulatesTimeTrigger) {
 }
 
 /**
- * @brief Regression: `MermaidSerializer` emits `State : Event / Action` for
+ * @brief `MermaidSerializer` emits `State : Event / Action` for
  * `TransitionEdgeKind::Internal` transitions so `MermaidParser` preserves `Internal` kind across roundtrips.
  * @scenario Serialize an internal transition `Busy --Ping--> Busy` to Mermaid and re-parse.
  * @expected Re-parsed transition has `kind == TransitionEdgeKind::Internal`.
@@ -510,7 +510,7 @@ TEST(MermaidParser, InternalTransition_PreservedAcrossSerializerRoundtrip) {
 }
 
 /**
- * @brief Regression: `MermaidSerializer` emits `%% @fsm:state` directives for `traceability_reqs`
+ * @brief `MermaidSerializer` emits `%% @fsm:state` directives for `traceability_reqs`
  * and `time_invariant` on both leaf and composite states so `MermaidParser` preserves them across roundtrips.
  * @scenario Serialize an FSM with leaf state `Idle` (`REQ_001`) and composite `Active` (`500[ms]`), then re-parse.
  * @expected Re-parsed `Idle` has `traceability_reqs == {"REQ_001"}` and `Active` has `time_invariant == "500[ms]"`.
@@ -546,7 +546,7 @@ TEST(MermaidParser, StateReqsAndTimeInvariant_PreservedAcrossSerializerRoundtrip
 }
 
 /**
- * @brief Regression: `MermaidSerializer` emits `when(<expr>)` for `ChangeTrigger` transitions
+ * @brief `MermaidSerializer` emits `when(<expr>)` for `ChangeTrigger` transitions
  * so `MermaidParser` preserves `ChangeTrigger` across roundtrips.
  * @scenario Serialize a transition with `ChangeTrigger("count > 5")` to Mermaid and re-parse.
  * @expected Serialized Mermaid contains `when(count > 5)` and re-parsed transition holds `ChangeTrigger`.
@@ -575,7 +575,7 @@ TEST(MermaidParser, ChangeTrigger_PreservedAcrossSerializerRoundtrip) {
 }
 
 /**
- * @brief Regression: `MermaidSerializer` and `MermaidParser` preserve `TransitionEdgeKind::Local`
+ * @brief `MermaidSerializer` and `MermaidParser` preserve `TransitionEdgeKind::Local`
  * via `%% @fsm:local` directives.
  * @scenario Serialize a composite FSM with a local transition and an external transition to Mermaid and re-parse.
  * @expected Re-parsed local transition has `kind == TransitionEdgeKind::Local`; external remains `External`.
@@ -625,6 +625,178 @@ TEST(MermaidParser, LocalTransition_PreservedAcrossSerializerRoundtrip) {
     }
     EXPECT_TRUE(found_local);
     EXPECT_TRUE(found_external);
+}
+
+/**
+ * @brief Test Intent: Verify explicitly declared composite substates retain pinned parent_state across outer
+ * cross-boundary transitions after hierarchy normalization.
+ */
+TEST(MermaidParserTest, CompositeHierarchy_PreservesPinnedParentOnOuterTransitions) {
+    const std::string mmd = R"(
+stateDiagram-v2
+    [*] --> Operational
+    state Operational {
+        [*] --> Machining
+        state Machining {
+            [*] --> Roughing
+            Roughing --> Finishing : Next
+        }
+        Machining --> Standby : Done
+    }
+    Operational --> EStop : EStopCmd
+)";
+    FsmIr ir;
+    fsm::diagnostic::DiagnosticEngine diag;
+    MermaidParser parser;
+    ASSERT_TRUE(parser.parse(mmd, ir, diag)) << diag.render_to_string();
+    ir.normalize_hierarchy();
+
+    const auto* mach = ir.find_state("Machining");
+    ASSERT_NE(mach, nullptr);
+    EXPECT_EQ(mach->parent_state, "Operational");
+}
+
+/**
+ * @brief Mermaid parses `after(500ms)` / `every(100ms)` as `TimeTrigger`
+ * and records `parse_warnings` for unrecognized `@fsm:...` directives.
+ */
+TEST(MermaidParserTest, TimeTriggerCallSyntaxAndUnknownDirectiveWarning) {
+    const std::string mmd = R"(
+stateDiagram-v2
+    %% @fsm:bogus_dir x=1
+    [*] --> Wait
+    Wait --> Done : after(500ms)
+    Done --> Done : every(100ms)
+)";
+    FsmIr ir;
+    fsm::diagnostic::DiagnosticEngine diag;
+    MermaidParser parser;
+    ASSERT_TRUE(parser.parse(mmd, ir, diag)) << diag.render_to_string();
+    ASSERT_EQ(ir.transitions.size(), 2u);
+    ASSERT_TRUE(std::holds_alternative<TimeTrigger>(ir.transitions[0].trigger));
+    EXPECT_EQ(std::get<TimeTrigger>(ir.transitions[0].trigger).duration_in_ms(), 500U);
+    ASSERT_TRUE(std::holds_alternative<TimeTrigger>(ir.transitions[1].trigger));
+    EXPECT_EQ(std::get<TimeTrigger>(ir.transitions[1].trigger).kind, TimeTriggerKind::Every);
+    EXPECT_EQ(std::get<TimeTrigger>(ir.transitions[1].trigger).duration_in_ms(), 100U);
+    ASSERT_FALSE(ir.parse_warnings.empty());
+    EXPECT_NE(ir.parse_warnings[0].find("bogus_dir"), std::string::npos);
+}
+
+/**
+ * @brief Mermaid parses `state Login <<submachine:AuthSub>>` into `StateNode::submachine`.
+ */
+TEST(MermaidParserTest, SubmachineStereotype_PopulatesSubmachineRef) {
+    const std::string mmd = R"(
+stateDiagram-v2
+    [*] --> Idle
+    state Login <<submachine:AuthSub>>
+    Idle --> Login : EvStart
+)";
+    FsmIr ir;
+    fsm::diagnostic::DiagnosticEngine diag;
+    MermaidParser parser;
+    ASSERT_TRUE(parser.parse(mmd, ir, diag)) << diag.render_to_string();
+    const StateNode* login = ir.find_state("Login");
+    ASSERT_NE(login, nullptr);
+    ASSERT_TRUE(login->submachine.has_value());
+    EXPECT_EQ(login->submachine->fsm_name, "AuthSub");
+}
+
+/**
+ * @brief Cross-boundary transition inside an intermediate composite state must not
+ * duplicate already-declared nested leaf StateNodes in Mermaid.
+ */
+TEST(MermaidParserTest, NestedCompositeCrossBoundaryTransition_NoDuplicateStates) {
+    const std::string mmd = R"(
+stateDiagram-v2
+    [*] --> Outer
+    state Outer {
+        [*] --> Mid1
+        state Mid1 {
+            [*] --> Leaf1
+            state Leaf1
+        }
+        state Mid2 {
+            [*] --> Leaf3
+            state Leaf3
+            state Leaf4
+        }
+        Leaf1 --> Leaf4 : EvJump
+    }
+)";
+    FsmIr ir;
+    fsm::diagnostic::DiagnosticEngine diag;
+    MermaidParser parser;
+    ASSERT_TRUE(parser.parse(mmd, ir, diag)) << diag.render_to_string();
+
+    std::size_t leaf1_count = 0;
+    std::size_t leaf4_count = 0;
+    for (const auto& s : ir.states) {
+        if (s.name == "Leaf1") {
+            ++leaf1_count;
+            EXPECT_EQ(s.parent_state, "Mid1");
+        } else if (s.name == "Leaf4") {
+            ++leaf4_count;
+            EXPECT_EQ(s.parent_state, "Mid2");
+        }
+    }
+    EXPECT_EQ(leaf1_count, 1U);
+    EXPECT_EQ(leaf4_count, 1U);
+}
+
+/**
+ * @brief Mermaid `Active : do / ticks = ticks + 1` populates `StateNode::do_activity_action`.
+ */
+TEST(MermaidParserTest, DoActivityAssignment_PopulatesDoActivityAction) {
+    const std::string mmd = R"(
+stateDiagram-v2
+    %% @fsm:var ticks : int32_t = 0
+    [*] --> Active
+    Active : do / ticks = ticks + 1
+)";
+    FsmIr ir;
+    fsm::diagnostic::DiagnosticEngine diag;
+    MermaidParser parser;
+    ASSERT_TRUE(parser.parse(mmd, ir, diag)) << diag.render_to_string();
+    const StateNode* active = ir.find_state("Active");
+    ASSERT_NE(active, nullptr);
+    ASSERT_TRUE(active->do_activity_action.has_value());
+    ASSERT_EQ(active->do_activity_action->assignments.size(), 1U);
+    EXPECT_EQ(active->do_activity_action->assignments[0].target.name, "ticks");
+}
+
+/**
+ * @brief Mermaid accepts space-separated `%% @fsm:name Foo` without warning and parses
+ * EFSM `entry / ...` / `exit / ...` assignments inside `note right of CompositeState : ...`.
+ */
+TEST(MermaidParserTest, SpaceSeparatedNameDirectiveAndCompositeNoteActions_ParsedCleanly) {
+    const std::string mmd = R"(
+%% @fsm:name SemRt
+stateDiagram-v2
+%% @fsm:var name=cnt type=int32 init=0
+    [*] --> Idle
+    state Idle
+    state Working {
+        [*] --> Step1
+        state Step1
+    }
+    note right of Working : entry / cnt = cnt + 1, exit / cnt = cnt + 10
+    Idle --> Working : EvStart
+)";
+    FsmIr ir;
+    fsm::diagnostic::DiagnosticEngine diag;
+    MermaidParser parser;
+    ASSERT_TRUE(parser.parse(mmd, ir, diag)) << diag.render_to_string();
+    EXPECT_EQ(ir.name, "SemRt");
+    EXPECT_TRUE(ir.parse_warnings.empty());
+    const StateNode* working = ir.find_state("Working");
+    ASSERT_NE(working, nullptr);
+    ASSERT_EQ(working->entry_actions.size(), 1U);
+    ASSERT_EQ(working->entry_actions[0].assignments.size(), 1U);
+    EXPECT_EQ(working->entry_actions[0].assignments[0].target.name, "cnt");
+    ASSERT_EQ(working->exit_actions.size(), 1U);
+    ASSERT_EQ(working->exit_actions[0].assignments.size(), 1U);
+    EXPECT_EQ(working->exit_actions[0].assignments[0].target.name, "cnt");
 }
 
 }  // namespace

@@ -8,7 +8,7 @@ Because visual diagram languages lack native constructs for strongly typed I/O p
 2. **External Companion Sidecar Manifests** (`.fsm.yaml` or `.fsm.json`) supplied via `--sidecar` / emitted via `--emit-sidecar`.
 
 !!! warning "Diagram Code Generation Guardrail (`--allow-diagram`)"
-    By default, compiling a visual diagram (`.puml`, `.mmd`, `.dot`) directly to C++ is blocked unless you pass `--allow-diagram` (or `--allow-diagram-codegen`). Format transpilation (`--export`) and verification (`--verify`) work without extra flags.
+    By default, compiling a visual diagram (`.puml`, `.mmd`, `.dot`) directly to C++ is blocked unless you pass `--allow-diagram`. Format transpilation (`-e <fmt>`) and verification (`--verify`) work without extra flags.
 
 ---
 
@@ -62,8 +62,10 @@ Standard diagram notations cannot natively declare hardware I/O ports, typed reg
 | **PlantUML** | `' @fsm:...` | `' @fsm:port name=voltage type=float dir=in min=0.0 max=24.0` |
 | **Mermaid** | `%% @fsm:...` | `%% @fsm:var name=retry_count type=uint32_t init=0 min=0 max=5` |
 | **Graphviz DOT** | `// @fsm:...` | `// @fsm:signal EvPacketRecv{uint32_t len} validator="len > 0"` |
-| **W3C SCXML** | `<!-- @fsm:... -->` | `<!-- @fsm:property name=SafeLand formula="G (LowBat -> F Landed)" -->` |
-| **SysML v2** | `// @fsm:...` | `// @fsm:property name=SafeLand formula="G (LowBat -> F Landed)"` |
+| **W3C SCXML** | `<!-- @fsm:... -->` | `<!-- @fsm:property name=SafeLand ltl="G (LowBat -> F Landed)" -->` |
+| **Stateflow / XMI** | `<!-- @fsm:... -->` | `<!-- @fsm:enum Mode : uint8_t { Off = 0, On = 1 } -->` |
+
+> **Note:** OMG SysML v2.0 uses native KerML/SysML v2 `metadata def` annotations (`@Priority`, `@Deferred`, `@TemporalProperty`) and `assert constraint` blocks rather than `@fsm:*` comments.
 
 ---
 
@@ -287,7 +289,7 @@ The following example demonstrates how directives enable a PlantUML diagram to g
 
 ---
 
-## 5. Compilation Guardrails (`--allow-diagram-codegen`)
+## 5. Compilation Guardrails (`--allow-diagram`)
 
 When compiling visual diagrams directly into C++ header files, `fsmc` applies a safety guardrail by default to avoid unintended code generation from rough whiteboard sketches:
 
@@ -296,13 +298,13 @@ When compiling visual diagrams directly into C++ header files, `fsmc` applies a 
 fsmc -i architecture.mmd -o architecture_fsm.hpp
 # Output:
 # [ERROR] Direct code generation blocked: 'architecture.mmd' is a visual diagram format (Mermaid).
-# Pass '--allow-diagram-codegen' to allow heuristic code generation, or use '--verify' / '--export <fmt>'.
+# Pass '--sidecar <manifest.yaml>' or '--allow-diagram' to allow heuristic code generation, or use '--check' / '--verify' / '-e <fmt>'.
 
 # Compiling with explicit guardrail flag:
-fsmc -i uav_control.puml -o uav_fsm.hpp --allow-diagram-codegen
+fsmc -i uav_control.puml -o uav_fsm.hpp --allow-diagram
 ```
 
-Transpilation between diagram formats (e.g. `--export mermaid`, `--export scxml`, `--export smv`) does not require the flag and operates directly on any diagram input.
+Transpilation between diagram formats (e.g. `-e mermaid`, `-e scxml`, `-e smv`) does not require the flag and operates directly on any diagram input.
 
 ---
 
@@ -314,7 +316,7 @@ When working with visual diagrams where embedding directives directly inside the
 Attach an external YAML or JSON manifest providing typed ports, registers, invariants, and formal properties to an informal diagram:
 
 ```bash
-fsmc -i flight_control.puml -s flight_control.fsm.yaml -o flight_fsm.hpp --allow-diagram-codegen
+fsmc -i flight_control.puml -s flight_control.fsm.yaml -o flight_fsm.hpp --allow-diagram
 ```
 
 Example companion sidecar (`flight_control.fsm.yaml`):

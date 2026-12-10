@@ -185,7 +185,7 @@ std::string emit_c99_header(const C99EmitPlan& plan) {
     }
     hdr << "} " << ctx.prefix << "_registers_t;\n\n";
 
-    // Services callback table
+    // Services & symbolic guard callback table
     if (has_typed_services) {
         hdr << "typedef struct {\n";
         hdr << "    void* user_data;\n";
@@ -206,7 +206,39 @@ std::string emit_c99_header(const C99EmitPlan& plan) {
             }
             hdr << ");\n";
         }
+        for (const auto& gname : ctx.guard_callbacks_ordered) {
+            hdr << "    bool (*" << sanitize_c_ident(gname) << ")(void* user_data);\n";
+        }
         hdr << "} " << ctx.prefix << "_services_t;\n\n";
+    }
+
+    // Static zero-heap deferred event queue types (only when model uses deferred events)
+    if (plan.has_deferred) {
+        hdr << "#define " << ctx.upper_prefix << "_MAX_DEFERRED 16U\n\n";
+        hdr << "typedef enum {\n";
+        hdr << "    " << ctx.upper_prefix << "_EV_NONE = 0";
+        for (std::size_t i = 0; i < events.size(); ++i) {
+            hdr << ",\n    " << ctx.upper_prefix << "_EV_" << to_upper_ascii(to_snake_case(events[i].name)) << " = "
+                << (i + 1U);
+        }
+        hdr << "\n} " << ctx.prefix << "_event_tag_t;\n\n";
+
+        hdr << "typedef struct {\n";
+        hdr << "    " << ctx.prefix << "_event_tag_t tag;\n";
+        for (const auto& sig : events) {
+            if (!sig.attributes.empty()) {
+                hdr << "    struct {\n";
+                for (const auto& attr : sig.attributes) {
+                    std::string ct;
+                    bool is_st = false;
+                    if (map_type_to_c99(attr.type, ctx, ct, is_st)) {
+                        hdr << "        " << ct << " " << sanitize_c_ident(attr.name) << ";\n";
+                    }
+                }
+                hdr << "    } " << to_snake_case(sig.name) << ";\n";
+            }
+        }
+        hdr << "} " << ctx.prefix << "_deferred_event_t;\n\n";
     }
 
     // Transparent zero-heap FSM instance struct
@@ -214,13 +246,30 @@ std::string emit_c99_header(const C99EmitPlan& plan) {
     hdr << "    " << ctx.prefix << "_state_t state;\n";
     hdr << "    " << ctx.prefix << "_registers_t regs;\n";
     hdr << "    uint64_t state_elapsed_ms;\n";
+    if (ctx.has_composite_timers) {
+        hdr << "    uint64_t composite_elapsed_ms[" << ctx.upper_prefix << "_STATE_COUNT];\n";
+    }
+    if (!ctx.ortho_components.empty()) {
+        hdr << "    uint64_t ortho_elapsed_ms[" << ctx.ortho_components.size() << "U];\n";
+    }
+    hdr << "    bool invariant_violated;\n";
     if (has_typed_services) {
         hdr << "    " << ctx.prefix << "_services_t services;\n";
+    }
+    if (plan.has_deferred) {
+        hdr << "    " << ctx.prefix << "_deferred_event_t deferred_queue[" << ctx.upper_prefix << "_MAX_DEFERRED];\n";
+        hdr << "    size_t deferred_count;\n";
+        hdr << "    bool recalling_deferred;\n";
+    }
+    if (!ctx.internal_emitted_signals.empty()) {
+        hdr << "    bool draining_internal;\n";
     }
     hdr << "} " << ctx.prefix << "_fsm_t;\n\n";
 
     // Public C99 API
     hdr << "void " << ctx.prefix << "_init(" << ctx.prefix << "_fsm_t* fsm);\n";
+    hdr << "void " << ctx.prefix << "_init_with_ports(" << ctx.prefix << "_fsm_t* fsm, const " << ctx.prefix
+        << "_in_ports_t* in_ports, " << ctx.prefix << "_out_ports_t* out_ports);\n";
     if (has_typed_services) {
         hdr << "void " << ctx.prefix << "_init_with_services(" << ctx.prefix << "_fsm_t* fsm, const " << ctx.prefix
             << "_services_t* services);\n";
@@ -229,6 +278,7 @@ std::string emit_c99_header(const C99EmitPlan& plan) {
     hdr << ctx.prefix << "_state_t " << ctx.prefix << "_current_state(const " << ctx.prefix << "_fsm_t* fsm);\n";
     hdr << "const char* " << ctx.prefix << "_state_name(" << ctx.prefix << "_state_t state);\n";
     hdr << "const char* " << ctx.prefix << "_ir_sha256(void);\n";
+    hdr << "bool " << ctx.prefix << "_has_invariant_violation(const " << ctx.prefix << "_fsm_t* fsm);\n";
     hdr << ctx.prefix << "_status_t " << ctx.prefix << "_step(" << ctx.prefix << "_fsm_t* fsm, const " << ctx.prefix
         << "_in_ports_t* in_ports, " << ctx.prefix << "_out_ports_t* out_ports);\n";
     hdr << ctx.prefix << "_status_t " << ctx.prefix << "_tick(" << ctx.prefix

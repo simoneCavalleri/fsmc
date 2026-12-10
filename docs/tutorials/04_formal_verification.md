@@ -9,7 +9,7 @@ In safety-critical systems (aerospace, automotive, medical devices, robotics), `
 - Specifying and checking temporal logic properties (**LTL** and **CTL**).
 - Performing **EFSM Interval Analysis** to validate numeric variable ranges and detect unreachable guard branches.
 - Generating the **Requirement Traceability Matrix (RTM)** for verification and design assurance audits.
-- Replaying event traces directly on `FsmIr` (`--simulate --trace`) and exporting violated properties as GoogleTest C++ cases (`--export-cex-gtest`).
+- Replaying event traces directly on `FsmIr` (`--simulate --trace`) and exporting violated properties as GoogleTest C++ cases (`--cex-gtest`).
 
 ---
 
@@ -40,7 +40,7 @@ fsmc -i flight_controller.sysml --verify --ltl "G !(Ascending && Emergency)"
 fsmc -i flight_controller.sysml --verify --ctl "EF Emergency"
 
 # Export to nuXmv SMV logic for external symbolic verification
-fsmc -i flight_controller.sysml --export smv -o flight_controller.smv
+fsmc -i flight_controller.sysml -e smv -o flight_controller.smv
 nuXmv flight_controller.smv
 ```
 
@@ -81,13 +81,30 @@ In formal verification, properties describe how systems behave over time:
 
 ### Embedding Properties in Models
 
-Attach formal properties directly inside SysML v2 models using `// @fsm:property` directives (or native `assert property` blocks):
+Attach formal properties inside SysML v2 models using `assert constraint` blocks for synchronous state invariants and `@<Name> : TemporalProperty { ... }` (`metadata def`) for multi-state LTL/CTL properties:
 
 ```sysml
-// @fsm:property name=PropSafety kind=Safety formula="G !(Ascending && Emergency)" req="REQ_FLIGHT_041"
-// @fsm:property name=PropReachable kind=Reachability formula="F Cruising" req="REQ_FLIGHT_042"
+private import ScalarValues::*;
+
+metadata def TemporalProperty {
+    attribute kind : String;
+    attribute formula : String;
+    attribute req : String[0..1];
+}
+
 state def FlightController {
-    in port battery_pct : Integer { assert constraint { self >= 0 and self <= 100; } }
+    @PropSafety : TemporalProperty {
+        kind = "Safety";
+        formula = "G !(Ascending && Emergency)";
+        req = "REQ_FLIGHT_041";
+    }
+    @PropReachable : TemporalProperty {
+        kind = "Reachability";
+        formula = "F Cruising";
+        req = "REQ_FLIGHT_042";
+    }
+
+    in battery_pct : Integer { assert constraint { battery_pct >= 0 and battery_pct <= 100 } }
 
     entry; then Booting;
     state Booting;
@@ -100,7 +117,7 @@ state def FlightController {
 }
 ```
 
-When you run `fsmc --verify` (or export to nuXmv with `--export smv`), `fsmc` translates the statechart into a Kripke structure and checks that the formula holds across all reachable execution traces.
+When you run `fsmc --verify` (or export to nuXmv with `-e smv`), `fsmc` translates the statechart into a Kripke structure and checks that the formula holds across all reachable execution traces.
 
 ---
 
@@ -109,18 +126,18 @@ When you run `fsmc --verify` (or export to nuXmv with `--export smv`), `fsmc` tr
 When models define constrained input ports or registers, `fsmc` performs forward abstract interpretation over interval lattices `[min, max]`:
 
 ```sysml
-in port battery_pct : Integer { assert constraint { self >= 0 and self <= 100; } }
+in battery_pct : Integer { assert constraint { battery_pct >= 0 and battery_pct <= 100 } }
 
 transition t_low
     first Cruising
     accept LowBatteryWarning
-    if in.battery_pct < 20
+    if battery_pct < 20
     then Emergency;
 
 transition t_impossible
     first Cruising
     accept LowBatteryWarning
-    if in.battery_pct > 120  // <-- triggers W_EFSM_UNSATISFIABLE_GUARD
+    if battery_pct > 120  // <-- triggers W_EFSM_UNSATISFIABLE_GUARD
     then Emergency;
 ```
 
@@ -142,7 +159,7 @@ state Ascending {
 }
 ```
 
-Run `fsmc -i flight_controller.sysml -o flight_controller.hpp --req-audit --rtm audit_report.md --rtm-format markdown` to print the audit summary and generate the Requirement Traceability Matrix:
+Run `fsmc -i flight_controller.sysml -o flight_controller.hpp --req-audit --rtm=audit_report.md --rtm-format markdown` to print the audit summary and generate the Requirement Traceability Matrix:
 
 | Requirement ID | Description | Covered States | Covered Transitions | Formal Properties | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -188,17 +205,17 @@ fsmc -i flight_controller.sysml --simulate --trace events.json
 
 Notice how `STEP 1` (`target_alt=50`) is automatically rejected before guard evaluation because it violates the signal payload validator (`>= 100`).
 
-### Exporting Counterexamples to GoogleTest (`--export-cex-gtest`)
+### Exporting Counterexamples to GoogleTest (`--cex-gtest`)
 
-When `--verify` detects a temporal property violation, `--export-cex-gtest` writes a compilable GoogleTest regression test reproducing the exact counterexample trace:
+When `--verify` detects a temporal property violation, `--cex-gtest` writes a compilable GoogleTest regression test reproducing the exact counterexample trace:
 
 ```bash
-fsmc -i flight_controller.sysml --verify --ltl "G !Emergency" --export-cex-gtest flight_cex_test.cpp
+fsmc -i flight_controller.sysml --verify --ltl "G !Emergency" --cex-gtest flight_cex_test.cpp
 ```
 
 **Generated `flight_cex_test.cpp`:**
 ```cpp
-// Auto-generated by fsmc --export-cex-gtest
+// Auto-generated by fsmc --cex-gtest
 #include <gtest/gtest.h>
 #include "FlightController_fsm.hpp"
 

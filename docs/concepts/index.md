@@ -53,4 +53,4 @@ flowchart TD
 1. **`InPorts`**: Read-only input variables sampled at the start of a machine cycle. Ports can specify compile-time contracts (`assert constraint { self >= min and self <= max; }`) evaluated before transition dispatch.
 2. **`OutPorts`**: Single-assignment output fields written by action effects. Enforces the Read-Execute-Write latching pattern to prevent torn-reads across concurrent tasks.
 3. **`Registers`**: Internal persistent datapath variables with $z^{-1}$ delay semantics. Registers retain state across consecutive cycles without leaking into external interfaces.
-4. **`Services`**: External side-effect interfaces (hardware drivers, network sockets, OS primitives) injected into the state machine via pure abstract interfaces.
+4. **`Services`**: External side-effect interfaces (hardware drivers, network sockets, OS primitives) injected into the state machine through a zero-vtable `ServicesContract<Srv>` template (C++17) or a `<prefix>_services_t` function-pointer callback table (Pure-C99).

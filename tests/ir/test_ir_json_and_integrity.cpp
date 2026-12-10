@@ -224,4 +224,123 @@ TEST(IrJsonAndIntegrityTest, SchemaFileAndPassRegistryPresence) {
     EXPECT_NE(ss.str().find("\"ir_schema_version\""), std::string::npos);
 }
 
+/**
+ * @brief Verify FsmIrDeserializer preserves entry_actions and deferred_events in array-form `states`,
+ *        and resolves XState v5 `#MachineId.Parent.Child` absolute targets and `reenter: false` local transitions.
+ */
+TEST(IrJsonAndIntegrityTest, JsonDeserializer_ArrayStatesAndXStateV5Targets) {
+    const std::string arr_json = R"({
+        "ir_schema_version": "1.0",
+        "name": "ArrStates",
+        "initial_state": "Busy",
+        "states": [
+            {
+                "name": "Busy",
+                "entry_actions": [{"name": "on_busy"}],
+                "deferred_events": ["Work"]
+            },
+            {"name": "Done"}
+        ],
+        "transitions": [{"source": "Busy", "target": "Done", "event": "Finish"}]
+    })";
+    FsmIr ir;
+    std::string err;
+    ASSERT_TRUE(FsmIrDeserializer::deserialize_json(arr_json, ir, err)) << err;
+    const auto* busy = ir.find_state("Busy");
+    ASSERT_NE(busy, nullptr);
+    ASSERT_EQ(busy->entry_actions.size(), 1U);
+    EXPECT_EQ(busy->entry_actions[0].name, "on_busy");
+    EXPECT_EQ(busy->deferred_events, (std::vector<std::string>{"Work"}));
+
+    const std::string xstate_json = R"({
+        "id": "Traffic",
+        "initial": "Active",
+        "states": {
+            "Active": {
+                "initial": "Green",
+                "on": {
+                    "Reset": {"target": "#Traffic.Active.Green", "reenter": false}
+                },
+                "states": {
+                    "Green": {},
+                    "Yellow": {}
+                }
+            }
+        }
+    })";
+    FsmIr xs_ir;
+    ASSERT_TRUE(FsmIrDeserializer::deserialize_json(xstate_json, xs_ir, err)) << err;
+    ASSERT_EQ(xs_ir.transitions.size(), 1U);
+    EXPECT_EQ(xs_ir.transitions[0].target, "Green");
+    EXPECT_EQ(xs_ir.transitions[0].kind, TransitionEdgeKind::Local);
+}
+
+/**
+ * @brief FsmIrDeserializer rehydrates XState v5 top-level `meta.ports` and
+ * `meta.actions` so EFSM port directions and action assignments survive XState roundtrips.
+ */
+TEST(FsmIrJsonTest, XStateTopLevelMeta_RehydratesPortsAndActionAssignments) {
+    const std::string xs_json = R"({
+        "id": "ThermalCtrl",
+        "initial": "Off",
+        "context": { "trips": 0, "temp": 0, "fan_on": false },
+        "states": {
+            "Off": {
+                "on": {
+                    "EvSample": { "target": "Cooling", "guard": "temp > 70", "actions": "bump_trips" }
+                }
+            },
+            "Cooling": {}
+        },
+        "meta": {
+            "ports": [
+                { "name": "temp", "direction": "in", "type": "int32", "default": "0" },
+                { "name": "fan_on", "direction": "out", "type": "bool", "default": "false" }
+            ],
+            "actions": {
+                "bump_trips": ["trips = trips + 1", "fan_on = true"]
+            }
+        }
+    })";
+
+    FsmIr ir;
+    std::string err;
+    ASSERT_TRUE(FsmIrDeserializer::deserialize_json(xs_json, ir, err)) << err;
+    ASSERT_NE(ir.find_port("temp"), nullptr);
+    EXPECT_TRUE(ir.find_port("temp")->is_in());
+    ASSERT_NE(ir.find_port("fan_on"), nullptr);
+    EXPECT_TRUE(ir.find_port("fan_on")->is_out());
+    EXPECT_EQ(ir.find_variable("temp"), nullptr);
+    EXPECT_NE(ir.find_variable("trips"), nullptr);
+
+    ASSERT_EQ(ir.transitions.size(), 1U);
+    ASSERT_TRUE(ir.transitions[0].transition_action.has_value());
+    ASSERT_EQ(ir.transitions[0].transition_action->assignments.size(), 2U);
+    EXPECT_EQ(ir.transitions[0].transition_action->assignments[0].target.name, "trips");
+    EXPECT_EQ(ir.transitions[0].transition_action->assignments[1].target.scope, LValueScope::OutPort);
+}
+
+/**
+ * @brief FsmIrSerializer and FsmIrDeserializer preserve StateNode::orthogonal_components
+ * across IR JSON roundtrips so formal verification remains sound after fsm-opt serialization.
+ */
+TEST(IrJsonAndIntegrityTest, OrthogonalComponents_PreservedAcrossIrJsonRoundtrip) {
+    FsmIr orig;
+    orig.name = "OrthoJsonRt";
+    orig.initial_state = "Working_R1A_R2A";
+    StateNode prod("Working_R1A_R2A");
+    prod.orthogonal_components = {"R1A", "R1", "R2A", "R2"};
+    orig.add_state(std::move(prod));
+
+    const std::string json = FsmIrSerializer::serialize_json(orig);
+    EXPECT_NE(json.find("\"orthogonal_components\""), std::string::npos);
+
+    FsmIr parsed;
+    std::string err;
+    ASSERT_TRUE(FsmIrDeserializer::deserialize_json(json, parsed, err)) << err;
+    const StateNode* p = parsed.find_state("Working_R1A_R2A");
+    ASSERT_NE(p, nullptr);
+    EXPECT_EQ(p->orthogonal_components, (std::vector<std::string>{"R1A", "R1", "R2A", "R2"}));
+}
+
 }  // namespace

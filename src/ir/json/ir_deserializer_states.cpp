@@ -7,8 +7,13 @@ namespace fsm::ir::json_detail {
 
 void parse_states_object(const JsonValue& states_obj, FsmIr& model, const std::string& current_parent) {
     for (std::size_t i = 0; i < states_obj.obj_keys.size(); ++i) {
-        const auto& state_key = states_obj.obj_keys[i];
-        const auto& state_data = states_obj.obj_values[i];
+        parse_single_state_entry(states_obj.obj_keys[i], states_obj.obj_values[i], model, current_parent);
+    }
+}
+
+void parse_single_state_entry(const std::string& state_key, const JsonValue& state_data, FsmIr& model,
+                              const std::string& current_parent) {
+    {
         const std::string state_name = sanitize_identifier(state_key);
         auto& node = model.add_state(state_name, current_parent);
         node.parent_state = current_parent;
@@ -24,7 +29,7 @@ void parse_states_object(const JsonValue& states_obj, FsmIr& model, const std::s
         }
 
         if (!state_data.is_object()) {
-            continue;
+            return;
         }
 
         auto* curr = model.find_state_mut(state_name);
@@ -44,6 +49,16 @@ void parse_states_object(const JsonValue& states_obj, FsmIr& model, const std::s
             if (const auto* pp = state_data.get_child("pinned_parent")) {
                 if (pp->type == JsonType::Bool) {
                     curr->pinned_parent = pp->bool_val;
+                }
+            }
+            if (const auto* oc = state_data.get_child("orthogonal_components")) {
+                if (oc->type == JsonType::Array) {
+                    curr->orthogonal_components.clear();
+                    for (const auto& item : oc->arr_val) {
+                        if (item.type == JsonType::String && !item.str_val.empty()) {
+                            curr->orthogonal_components.push_back(item.str_val);
+                        }
+                    }
                 }
             }
         }
@@ -199,14 +214,36 @@ void parse_states_object(const JsonValue& states_obj, FsmIr& model, const std::s
         if (!s_do.empty() && curr != nullptr) {
             curr->do_activity = s_do;
         }
+        if (const auto* do_act_val = state_data.get_child("do_activity_action");
+            do_act_val != nullptr && do_act_val->is_object() && curr != nullptr) {
+            ActionSignature sig = parse_action_signature_object(*do_act_val);
+            if (!sig.name.empty()) {
+                model.add_action(sig.name);
+                if (!curr->do_activity.has_value() || curr->do_activity->empty()) {
+                    curr->do_activity = sig.name;
+                }
+            }
+            curr->do_activity_action = std::move(sig);
+        }
 
-        // Parse satisfies / requirements
+        const auto* meta_obj = state_data.get_child("meta");
+        if (meta_obj != nullptr && !meta_obj->is_object()) {
+            meta_obj = nullptr;
+        }
+
+        // Parse satisfies / requirements (top-level or XState v5 meta.requirements)
         const auto* reqs_val = state_data.get_child("satisfies");
         if (reqs_val == nullptr) {
             reqs_val = state_data.get_child("requirements");
         }
         if (reqs_val == nullptr) {
             reqs_val = state_data.get_child("traceability_reqs");
+        }
+        if (reqs_val == nullptr && meta_obj != nullptr) {
+            reqs_val = meta_obj->get_child("requirements");
+            if (reqs_val == nullptr) {
+                reqs_val = meta_obj->get_child("satisfies");
+            }
         }
         if (reqs_val != nullptr && curr != nullptr) {
             if (reqs_val->is_string()) {
@@ -220,10 +257,19 @@ void parse_states_object(const JsonValue& states_obj, FsmIr& model, const std::s
             }
         }
 
-        // Parse deferred events
+        // Parse deferred events (top-level or XState v5 meta.deferred)
         const auto* def_val = state_data.get_child("defer");
         if (def_val == nullptr) {
             def_val = state_data.get_child("deferred_events");
+        }
+        if (def_val == nullptr && meta_obj != nullptr) {
+            def_val = meta_obj->get_child("deferred");
+            if (def_val == nullptr) {
+                def_val = meta_obj->get_child("deferred_events");
+            }
+            if (def_val == nullptr) {
+                def_val = meta_obj->get_child("defer");
+            }
         }
         if (def_val != nullptr && curr != nullptr) {
             if (def_val->is_string()) {

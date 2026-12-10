@@ -1,24 +1,31 @@
 # ==============================================================================
-# FsmcTools.cmake / FsmGenTools.cmake - CMake helper module for fsmc code generator
+# FsmcTools.cmake - CMake helper module for fsmc code generator (v0.16+)
 # ==============================================================================
 #
 # Provides the function:
 #   fsmc_target_sources(<target>
-#       DIAGRAMS <diagram1> [<diagram2>...]
+#       DIAGRAMS <model1> [<model2>...]
 #       [NAME <class_name>]
-#       [STANDARD <17|20>]
 #       [NAMESPACE <namespace>]
-#       [STANDALONE]
+#       [TARGET <cpp|c99>]
+#       [LAYOUT <single|split>]
+#       [RUNTIME <bundled|external>]
+#       [RUNTIME_HEADER <hdr>]
 #       [OUTPUT_DIR <dir>]
+#       [OUTPUT_STEM <stem>]
+#       [FORMAT <fmt>]
+#       [STATE_DEF <name>]
+#       [IMPORT_DIRS <dir1> ...]
+#       [C_ABI] [MANIFEST] [NO_THREAD_SAFE] [FREESTANDING] [NO_STUBS] [ALLOW_DIAGRAM]
 #   )
 #
-# Automatically runs fsmc to generate C++ state machine headers and adds them
-# to the specified CMake target.
+# Also accepts legacy keywords (STANDALONE, MODULAR, EMIT_C_ABI, EMIT_MANIFEST,
+# ALLOW_DIAGRAM_CODEGEN, TARGET_LANG) mapped cleanly to the v0.16 CLI.
 # ==============================================================================
 
 function(fsmc_target_sources TARGET_NAME)
-    set(options STANDALONE MODULAR NO_THREAD_SAFE NO_STUBS ALLOW_DIAGRAM_CODEGEN FREESTANDING EMIT_C_ABI EMIT_MANIFEST)
-    set(oneValueArgs NAME NAMESPACE OUTPUT_DIR OUTPUT_STEM FORMAT TARGET TARGET_LANG RUNTIME_HEADER STATE_DEF)
+    set(options STANDALONE MODULAR NO_THREAD_SAFE NO_STUBS ALLOW_DIAGRAM ALLOW_DIAGRAM_CODEGEN FREESTANDING C_ABI EMIT_C_ABI MANIFEST EMIT_MANIFEST)
+    set(oneValueArgs NAME NAMESPACE OUTPUT_DIR OUTPUT_STEM FORMAT TARGET TARGET_LANG LAYOUT RUNTIME RUNTIME_HEADER STATE_DEF)
     set(multiValueArgs DIAGRAMS IMPORT_DIRS)
 
     cmake_parse_arguments(FSM_ARG "${options}" "${oneValueArgs}" "${multiValueArgs}" ${ARGN})
@@ -37,10 +44,6 @@ function(fsmc_target_sources TARGET_NAME)
 
     file(MAKE_DIRECTORY "${FSM_ARG_OUTPUT_DIR}")
 
-    # Determine fsmc executable location:
-    # 1. Explicit host compiler path for cross-compilation (FSMC_HOST_EXECUTABLE)
-    # 2. In-tree target (fsmc) or imported package target (fsmc::fsmc)
-    # 3. System PATH fallback
     if(DEFINED FSMC_HOST_EXECUTABLE AND NOT "${FSMC_HOST_EXECUTABLE}" STREQUAL "")
         set(FSMC_EXE "${FSMC_HOST_EXECUTABLE}")
         set(FSMC_DEP "${FSMC_HOST_EXECUTABLE}")
@@ -69,20 +72,53 @@ function(fsmc_target_sources TARGET_NAME)
             set(IS_C99_TARGET TRUE)
         endif()
 
+        set(USE_SINGLE_LAYOUT FALSE)
+        if(FSM_ARG_LAYOUT STREQUAL "single" OR FSM_ARG_STANDALONE)
+            set(USE_SINGLE_LAYOUT TRUE)
+        endif()
+
+        set(USE_EXTERNAL_RUNTIME FALSE)
+        if(FSM_ARG_RUNTIME STREQUAL "external" OR FSM_ARG_MODULAR OR FSM_ARG_RUNTIME_HEADER)
+            set(USE_EXTERNAL_RUNTIME TRUE)
+        endif()
+
+        set(WANT_C_ABI FALSE)
+        if(FSM_ARG_C_ABI OR FSM_ARG_EMIT_C_ABI)
+            set(WANT_C_ABI TRUE)
+        endif()
+
+        set(WANT_MANIFEST FALSE)
+        if(FSM_ARG_MANIFEST OR FSM_ARG_EMIT_MANIFEST)
+            set(WANT_MANIFEST TRUE)
+        endif()
+
+        set(DEPFILE_PATH "${FSM_ARG_OUTPUT_DIR}/${DIAGRAM_NAME}.d")
+
         if(IS_C99_TARGET)
             set(OUTPUT_HEADER "${FSM_ARG_OUTPUT_DIR}/${DIAGRAM_NAME}.h")
+            set(OUTPUT_C_SOURCE "${FSM_ARG_OUTPUT_DIR}/${DIAGRAM_NAME}.c")
+            set(CLI_ARGS -i "${DIAGRAM_ABS}" -d "${FSM_ARG_OUTPUT_DIR}" --stem "${DIAGRAM_NAME}" -t c99 --depfile "${DEPFILE_PATH}")
+            set(CMD_OUTPUTS "${OUTPUT_HEADER}" "${OUTPUT_C_SOURCE}")
+        elseif(USE_SINGLE_LAYOUT AND NOT WANT_C_ABI)
+            set(OUTPUT_HEADER "${FSM_ARG_OUTPUT_DIR}/${DIAGRAM_NAME}_fsm.hpp")
+            set(CLI_ARGS -i "${DIAGRAM_ABS}" -o "${OUTPUT_HEADER}" --layout single --depfile "${DEPFILE_PATH}")
+            set(CMD_OUTPUTS "${OUTPUT_HEADER}")
         else()
             set(OUTPUT_HEADER "${FSM_ARG_OUTPUT_DIR}/${DIAGRAM_NAME}_fsm.hpp")
+            set(CLI_ARGS -i "${DIAGRAM_ABS}" -d "${FSM_ARG_OUTPUT_DIR}" --stem "${DIAGRAM_NAME}" --depfile "${DEPFILE_PATH}")
+            if(USE_SINGLE_LAYOUT)
+                list(APPEND CLI_ARGS --layout single)
+                set(OUTPUT_HEADER "${FSM_ARG_OUTPUT_DIR}/${DIAGRAM_NAME}.hpp")
+                set(CMD_OUTPUTS "${OUTPUT_HEADER}")
+            else()
+                list(APPEND CLI_ARGS --layout split)
+                set(OUTPUT_PORTS_HEADER "${FSM_ARG_OUTPUT_DIR}/${DIAGRAM_NAME}_ports.hpp")
+                set(CMD_OUTPUTS "${OUTPUT_HEADER}" "${OUTPUT_PORTS_HEADER}")
+            endif()
         endif()
 
-        set(CLI_ARGS -i "${DIAGRAM_ABS}" -o "${OUTPUT_HEADER}")
-
-        if(FSM_ARG_ALLOW_DIAGRAM_CODEGEN)
-            list(APPEND CLI_ARGS --allow-diagram-codegen)
-        endif()
-
-        if(FSM_ARG_TARGET_LANG)
-            list(APPEND CLI_ARGS --target "${FSM_ARG_TARGET_LANG}")
+        if(FSM_ARG_ALLOW_DIAGRAM OR FSM_ARG_ALLOW_DIAGRAM_CODEGEN)
+            list(APPEND CLI_ARGS --allow-diagram)
         endif()
 
         if(FSM_ARG_NAME)
@@ -107,14 +143,13 @@ function(fsmc_target_sources TARGET_NAME)
         endforeach()
 
         if(NOT IS_C99_TARGET)
-            if(FSM_ARG_STANDALONE)
-                list(APPEND CLI_ARGS --standalone)
-            elseif(FSM_ARG_MODULAR)
-                list(APPEND CLI_ARGS --modular)
-            endif()
-
-            if(FSM_ARG_RUNTIME_HEADER)
-                list(APPEND CLI_ARGS --runtime-header "${FSM_ARG_RUNTIME_HEADER}")
+            if(USE_EXTERNAL_RUNTIME)
+                list(APPEND CLI_ARGS --runtime external)
+                if(FSM_ARG_RUNTIME_HEADER)
+                    list(APPEND CLI_ARGS --runtime-header "${FSM_ARG_RUNTIME_HEADER}")
+                endif()
+            else()
+                list(APPEND CLI_ARGS --runtime bundled)
             endif()
 
             if(FSM_ARG_NO_THREAD_SAFE)
@@ -129,29 +164,16 @@ function(fsmc_target_sources TARGET_NAME)
                 list(APPEND CLI_ARGS --no-stubs)
             endif()
 
-            if(FSM_ARG_EMIT_C_ABI)
-                list(APPEND CLI_ARGS --emit-c-abi)
-            endif()
-        endif()
-
-        if(FSM_ARG_EMIT_MANIFEST)
-            list(APPEND CLI_ARGS --emit-manifest)
-        endif()
-
-        set(CMD_OUTPUTS "${OUTPUT_HEADER}")
-        if(IS_C99_TARGET)
-            set(OUTPUT_C_SOURCE "${FSM_ARG_OUTPUT_DIR}/${DIAGRAM_NAME}.c")
-            list(APPEND CMD_OUTPUTS "${OUTPUT_C_SOURCE}")
-        else()
-            if(NOT FSM_ARG_STANDALONE)
-                set(OUTPUT_PORTS_HEADER "${FSM_ARG_OUTPUT_DIR}/${DIAGRAM_NAME}_ports.hpp")
-                list(APPEND CMD_OUTPUTS "${OUTPUT_PORTS_HEADER}")
-            endif()
-            if(FSM_ARG_EMIT_C_ABI)
+            if(WANT_C_ABI)
+                list(APPEND CLI_ARGS --c-abi)
                 set(OUTPUT_C_HEADER "${FSM_ARG_OUTPUT_DIR}/${DIAGRAM_NAME}_c.h")
                 set(OUTPUT_C_SOURCE "${FSM_ARG_OUTPUT_DIR}/${DIAGRAM_NAME}_c.cpp")
                 list(APPEND CMD_OUTPUTS "${OUTPUT_C_HEADER}" "${OUTPUT_C_SOURCE}")
             endif()
+        endif()
+
+        if(WANT_MANIFEST)
+            list(APPEND CLI_ARGS --manifest)
         endif()
 
         if(IS_C99_TARGET)
@@ -160,13 +182,24 @@ function(fsmc_target_sources TARGET_NAME)
             set(GEN_COMMENT "Generating C++17 FSM artifacts from ${DIAGRAM_ABS}")
         endif()
 
-        add_custom_command(
-            OUTPUT ${CMD_OUTPUTS}
-            COMMAND ${FSMC_EXE} ${CLI_ARGS}
-            DEPENDS "${DIAGRAM_ABS}" ${FSMC_DEP}
-            COMMENT "${GEN_COMMENT}"
-            VERBATIM
-        )
+        if(CMAKE_GENERATOR MATCHES "Ninja|Unix Makefiles")
+            add_custom_command(
+                OUTPUT ${CMD_OUTPUTS}
+                COMMAND ${FSMC_EXE} ${CLI_ARGS}
+                DEPENDS "${DIAGRAM_ABS}" ${FSMC_DEP}
+                DEPFILE "${DEPFILE_PATH}"
+                COMMENT "${GEN_COMMENT}"
+                VERBATIM
+            )
+        else()
+            add_custom_command(
+                OUTPUT ${CMD_OUTPUTS}
+                COMMAND ${FSMC_EXE} ${CLI_ARGS}
+                DEPENDS "${DIAGRAM_ABS}" ${FSMC_DEP}
+                COMMENT "${GEN_COMMENT}"
+                VERBATIM
+            )
+        endif()
         list(APPEND GENERATED_HEADERS ${CMD_OUTPUTS})
     endforeach()
 

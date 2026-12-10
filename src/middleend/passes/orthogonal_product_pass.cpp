@@ -191,10 +191,30 @@ bool OrthogonalProductPass::expand_parallel_state(FsmIr& ir, const std::string& 
         // is required for the runtime is_substate_of check.
         node.pinned_parent = true;
 
+        // Record active orthogonal component states & region names for ModelChecker/runtime membership queries
+        for (std::size_t r_idx = 0; r_idx < tup.size(); ++r_idx) {
+            const std::string& member = tup[r_idx];
+            if (std::find(node.orthogonal_components.begin(), node.orthogonal_components.end(), member) ==
+                node.orthogonal_components.end()) {
+                node.orthogonal_components.push_back(member);
+            }
+            if (r_idx < regions.size() && !regions[r_idx].region_id.empty() &&
+                std::find(node.orthogonal_components.begin(), node.orthogonal_components.end(),
+                          regions[r_idx].region_id) == node.orthogonal_components.end()) {
+                node.orthogonal_components.push_back(regions[r_idx].region_id);
+            }
+        }
+
         // Combine entry and exit actions from active member states (deduplicated by full signature)
         for (const auto& member : tup) {
             const auto* m_node = ir.find_state(member);
             if (m_node != nullptr) {
+                if (m_node->time_invariant.has_value() && !m_node->time_invariant->empty()) {
+                    if (!node.time_invariant.has_value() || node.time_invariant->empty() ||
+                        m_node->time_invariant->duration_in_ms() < node.time_invariant->duration_in_ms()) {
+                        node.time_invariant = m_node->time_invariant;
+                    }
+                }
                 for (const auto& act : m_node->entry_actions) {
                     if (std::none_of(node.entry_actions.begin(), node.entry_actions.end(),
                                      [&](const auto& existing) { return existing == act; })) {
@@ -217,6 +237,34 @@ bool OrthogonalProductPass::expand_parallel_state(FsmIr& ir, const std::string& 
                     if (std::find(node.traceability_reqs.begin(), node.traceability_reqs.end(), req) ==
                         node.traceability_reqs.end()) {
                         node.traceability_reqs.push_back(req);
+                    }
+                }
+                if (m_node->do_activity_action.has_value() && (!m_node->do_activity_action->assignments.empty() ||
+                                                               !m_node->do_activity_action->instructions.empty())) {
+                    if (!node.do_activity_action.has_value()) {
+                        node.do_activity_action = *m_node->do_activity_action;
+                    } else {
+                        if (!m_node->do_activity_action->name.empty()) {
+                            if (!node.do_activity_action->name.empty()) {
+                                node.do_activity_action->name += "_and_" + m_node->do_activity_action->name;
+                            } else {
+                                node.do_activity_action->name = m_node->do_activity_action->name;
+                            }
+                        }
+                        for (const auto& a : m_node->do_activity_action->assignments) {
+                            node.do_activity_action->assignments.push_back(a);
+                        }
+                        for (const auto& inst : m_node->do_activity_action->instructions) {
+                            node.do_activity_action->instructions.push_back(inst);
+                        }
+                    }
+                    node.do_activity = node.do_activity_action->name;
+                } else if (m_node->do_activity.has_value() && !m_node->do_activity->empty() &&
+                           !node.do_activity_action.has_value()) {
+                    if (!node.do_activity.has_value() || node.do_activity->empty()) {
+                        node.do_activity = m_node->do_activity;
+                    } else {
+                        *node.do_activity += "_and_" + *m_node->do_activity;
                     }
                 }
             }
@@ -285,6 +333,7 @@ bool OrthogonalProductPass::expand_parallel_state(FsmIr& ir, const std::string& 
                     std::uint32_t priority = 0;
                     bool any_chosen = false;
                     bool all_internal = true;
+                    std::optional<TriggerVariant> preserved_trigger;
 
                     for (std::size_t idx = 0; idx < regions.size(); ++idx) {
                         const auto* t = chosen_transitions[idx];
@@ -292,6 +341,10 @@ bool OrthogonalProductPass::expand_parallel_state(FsmIr& ir, const std::string& 
                             continue;
                         }
                         any_chosen = true;
+                        if (!preserved_trigger.has_value() && (std::holds_alternative<TimeTrigger>(t->trigger) ||
+                                                               std::holds_alternative<ChangeTrigger>(t->trigger))) {
+                            preserved_trigger = t->trigger;
+                        }
                         if (t->kind != TransitionEdgeKind::Internal) {
                             all_internal = false;
                         }
@@ -368,7 +421,7 @@ bool OrthogonalProductPass::expand_parallel_state(FsmIr& ir, const std::string& 
                     pt.target = dst_product;
                     pt.target_id = compute_deterministic_id(dst_product);
                     pt.event = ev;
-                    pt.trigger = SignalTrigger(ev);
+                    pt.trigger = preserved_trigger.has_value() ? *preserved_trigger : TriggerVariant(SignalTrigger(ev));
                     pt.kind = (any_chosen && all_internal && src_product == dst_product) ? TransitionEdgeKind::Internal
                                                                                          : TransitionEdgeKind::External;
                     pt.priority = priority;
@@ -376,6 +429,17 @@ bool OrthogonalProductPass::expand_parallel_state(FsmIr& ir, const std::string& 
                     pt.condition_action = std::move(cond_action);
                     pt.skip_exit_actions = std::move(skip_exit);
                     pt.skip_entry_actions = std::move(skip_entry);
+                    for (std::size_t idx = 0; idx < regions.size(); ++idx) {
+                        const auto* t = chosen_transitions[idx];
+                        if (t != nullptr) {
+                            for (const auto& req : t->traceability_reqs) {
+                                if (std::find(pt.traceability_reqs.begin(), pt.traceability_reqs.end(), req) ==
+                                    pt.traceability_reqs.end()) {
+                                    pt.traceability_reqs.push_back(req);
+                                }
+                            }
+                        }
+                    }
 
                     if (!guards.empty()) {
                         if (guards.size() == 1) {
@@ -446,6 +510,24 @@ bool OrthogonalProductPass::expand_parallel_state(FsmIr& ir, const std::string& 
                     pt.target_ids = {dst_product};
                     pt.multi_target_ids = {pt.target_id};
                     pt.id = compute_deterministic_id(pt.source + "->" + pt.target + ":" + pt.get_trigger_name());
+                    if (src_product != dst_product) {
+                        for (std::size_t idx = 0; idx < regions.size(); ++idx) {
+                            if (tup[idx] == next_tup[idx]) {
+                                if (const auto* m_node = ir.find_state(tup[idx])) {
+                                    for (const auto& act : m_node->exit_actions) {
+                                        if (!act.name.empty()) {
+                                            pt.skip_exit_actions.push_back(act.name);
+                                        }
+                                    }
+                                    for (const auto& act : m_node->entry_actions) {
+                                        if (!act.name.empty()) {
+                                            pt.skip_entry_actions.push_back(act.name);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     new_product_transitions.push_back(std::move(pt));
                 }
             }

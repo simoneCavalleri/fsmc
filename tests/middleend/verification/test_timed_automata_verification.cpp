@@ -166,3 +166,31 @@ TEST(TimedInvariantsVerifierTest, DetectsTimelockEvenWhenTimeTriggerSetsEventNam
     }
     EXPECT_TRUE(found_e0403);
 }
+
+/**
+ * @brief TimedInvariantsVerifierPass recognizes exit transitions inherited from
+ * composite ancestors so a substate with `time_invariant` is not falsely flagged with E0403.
+ */
+TEST(TimedAutomataVerification, SubstateWithTimeInvariant_InheritedParentExitIsValid) {
+    FsmIr ir;
+    ir.name = "SubInvInherited";
+    ir.initial_state = "Outer";
+
+    StateNode outer("Outer");
+    outer.is_composite = true;
+    outer.initial_sub_state = "S1";
+    ir.add_state(std::move(outer));
+
+    StateNode s1("S1", "", "Outer");
+    s1.time_invariant = StateTimeInvariant("stay", TimeInvariantOp::LessEqual, 50U, TimeUnit::Milliseconds);
+    ir.add_state(std::move(s1));
+    ir.add_state("Done");
+    ir.add_transition(TransitionEdge("Outer", "Done", "EvEscape"));
+
+    DiagnosticEngine diag;
+    TimedInvariantsVerifierPass pass;
+    EXPECT_TRUE(pass.run(ir, diag));
+    for (const auto& d : diag.get_diagnostics()) {
+        EXPECT_NE(d.code, "E0403") << d.message;
+    }
+}

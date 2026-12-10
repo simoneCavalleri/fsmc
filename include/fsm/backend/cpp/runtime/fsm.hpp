@@ -94,6 +94,17 @@ inline constexpr bool has_is_valid_v = has_is_valid<std::decay_t<T>>::value;
  * History states and Deferred Event queues.
  * @note Zero-VTable: Employs static C++ template metaprogramming for deterministic execution times.
  */
+namespace detail {
+template <typename Out, typename Fsm, typename In, typename Srv, typename = void>
+struct has_drain_internal_events : std::false_type {};
+
+template <typename Out, typename Fsm, typename In, typename Srv>
+struct has_drain_internal_events<
+    Out, Fsm, In, Srv,
+    std::void_t<decltype(fsm_drain_internal_events(std::declval<Fsm&>(), std::declval<const In&>(),
+                                                   std::declval<Out&>(), std::declval<Srv&>()))>> : std::true_type {};
+}  // namespace detail
+
 template <typename Table, typename InPorts = no_ports, typename OutPorts = no_ports, typename Registers = no_registers,
           typename Services = no_services, typename InitialState = typename Table::initial_state,
           typename Observer = no_observer, std::size_t DeferredCapacity = 16,
@@ -110,17 +121,18 @@ class fsm {
     using services_type = Services;
     using initial_state_type = InitialState;
     using observer_type = Observer;
-    using state_variant = typename Table::state_variant;
+    using all_states = type_list_unique_t<type_list_cat_t<typename Table::states, type_list<InitialState>>>;
+    using state_variant = to_variant_t<all_states>;
 
-    static constexpr bool has_history = any_state_has_history<typename Table::states>::value;
-    static constexpr bool has_deferred = any_state_has_deferred<typename Table::states>::value;
+    static constexpr bool has_history = any_state_has_history<all_states>::value;
+    static constexpr bool has_deferred = any_state_has_deferred<all_states>::value;
     static constexpr bool has_observer = !std::is_same_v<observer_type, no_observer>;
-    static constexpr bool has_invariants = detail::table_has_time_invariants_v<Table>;
+    static constexpr bool has_invariants = detail::any_state_has_time_invariant<all_states>::value;
 
     using history_entry = ::fsm::history_entry;
 
     // Static compile-time introspection
-    static constexpr std::size_t state_count = Table::state_count;
+    static constexpr std::size_t state_count = all_states::size;
     static constexpr std::size_t transition_count = Table::transition_count;
     static constexpr std::size_t event_count = Table::event_count;
 
@@ -129,7 +141,7 @@ class fsm {
     static constexpr std::size_t max_deferred_capacity = DeferredCapacity;
 
     template <typename State>
-    static constexpr bool has_state = Table::template has_state<State>;
+    static constexpr bool has_state = type_list_contains_v<State, all_states>;
 
     template <typename Event>
     static constexpr bool has_event = Table::template has_event<Event>;
@@ -182,8 +194,9 @@ class fsm {
     // ========================================================================
 
     step_result step(const in_ports_type& in, out_ports_type& out, services_type& srv) {
-        std::visit([this, &in, &out, &srv](auto& st) { call_do_activity(st, in, out, this->registers_, srv); },
-                   current_state_);
+        std::visit(
+            [this, &in, &out, &srv](auto& st) { call_do_activity_hierarchy(st, in, out, this->registers_, srv); },
+            current_state_);
         auto res = dispatch_direct_ports(anonymous_event{}, in, out, srv);
         if constexpr (has_deferred) {
             if (res.is_success()) {
@@ -207,9 +220,10 @@ class fsm {
         if constexpr (has_advance_tick_v<observer_type>) {
             observer_.advance_tick(delta_ms);
         }
-        invariant_mgr_.advance_time(delta_ms);
-        std::visit([this, &in, &out, &srv](auto& st) { call_do_activity(st, in, out, this->registers_, srv); },
-                   current_state_);
+        invariant_mgr_.advance_time(delta_ms, current_state_);
+        std::visit(
+            [this, &in, &out, &srv](auto& st) { call_do_activity_hierarchy(st, in, out, this->registers_, srv); },
+            current_state_);
         std::optional<dispatch_result> timed_res = std::nullopt;
         timer_mgr_.tick(delta_ms, [this, &in, &out, &srv, &timed_res](std::uint32_t timer_id) {
             auto r = dispatch_timed_timer(timer_id, in, out, srv);
@@ -306,6 +320,18 @@ class fsm {
                                           res.trace ? res.trace->kind : transition_kind::external});
             }
         } else if (res.is_success()) {
+            if constexpr (!std::is_same_v<std::decay_t<Event>, anonymous_event>) {
+                for (std::size_t comp_step = 0; comp_step < 64U; ++comp_step) {
+                    const std::size_t before_idx = current_state_.index();
+                    auto comp_res = dispatch_direct_ports(anonymous_event{}, in, out, srv);
+                    if (!comp_res.is_success() || current_state_.index() == before_idx) {
+                        break;
+                    }
+                }
+            }
+            if constexpr (detail::has_drain_internal_events<out_ports_type, fsm, in_ports_type, services_type>::value) {
+                fsm_drain_internal_events(*this, in, out, srv);
+            }
             if constexpr (has_deferred) {
                 process_deferred_queue_ports(in, out, srv);
             }
@@ -479,7 +505,7 @@ class fsm {
     // State Inspection & Mutation
     template <typename State>
     [[nodiscard]] bool is_in_state() const noexcept {
-        if constexpr (Table::template has_state<State>) {
+        if constexpr (has_state<State>) {
             return std::holds_alternative<State>(current_state_);
         } else {
             return false;
@@ -506,7 +532,7 @@ class fsm {
 
     template <typename State>
     [[nodiscard]] const State* get_state() const noexcept {
-        if constexpr (Table::template has_state<State>) {
+        if constexpr (has_state<State>) {
             return std::get_if<State>(&current_state_);
         } else {
             return nullptr;
@@ -515,7 +541,7 @@ class fsm {
 
     template <typename State>
     [[nodiscard]] State* get_state() noexcept {
-        if constexpr (Table::template has_state<State>) {
+        if constexpr (has_state<State>) {
             return std::get_if<State>(&current_state_);
         } else {
             return nullptr;
@@ -540,6 +566,15 @@ class fsm {
         current_state_ = std::forward<StateType>(new_state);
         invariant_mgr_.reset();
         refresh_timers_for_current_state();
+    }
+
+    template <typename CurrentSrc, typename TransSrc, bool IsLocal, typename StateType>
+    void set_current_state_variant_from(StateType&& new_state) {
+        using TransDst = std::decay_t<StateType>;
+        current_state_ = std::forward<StateType>(new_state);
+        invariant_mgr_.template on_transition<CurrentSrc, TransSrc, TransDst, IsLocal>();
+        refresh_timers_for_transition<CurrentSrc, TransSrc, TransDst, IsLocal>(
+            std::make_index_sequence<std::tuple_size_v<decltype(Table::rows)>>{});
     }
 
     [[nodiscard]] std::string_view current_state_name() const {
@@ -602,12 +637,12 @@ class fsm {
         if constexpr (has_advance_tick_v<observer_type>) {
             observer_.advance_tick(delta_ms);
         }
-        invariant_mgr_.advance_time(delta_ms);
+        invariant_mgr_.advance_time(delta_ms, current_state_);
         std::visit(
             [this](auto& st) {
                 in_ports_type dummy_in{};
                 out_ports_type dummy_out{};
-                call_do_activity(st, dummy_in, dummy_out, this->registers_, this->resolve_services());
+                call_do_activity_hierarchy(st, dummy_in, dummy_out, this->registers_, this->resolve_services());
             },
             current_state_);
         auto expired = timer_mgr_.tick(delta_ms, [this, &on_expired](std::uint32_t timer_id) {
@@ -643,6 +678,10 @@ class fsm {
     // State Snapshot Serialization & Deserialization (Zero-Heap / RTOS-Safe)
     // ========================================================================
 
+    static constexpr std::uint32_t SNAPSHOT_FLAG_HAS_DEFERRED = 1U;
+    static constexpr std::uint32_t SNAPSHOT_FLAG_INVARIANT_VIOLATED = 2U;
+    static constexpr std::uint32_t SNAPSHOT_FLAG_HAS_ANCESTOR_INV = 4U;
+
     [[nodiscard]] std::size_t serialized_size() const noexcept {
         std::size_t sz = sizeof(snapshot_header);
         for (std::size_t i = 0; i < history_mgr_.size(); ++i) {
@@ -654,6 +693,8 @@ class fsm {
         if constexpr (!std::is_same_v<registers_type, no_registers> && std::is_trivially_copyable_v<registers_type>) {
             sz += sizeof(registers_type);
         }
+        sz += deferred_mgr_.serialized_payload_size();
+        sz += invariant_mgr_.serialized_ancestors_size();
         return sz;
     }
 
@@ -670,7 +711,9 @@ class fsm {
         snapshot_header header{};
         header.magic = SNAPSHOT_MAGIC;
         header.version = SNAPSHOT_VERSION;
-        header.flags = 0;
+        header.flags = ((deferred_mgr_.deferred_count() > 0U) ? SNAPSHOT_FLAG_HAS_DEFERRED : 0U) |
+                       (invariant_mgr_.has_invariant_violation() ? SNAPSHOT_FLAG_INVARIANT_VIOLATED : 0U) |
+                       (invariant_mgr_.has_ancestor_entries() ? SNAPSHOT_FLAG_HAS_ANCESTOR_INV : 0U);
         header.state_index = static_cast<std::uint32_t>(current_state_.index());
         header.history_count = static_cast<std::uint32_t>(history_mgr_.size());
         header.timer_count = static_cast<std::uint32_t>(timer_mgr_.active_count());
@@ -717,6 +760,14 @@ class fsm {
         if constexpr (!std::is_same_v<registers_type, no_registers> && std::is_trivially_copyable_v<registers_type>) {
             std::memcpy(curr, &registers_, sizeof(registers_type));
             curr += sizeof(registers_type);
+        }
+
+        if (deferred_mgr_.deferred_count() > 0U) {
+            curr += deferred_mgr_.serialize_payload(curr);
+        }
+
+        if (invariant_mgr_.has_ancestor_entries()) {
+            curr += invariant_mgr_.serialize_ancestors(curr);
         }
 
         auto payload_len = static_cast<std::size_t>(curr - payload_start);
@@ -805,6 +856,21 @@ class fsm {
         }
         curr += header.registers_size;
 
+        const bool has_deferred_payload = ((header.flags & SNAPSHOT_FLAG_HAS_DEFERRED) != 0U);
+        if (has_deferred_payload) {
+            if (!deferred_mgr_.validate_payload(curr, end)) {
+                return false;
+            }
+        }
+
+        const bool has_ancestor_inv_payload = ((header.flags & SNAPSHOT_FLAG_HAS_ANCESTOR_INV) != 0U);
+        if (has_ancestor_inv_payload) {
+            if (!invariant_mgr_.validate_ancestors(curr, end,
+                                                   [](std::string_view sv) { return resolve_static_state_name(sv); })) {
+                return false;
+            }
+        }
+
         auto payload_len = static_cast<std::size_t>(curr - payload_start);
         if (compute_checksum(payload_start, payload_len) != header.payload_checksum) {
             return false;
@@ -844,11 +910,30 @@ class fsm {
             timer_mgr_.restore_timer(te.timer_id, te.interval_ms, te.elapsed_ms, te.periodic != 0);
         }
 
+        invariant_mgr_.reset();
         invariant_mgr_.set_residence_time(header.residence_time_ms);
 
         if (header.registers_size > 0) {
             std::memcpy(&registers_, curr, header.registers_size);
             curr += header.registers_size;
+        }
+
+        deferred_mgr_.clear_deferred_events();
+        if (has_deferred_payload) {
+            if (!deferred_mgr_.deserialize_payload(curr, end)) {
+                return false;
+            }
+        }
+
+        if (has_ancestor_inv_payload) {
+            invariant_mgr_.deserialize_ancestors(curr,
+                                                 [](std::string_view sv) { return resolve_static_state_name(sv); });
+        }
+
+        if ((header.flags & SNAPSHOT_FLAG_INVARIANT_VIOLATED) != 0U) {
+            invariant_mgr_.restore_violation(current_state_);
+        } else {
+            invariant_mgr_.clear_invariant_violation();
         }
 
         bytes_read = static_cast<std::size_t>(curr - src);
@@ -888,6 +973,15 @@ class fsm {
     }
 
   private:
+    template <typename State>
+    static constexpr void call_do_activity_hierarchy(State& st, const in_ports_type& in, out_ports_type& out,
+                                                     registers_type& reg, services_type& srv) {
+        if constexpr (detail::has_parent_type<State>::value) {
+            typename State::parent_type parent_st{};
+            call_do_activity_hierarchy(parent_st, in, out, reg, srv);
+        }
+        call_do_activity(st, in, out, reg, srv);
+    }
     template <typename Rep, typename Period>
     static constexpr std::uint64_t duration_to_ms(std::chrono::duration<Rep, Period> dt) noexcept {
         using Duration = std::chrono::duration<Rep, Period>;
@@ -926,8 +1020,15 @@ class fsm {
     }
 
     static constexpr std::optional<std::string_view> resolve_static_state_name(std::string_view sv) noexcept {
-        return resolve_static_state_name_from_list(sv, typename Table::states{});
+        return resolve_static_state_name_from_list(sv, all_states{});
     }
+
+    template <typename S, typename = void>
+    struct is_choice_pseudostate_state : std::false_type {};
+
+    template <typename S>
+    struct is_choice_pseudostate_state<S, std::void_t<decltype(S::is_choice_pseudostate)>>
+        : std::bool_constant<S::is_choice_pseudostate> {};
 
     void enter_initial_state() {
         in_ports_type dummy_in{};
@@ -939,6 +1040,22 @@ class fsm {
             current_state_);
         invariant_mgr_.reset();
         refresh_timers_for_current_state();
+        if constexpr (is_choice_pseudostate_state<initial_state_type>::value) {
+            for (std::size_t hops = 0; hops < 8U; ++hops) {
+                const bool still_choice = std::visit(
+                    [](const auto& st) -> bool {
+                        return is_choice_pseudostate_state<std::decay_t<decltype(st)>>::value;
+                    },
+                    current_state_);
+                if (!still_choice) {
+                    break;
+                }
+                auto res = dispatch_direct_ports(anonymous_event{}, dummy_in, dummy_out, resolve_services());
+                if (!res.is_success()) {
+                    break;
+                }
+            }
+        }
     }
 
     template <typename State, std::size_t Index>
@@ -970,6 +1087,88 @@ class fsm {
             current_state_);
     }
 
+    template <typename S, typename = void>
+    struct is_orthogonal_product_state : std::false_type {};
+
+    template <typename S>
+    struct is_orthogonal_product_state<S, std::void_t<decltype(S::is_orthogonal_product)>>
+        : std::bool_constant<S::is_orthogonal_product> {};
+
+    template <typename A, typename B>
+    static constexpr bool same_orthogonal_parent() noexcept {
+        if constexpr (is_orthogonal_product_state<A>::value && is_orthogonal_product_state<B>::value &&
+                      detail::has_parent_type<A>::value && detail::has_parent_type<B>::value) {
+            return std::is_same_v<typename A::parent_type, typename B::parent_type>;
+        } else {
+            return false;
+        }
+    }
+
+    struct saved_ortho_timer {
+        std::uint64_t interval_ms{0};
+        std::uint64_t elapsed_ms{0};
+        bool periodic{false};
+        bool used{false};
+    };
+
+    template <typename CurrentSrc, typename TransSrc, typename TransDst, bool IsLocal, std::size_t Index>
+    void update_timer_for_transition_row(saved_ortho_timer* saved, std::size_t saved_count) {
+        using row_type = std::tuple_element_t<Index, decltype(Table::rows)>;
+        using event_type = typename row_type::event;
+        using row_src = typename row_type::source;
+        if constexpr (is_timed_event_v<event_type> && static_timed_event_traits<event_type>::supported) {
+            constexpr std::uint32_t tid = static_cast<std::uint32_t>(Index + 1);
+            constexpr std::uint64_t dur_ms = static_timed_event_traits<event_type>::duration_ms;
+            constexpr bool is_per = static_timed_event_traits<event_type>::periodic;
+            constexpr bool active_in_dst = std::is_same_v<TransDst, row_src> || is_substate_of_v<TransDst, row_src>;
+            constexpr bool preserved_ancestor =
+                active_in_dst && detail::is_lca_or_above_v<row_src, TransSrc, TransDst, IsLocal>;
+            if constexpr (!active_in_dst) {
+                timer_mgr_.cancel_timer(tid);
+            } else if constexpr (!preserved_ancestor) {
+                std::uint64_t carry_elapsed = 0;
+                if (saved != nullptr && saved_count > 0U && std::is_same_v<TransDst, row_src>) {
+                    for (std::size_t i = 0; i < saved_count; ++i) {
+                        if (!saved[i].used && saved[i].interval_ms == dur_ms && saved[i].periodic == is_per) {
+                            carry_elapsed = saved[i].elapsed_ms;
+                            saved[i].used = true;
+                            break;
+                        }
+                    }
+                }
+                if (carry_elapsed > 0U) {
+                    timer_mgr_.restore_timer(tid, dur_ms, carry_elapsed, is_per);
+                } else {
+                    timer_mgr_.start_timer(tid, dur_ms, is_per);
+                }
+            } else {
+                if (!timer_mgr_.is_active(tid)) {
+                    timer_mgr_.start_timer(tid, dur_ms, is_per);
+                }
+            }
+        }
+    }
+
+    template <typename CurrentSrc, typename TransSrc, typename TransDst, bool IsLocal, std::size_t... Indices>
+    void refresh_timers_for_transition(std::index_sequence<Indices...>) {
+        if constexpr (TimerCapacity > 0 && same_orthogonal_parent<CurrentSrc, TransDst>()) {
+            std::array<saved_ortho_timer, TimerCapacity> saved{};
+            std::size_t saved_count = 0;
+            for (const auto& entry : timer_mgr_.entries()) {
+                if (entry.active && entry.elapsed_ms > 0U && entry.elapsed_ms < entry.interval_ms &&
+                    saved_count < TimerCapacity) {
+                    saved[saved_count++] =
+                        saved_ortho_timer{entry.interval_ms, entry.elapsed_ms, entry.periodic, false};
+                }
+            }
+            (update_timer_for_transition_row<CurrentSrc, TransSrc, TransDst, IsLocal, Indices>(saved.data(),
+                                                                                               saved_count),
+             ...);
+        } else {
+            (update_timer_for_transition_row<CurrentSrc, TransSrc, TransDst, IsLocal, Indices>(nullptr, 0U), ...);
+        }
+    }
+
     template <std::size_t Index>
     void dispatch_timed_timer_at_index(std::uint32_t timer_id, const in_ports_type& in, out_ports_type& out,
                                        services_type& srv, std::optional<dispatch_result>& last_timed_res) {
@@ -989,6 +1188,10 @@ class fsm {
     std::optional<dispatch_result> dispatch_timed_timer_impl(std::uint32_t timer_id, const in_ports_type& in,
                                                              out_ports_type& out, services_type& srv,
                                                              std::index_sequence<Indices...>) {
+        (void)timer_id;
+        (void)in;
+        (void)out;
+        (void)srv;
         std::optional<dispatch_result> last_timed_res = std::nullopt;
         (dispatch_timed_timer_at_index<Indices>(timer_id, in, out, srv, last_timed_res), ...);
         return last_timed_res;

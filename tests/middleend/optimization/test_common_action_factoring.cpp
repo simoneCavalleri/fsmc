@@ -308,7 +308,7 @@ TEST(CommonActionFactoring, FusedBoundaryActions_NeverRefactoredIntoEntryOrExit)
 }
 
 /**
- * @brief Regression: `CommonActionFactoringPass` does not factor `TransitionEdgeKind::Local`
+ * @brief `CommonActionFactoringPass` does not factor `TransitionEdgeKind::Local`
  * transitions into composite `exit_actions` or `entry_actions` (local transitions do not exit/re-enter the composite).
  */
 TEST(CommonActionFactoring, LocalTransitions_NotFactoredIntoCompositeEntryOrExit) {
@@ -352,6 +352,54 @@ TEST(CommonActionFactoring, LocalTransitions_NotFactoredIntoCompositeEntryOrExit
     const auto* p_active = ir.find_state("Active");
     ASSERT_NE(p_active, nullptr);
     EXPECT_TRUE(p_active->exit_actions.empty());
+    EXPECT_TRUE(ir.transitions[0].transition_action.has_value());
+    EXPECT_TRUE(ir.transitions[1].transition_action.has_value());
+}
+
+/**
+ * @brief CommonActionFactoringPass does not sink substate outgoing transition actions
+ * into `Sub.exit_actions` when an ancestor composite state has an outgoing abort transition or `exit_actions`,
+ * and does not hoist incoming actions into `Sub.entry_actions` when an ancestor has `entry_actions` or history.
+ */
+TEST(CommonActionFactoring, AncestorAbortOrLifecycleActions_PreventUnsafeHoistAndSink) {
+    FsmIr ir;
+    ir.name = "HierarchicalSafeFactoring";
+    ir.initial_state = "Active";
+
+    StateNode active("Active");
+    active.is_composite = true;
+    active.initial_sub_state = "Sub";
+    active.has_history = true;
+    ActionSignature act_exit("ActiveExit");
+    act_exit.assignments.emplace_back(LValueTarget("order_val"), "10");
+    active.exit_actions.push_back(act_exit);
+    ir.add_state(active);
+    ir.add_state("Sub", "Active");
+    ir.add_state("Done1");
+    ir.add_state("Done2");
+    ir.add_state("Safe");
+
+    ActionSignature commit_act("commit_act");
+    commit_act.assignments.emplace_back(LValueTarget("order_val"), "99");
+
+    TransitionEdge t1("Sub", "Done1", "EvOk1");
+    t1.transition_action = commit_act;
+    ir.add_transition(t1);
+
+    TransitionEdge t2("Sub", "Done2", "EvOk2");
+    t2.transition_action = commit_act;
+    ir.add_transition(t2);
+
+    TransitionEdge abort_t("Active", "Safe", "EvEmergency");
+    ir.add_transition(abort_t);
+
+    DiagnosticEngine diag;
+    CommonActionFactoringPass pass;
+    EXPECT_TRUE(pass.run(ir, diag));
+
+    const auto* sub = ir.find_state("Sub");
+    ASSERT_NE(sub, nullptr);
+    EXPECT_TRUE(sub->exit_actions.empty());
     EXPECT_TRUE(ir.transitions[0].transition_action.has_value());
     EXPECT_TRUE(ir.transitions[1].transition_action.has_value());
 }

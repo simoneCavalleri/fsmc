@@ -28,6 +28,54 @@ std::string trim_str(std::string_view s) {
     return std::string(s.substr(start, end - start + 1));
 }
 
+std::optional<double> resolve_scalar_literal(const std::string& raw, const FsmIr& ir) {
+    std::string tok = trim_str(raw);
+    if (tok.empty()) {
+        return std::nullopt;
+    }
+    if (tok == "true" || tok == "TRUE") {
+        return 1.0;
+    }
+    if (tok == "false" || tok == "FALSE") {
+        return 0.0;
+    }
+    try {
+        std::size_t idx = 0;
+        double v = std::stod(tok, &idx);
+        if (idx == tok.size()) {
+            return v;
+        }
+    } catch (...) {
+    }
+    // Enum literal resolution: `Enum::Lit`, `Enum.Lit`, or bare `Lit`
+    std::string_view enum_part;
+    std::string_view lit_part = tok;
+    if (auto sep = tok.find("::"); sep != std::string::npos) {
+        enum_part = std::string_view(tok).substr(0, sep);
+        lit_part = std::string_view(tok).substr(sep + 2);
+    } else if (auto dot = tok.find('.'); dot != std::string::npos) {
+        enum_part = std::string_view(tok).substr(0, dot);
+        lit_part = std::string_view(tok).substr(dot + 1);
+    }
+    for (const auto& td : ir.custom_types) {
+        if (!td.is_enum()) {
+            continue;
+        }
+        if (!enum_part.empty() && td.name != enum_part) {
+            continue;
+        }
+        std::int64_t next_val = 0;
+        for (const auto& ev : td.literals) {
+            const std::int64_t v = ev.value.value_or(next_val);
+            next_val = v + 1;
+            if (ev.name == lit_part) {
+                return static_cast<double>(v);
+            }
+        }
+    }
+    return std::nullopt;
+}
+
 bool eval_atom_predicate(
     std::string_view raw_atom, const std::string& state, const FsmIr& ir,
     const std::unordered_map<std::string, std::unordered_map<std::string, Interval>>& state_intervals) {
@@ -69,6 +117,11 @@ bool eval_atom_predicate(
                 inv_op = "<";
             return eval_atom_predicate(lhs + inv_op + rhs, state, ir, state_intervals);
         }
+        // Soundness for negated bare boolean variable/port (`!alarm` => `alarm == false`)
+        const std::string clean_inner = EFSMIntervalAnalyzer::strip_qualifier(inner);
+        if (ir.find_variable(clean_inner) != nullptr || ir.find_port(clean_inner) != nullptr) {
+            return eval_atom_predicate(clean_inner + " == false", state, ir, state_intervals);
+        }
         return !eval_atom_predicate(inner, state, ir, state_intervals);
     }
 
@@ -77,24 +130,52 @@ bool eval_atom_predicate(
     if (atom == "false" || atom == "0")
         return false;
 
-    // Check direct state match: Atom == State
-    if (atom == state)
+    auto state_is_in = [&](const std::string& active, const std::string& target) -> bool {
+        if (active == target) {
+            return true;
+        }
+        std::string curr = active;
+        std::unordered_set<std::string> visited;
+        while (!curr.empty() && visited.insert(curr).second) {
+            const auto* st = ir.find_state(curr);
+            if (st == nullptr) {
+                break;
+            }
+            for (const auto& comp : st->orthogonal_components) {
+                if (comp == target) {
+                    return true;
+                }
+            }
+            if (st->parent_state.empty()) {
+                break;
+            }
+            if (st->parent_state == target) {
+                return true;
+            }
+            curr = st->parent_state;
+        }
+        return false;
+    };
+
+    // Check direct state match (including composite ancestor and orthogonal component membership): Atom == State
+    if (state_is_in(state, atom)) {
         return true;
+    }
 
     // Check state comparisons: state == Name, state != Name, state = Name
     if (atom.rfind("state", 0) == 0) {
         std::string rest = trim_str(atom.substr(5));
         if (rest.rfind("==", 0) == 0) {
             std::string target = trim_str(rest.substr(2));
-            return state == target;
+            return state_is_in(state, target);
         }
         if (rest.rfind("!=", 0) == 0) {
             std::string target = trim_str(rest.substr(2));
-            return state != target;
+            return !state_is_in(state, target);
         }
         if (rest.rfind("=", 0) == 0) {
             std::string target = trim_str(rest.substr(1));
-            return state == target;
+            return state_is_in(state, target);
         }
     }
 
@@ -108,24 +189,21 @@ bool eval_atom_predicate(
 
             if (lhs_str == "state") {
                 if (op == "==")
-                    return state == rhs_str;
+                    return state_is_in(state, rhs_str);
                 if (op == "!=")
-                    return state != rhs_str;
+                    return !state_is_in(state, rhs_str);
             }
 
             // 1. Check computed state_intervals for this state first
             auto it_state = state_intervals.find(state);
             if (it_state != state_intervals.end()) {
                 auto it_var = it_state->second.find(lhs_str);
+                if (it_var == it_state->second.end()) {
+                    it_var = it_state->second.find(EFSMIntervalAnalyzer::strip_qualifier(lhs_str));
+                }
                 if (it_var != it_state->second.end()) {
-                    double rhs_num = 0.0;
-                    bool rhs_is_num = false;
-                    try {
-                        rhs_num = std::stod(rhs_str);
-                        rhs_is_num = true;
-                    } catch (...) {
-                    }
-                    if (rhs_is_num) {
+                    if (auto rhs_opt = resolve_scalar_literal(rhs_str, ir); rhs_opt.has_value()) {
+                        const double rhs_num = *rhs_opt;
                         const auto& iv = it_var->second;
                         if (iv.is_empty()) {
                             return false;
@@ -155,14 +233,12 @@ bool eval_atom_predicate(
 
             for (const auto& v : ir.variables) {
                 if (v.name == lhs_str) {
-                    try {
-                        lhs_val = std::stod(v.initial_value);
+                    if (auto v_opt = resolve_scalar_literal(v.initial_value, ir); v_opt.has_value()) {
+                        lhs_val = *v_opt;
                         lhs_found = true;
-                    } catch (...) {
-                        if (v.min_value.has_value()) {
-                            lhs_val = static_cast<double>(*v.min_value);
-                            lhs_found = true;
-                        }
+                    } else if (v.min_value.has_value()) {
+                        lhs_val = static_cast<double>(*v.min_value);
+                        lhs_found = true;
                     }
                     break;
                 }
@@ -172,10 +248,9 @@ bool eval_atom_predicate(
                 for (const auto& p : ir.ports) {
                     if (p.name == lhs_str) {
                         if (!p.default_value.empty()) {
-                            try {
-                                lhs_val = std::stod(p.default_value);
+                            if (auto p_opt = resolve_scalar_literal(p.default_value, ir); p_opt.has_value()) {
+                                lhs_val = *p_opt;
                                 lhs_found = true;
-                            } catch (...) {
                             }
                         } else if (p.min_value.has_value()) {
                             lhs_val = *p.min_value;
@@ -187,25 +262,23 @@ bool eval_atom_predicate(
             }
 
             if (!lhs_found) {
-                try {
-                    lhs_val = std::stod(lhs_str);
+                if (auto l_opt = resolve_scalar_literal(lhs_str, ir); l_opt.has_value()) {
+                    lhs_val = *l_opt;
                     lhs_found = true;
-                } catch (...) {
                 }
             }
 
             double rhs_val = 0.0;
             bool rhs_found = false;
-            try {
-                rhs_val = std::stod(rhs_str);
+            if (auto r_opt = resolve_scalar_literal(rhs_str, ir); r_opt.has_value()) {
+                rhs_val = *r_opt;
                 rhs_found = true;
-            } catch (...) {
+            } else {
                 for (const auto& v : ir.variables) {
                     if (v.name == rhs_str) {
-                        try {
-                            rhs_val = std::stod(v.initial_value);
+                        if (auto v_opt = resolve_scalar_literal(v.initial_value, ir); v_opt.has_value()) {
+                            rhs_val = *v_opt;
                             rhs_found = true;
-                        } catch (...) {
                         }
                         break;
                     }
@@ -235,6 +308,12 @@ bool eval_atom_predicate(
         }
     }
 
+    // Bare boolean variable / port atom (e.g. `alarm` in `G(alarm)`)
+    const std::string clean_atom = EFSMIntervalAnalyzer::strip_qualifier(atom);
+    if (ir.find_variable(clean_atom) != nullptr || ir.find_port(clean_atom) != nullptr) {
+        return eval_atom_predicate(clean_atom + " == true", state, ir, state_intervals);
+    }
+
     const auto* s = ir.find_state(state);
     if (s != nullptr) {
         if (s->fqn == atom || s->alias == atom)
@@ -254,6 +333,9 @@ bool ModelChecker::eval_predicate(const PropertyAstNode& node, const std::string
     }
     if (node.op == TemporalOp::Not) {
         if (!node.children.empty()) {
+            if (node.children[0].op == TemporalOp::Atom) {
+                return eval_atom_predicate("!(" + node.children[0].atom + ")", state, ir_, state_intervals_);
+            }
             return !eval_predicate(node.children[0], state);
         }
         return !eval_atom_predicate(node.atom, state, ir_, state_intervals_);

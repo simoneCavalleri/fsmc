@@ -352,7 +352,7 @@ TEST(CameoParser, CrossReferencedTriggersAndSysmlProfiles_ResolvedCorrectly) {
 }
 
 /**
- * @brief Regression: Cameo XMI states with multiple `<region>` children parse as `StateKind::Parallel` and roundtrip.
+ * @brief Cameo XMI states with multiple `<region>` children parse as `StateKind::Parallel` and roundtrip.
  * @scenario Parse an XMI model with a `Running` state containing two `<region>` elements (`Engine`, `Lights`),
  *           serialize back to Cameo XMI, and re-parse.
  * @expected `Running` has `StateKind::Parallel`, both regions have their `initial_sub_state`, and roundtrip preserves
@@ -418,7 +418,7 @@ TEST(CameoParser, ParallelOrthogonalRegions_ParsedAndRoundtripped) {
 }
 
 /**
- * @brief Regression: Cameo XMI guards preserve `normalized_expression` and `effect` assignments populate `assignments`.
+ * @brief Cameo XMI guards preserve `normalized_expression` and `effect` assignments populate `assignments`.
  * @scenario Parse an XMI transition with `guard="x &gt; 0 &amp;&amp; y &lt; 10"` and `effect="z = x"`.
  * @expected Guard models have `normalized_expression` populated and `transition_action->assignments` contains `z = x`.
  */
@@ -550,7 +550,7 @@ TEST(CameoParserTest, ResolvesForwardReferencedSiblingTargetsInsideCompositeRegi
 }
 
 /**
- * @brief Regression: Cameo XMI `<effect body="x = 99;"/>` (and `<body>` child) is extracted and parsed into
+ * @brief Cameo XMI `<effect body="x = 99;"/>` (and `<body>` child) is extracted and parsed into
  * `ActionSignature::assignments`.
  * @scenario Parse Cameo XMI containing `<effect xmi:type="uml:OpaqueBehavior" body="x = 99;"/>`.
  * @expected Transition carries an assignment to `x` with expression `"99"`.
@@ -587,7 +587,7 @@ TEST(CameoXmiParser, TransitionEffectBodyAttribute_ParsedIntoAssignments) {
 }
 
 /**
- * @brief Regression: Cameo XMI `<entry body="x = 10;"/>` and `<exit body="y = 20;"/>` are extracted and parsed
+ * @brief Cameo XMI `<entry body="x = 10;"/>` and `<exit body="y = 20;"/>` are extracted and parsed
  * into `entry_actions` and `exit_actions` assignments.
  * @scenario Parse Cameo XMI state with `<entry xmi:type="uml:OpaqueBehavior" body="x = 10;"/>` and `<exit ... body="y =
  * 20;"/>`.
@@ -632,7 +632,7 @@ TEST(CameoXmiParser, StateEntryExitBodyAttributes_ParsedIntoAssignments) {
 }
 
 /**
- * @brief Regression: Cameo XMI `<transition kind="internal" ...>` preserves `TransitionEdgeKind::Internal`
+ * @brief Cameo XMI `<transition kind="internal" ...>` preserves `TransitionEdgeKind::Internal`
  * instead of defaulting to `External`.
  * @scenario Parse Cameo XMI with `<transition xmi:id="_t_int" kind="internal" source="_s1" target="_s1"
  * trigger="Ping"/>`.
@@ -664,7 +664,7 @@ TEST(CameoXmiParser, TransitionKindInternal_SetsInternalTransitionEdgeKind) {
 }
 
 /**
- * @brief Regression: `<transition>` elements nested directly inside `<subvertex xmi:type="uml:State">`
+ * @brief `<transition>` elements nested directly inside `<subvertex xmi:type="uml:State">`
  * (common for internal/self-transitions in UML XMI) are extracted by `CameoXmiGraphResolver`.
  * @scenario Parse Cameo XMI where `<transition kind="internal" source="_s1" target="_s1">` is a direct child of
  * `<subvertex>`.
@@ -702,7 +702,7 @@ TEST(CameoXmiParser, NestedTransitionInsideSubvertex_ExtractedProperly) {
 }
 
 /**
- * @brief Regression: Multiple Cameo XMI transitions between the same `source` and `target` states
+ * @brief Multiple Cameo XMI transitions between the same `source` and `target` states
  * assigning to the same variable receive disambiguated synthetic action names (`Idle_Done_act_x`,
  * `Idle_Done_act_x_2`) so their assignments do not collide in C++ codegen.
  * @scenario Parse Cameo XMI with two transitions `Idle -> Done` (`x = 1` and `x = 2`).
@@ -744,7 +744,7 @@ TEST(CameoParser, MultipleTransitionsSameEndpoints_DisambiguateAssignmentActionN
 }
 
 /**
- * @brief Regression: `CameoXmiParser` reconstructs `TimeTrigger` when parsing `trigger="after_100ms"` /
+ * @brief `CameoXmiParser` reconstructs `TimeTrigger` when parsing `trigger="after_100ms"` /
  * `trigger="every_50ms"` attributes emitted by `CameoSerializer`.
  * @scenario Parse Cameo XMI with `<transition source="_s1" target="_s2" trigger="after_100ms"/>`.
  * @expected Transition has a `TimeTrigger` with `duration_in_ms() == 100`.
@@ -776,7 +776,7 @@ TEST(CameoParser, TimeTriggerAttribute_PopulatesTimeTrigger) {
 }
 
 /**
- * @brief Regression: `CameoSerializer` preserves `model.properties`, `state.traceability_reqs`, and
+ * @brief `CameoSerializer` preserves `model.properties`, `state.traceability_reqs`, and
  * `state.time_invariant` across Cameo XMI roundtrips.
  * @scenario Serialize an FSM with `FormalProperty("safe", "G (not Bad)")` and state `Active` (`REQ_001`, `500[ms]`),
  * then re-parse with `CameoXmiParser`.
@@ -815,7 +815,7 @@ TEST(CameoParser, PropertiesReqsAndTimeInvariant_PreservedAcrossSerializerRoundt
 }
 
 /**
- * @brief Regression: `CameoSerializer` and `CameoXmiGraphResolver` preserve `Fork`, `Join`,
+ * @brief `CameoSerializer` and `CameoXmiGraphResolver` preserve `Fork`, `Join`,
  * `EntryPoint`, and `ExitPoint` pseudostate `StateKind` values across XMI roundtrips.
  * @scenario Serialize an FSM with `Fork`, `Join`, `EntryPoint`, and `ExitPoint` pseudostates to Cameo XMI and re-parse.
  * @expected Re-parsed IR preserves all four `StateKind` values.
@@ -851,7 +851,7 @@ TEST(CameoParser, ForkJoinEntryAndExitPoints_PreservedAcrossSerializerRoundtrip)
 }
 
 /**
- * @brief Regression: `CameoSerializer` emits `trigger="when(<expr>)"` for `ChangeTrigger`
+ * @brief `CameoSerializer` emits `trigger="when(<expr>)"` for `ChangeTrigger`
  * transitions so `CameoXmiGraphResolver` preserves `ChangeTrigger` across Cameo XMI roundtrips.
  * @scenario Serialize a transition with `ChangeTrigger("count > 5")` to Cameo XMI and re-parse.
  * @expected Serialized XMI contains `trigger="when(count &gt; 5)"` and re-parsed transition holds `ChangeTrigger`.
@@ -868,7 +868,9 @@ TEST(CameoParser, ChangeTrigger_PreservedAcrossSerializerRoundtrip) {
     ir.add_transition(t);
 
     const std::string xmi = fsm::backend::formal::CameoSerializer::serialize(ir);
-    EXPECT_NE(xmi.find("trigger=\"when(count &gt; 5)\""), std::string::npos) << xmi;
+    EXPECT_EQ(xmi.find("trigger=\"when("), std::string::npos) << xmi;
+    EXPECT_NE(xmi.find("<trigger xmi:type=\"uml:Trigger\""), std::string::npos) << xmi;
+    EXPECT_NE(xmi.find("name=\"when(count &gt; 5)\"/>"), std::string::npos) << xmi;
 
     CameoXmiParser parser;
     FsmIr parsed;
@@ -880,7 +882,7 @@ TEST(CameoParser, ChangeTrigger_PreservedAcrossSerializerRoundtrip) {
 }
 
 /**
- * @brief Regression: `CameoXmiGraphResolver` registers `kind="choice"` pseudostates in
+ * @brief `CameoXmiGraphResolver` registers `kind="choice"` pseudostates in
  * `model.choice_nodes` so `ChoiceNode` entries survive Cameo XMI roundtrips.
  * @scenario Serialize an FSM with `ChoiceNode("C1")` to Cameo XMI and re-parse.
  * @expected Re-parsed IR has `is_choice_node("C1") == true` and `!parsed.choice_nodes.empty()`.
@@ -905,7 +907,7 @@ TEST(CameoParser, ChoiceNode_PreservedInChoiceNodesAcrossSerializerRoundtrip) {
 }
 
 /**
- * @brief Regression: `CameoSerializer` and `CameoXmiParser` preserve multiple `traceability_reqs`
+ * @brief `CameoSerializer` and `CameoXmiParser` preserve multiple `traceability_reqs`
  * (`satisfies="REQ_001, REQ_002"`) and typed `SignalDefinition::attributes` across Cameo XMI roundtrips.
  * @scenario Serialize an FSM with `Idle` carrying `{"REQ_001", "REQ_002"}` and signal `Telemetry{uint32 val, string
  * tag}`, then re-parse.
@@ -943,6 +945,69 @@ TEST(CameoParser, MultiReqsAndSignalAttributes_PreservedAcrossSerializerRoundtri
     EXPECT_EQ(p_tel->attributes[1].name, "tag");
     ASSERT_EQ(p_tel->validators.size(), 1u);
     EXPECT_EQ(p_tel->validators[0], "val > 0");
+}
+
+/**
+ * @brief Test Intent: Verify Cameo/MagicDraw XMI <trigger event="..."/> resolves SignalEvent to its referenced
+ * Signal name.
+ */
+TEST(CameoParserTest, TriggerEventAttribute_ResolvesSignalEventToSignalName) {
+    const std::string xmi = R"(<?xml version="1.0" encoding="UTF-8"?>
+<xmi:XMI xmlns:xmi="http://www.omg.org/spec/XMI/20131001" xmlns:uml="http://www.omg.org/spec/UML/20131001">
+  <uml:Model xmi:id="m1" name="CameoTriggerTest">
+    <packagedElement xmi:type="uml:Signal" xmi:id="sig_go" name="GoSignal"/>
+    <packagedElement xmi:type="uml:SignalEvent" xmi:id="ev_go" name="GoEvent" signal="sig_go"/>
+    <packagedElement xmi:type="uml:StateMachine" xmi:id="sm1" name="CameoTriggerTest">
+      <region xmi:type="uml:Region" xmi:id="r1">
+        <subvertex xmi:type="uml:Pseudostate" xmi:id="init" kind="initial"/>
+        <subvertex xmi:type="uml:State" xmi:id="s1" name="Idle"/>
+        <subvertex xmi:type="uml:State" xmi:id="s2" name="Running"/>
+        <transition xmi:type="uml:Transition" xmi:id="t0" source="init" target="s1"/>
+        <transition xmi:type="uml:Transition" xmi:id="t1" source="s1" target="s2">
+          <trigger xmi:type="uml:Trigger" xmi:id="tr1" event="ev_go"/>
+        </transition>
+      </region>
+    </packagedElement>
+  </uml:Model>
+</xmi:XMI>
+)";
+    CameoXmiParser parser;
+    FsmIr ir;
+    fsm::diagnostic::DiagnosticEngine diag;
+    ASSERT_TRUE(parser.parse(xmi, ir, diag)) << diag.render_to_string();
+    ASSERT_EQ(ir.transitions.size(), 1U);
+    EXPECT_EQ(ir.transitions[0].event, "GoSignal");
+}
+
+/**
+ * @brief Test Intent: Verify Cameo/MagicDraw XMI `<deferrableTrigger event="..."/>` resolves SignalEvent to its
+ * referenced Signal name.
+ */
+TEST(CameoParserTest, DeferrableTriggerEventAttribute_ResolvesSignalName) {
+    const std::string xmi = R"(<?xml version="1.0" encoding="UTF-8"?>
+<xmi:XMI xmlns:xmi="http://www.omg.org/spec/XMI/20131001" xmlns:uml="http://www.omg.org/spec/UML/20131001">
+  <uml:Model xmi:id="m1" name="CameoDefTest">
+    <packagedElement xmi:type="uml:Signal" xmi:id="sig_def" name="DeferredSig"/>
+    <packagedElement xmi:type="uml:SignalEvent" xmi:id="ev_def" name="DefEv" signal="sig_def"/>
+    <packagedElement xmi:type="uml:StateMachine" xmi:id="sm1" name="CameoDefTest">
+      <region xmi:type="uml:Region" xmi:id="r1">
+        <subvertex xmi:type="uml:Pseudostate" xmi:id="init" kind="initial"/>
+        <subvertex xmi:type="uml:State" xmi:id="s1" name="Working">
+          <deferrableTrigger xmi:type="uml:Trigger" xmi:id="dt1" event="ev_def"/>
+        </subvertex>
+        <transition xmi:type="uml:Transition" xmi:id="t0" source="init" target="s1"/>
+      </region>
+    </packagedElement>
+  </uml:Model>
+</xmi:XMI>
+)";
+    CameoXmiParser parser;
+    FsmIr ir;
+    fsm::diagnostic::DiagnosticEngine diag;
+    ASSERT_TRUE(parser.parse(xmi, ir, diag)) << diag.render_to_string();
+    const auto* working = ir.find_state("Working");
+    ASSERT_NE(working, nullptr);
+    EXPECT_EQ(working->deferred_events, (std::vector<std::string>{"DeferredSig"}));
 }
 
 }  // namespace

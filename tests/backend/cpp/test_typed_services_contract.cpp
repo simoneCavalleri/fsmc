@@ -156,7 +156,7 @@ TEST(TypedServicesContractTest, VerifyIrIntegrity_RejectsInvalidServiceCalls) {
  * @brief Verify generated ServicesContract compiles zero-vtable sys-math/HAL structs and rejects invalid signatures.
  * @scenario Compile generated standalone header with (a) a zero-vtable struct using templated/overloaded methods and
  *           (b) a struct missing a required method.
- * @expected Case (a) compiles cleanly under C++17 and C++20 and computes the expected register value; Case (b) fails
+ * @expected Case (a) compiles cleanly under C++17 and computes the expected register value; Case (b) fails
  *           compilation due to static_assert in MotorPidFsmServicesContract.
  */
 TEST(TypedServicesContractTest, CompileTimeServicesContract_AcceptsValidAndRejectsInvalid) {
@@ -209,12 +209,12 @@ TEST(TypedServicesContractTest, CompileTimeServicesContract_AcceptsValidAndRejec
            << "}\n";
     }
 
-    for (const std::string& std_flag : {std::string("-std=c++17"), std::string("-std=c++20")}) {
-        std::string exe = (temp_dir / ("ok_runner_" + std_flag.substr(5))).string();
-        std::string cmd = "g++ " + std_flag + " -fno-exceptions -fno-rtti -Wall -Wextra -Werror -I" +
-                          temp_dir.string() + " " + ok_drv.string() + " -o " + exe;
-        ASSERT_EQ(std::system(cmd.c_str()), 0) << "Compile failed for " << std_flag;
-        ASSERT_EQ(std::system(exe.c_str()), 0) << "Execution failed for " << std_flag;
+    {
+        std::string exe = (temp_dir / "ok_runner_cpp17").string();
+        std::string cmd = "g++ -std=c++17 -fno-exceptions -fno-rtti -Wall -Wextra -Werror -I" + temp_dir.string() +
+                          " " + ok_drv.string() + " -o " + exe;
+        ASSERT_EQ(std::system(cmd.c_str()), 0) << "Compile failed for -std=c++17";
+        ASSERT_EQ(std::system(exe.c_str()), 0) << "Execution failed for -std=c++17";
     }
 
     // Negative compile-time check: invalid Services struct must fail static_assert

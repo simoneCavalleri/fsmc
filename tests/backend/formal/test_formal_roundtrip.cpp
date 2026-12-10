@@ -13,10 +13,12 @@
 #include "fsm/backend/formal/smv_serializer.hpp"
 #include "fsm/backend/formal/stateflow_serializer.hpp"
 #include "fsm/backend/formal/sysml2_serializer.hpp"
+#include "fsm/backend/formal/xstate_serializer.hpp"
 #include "fsm/frontend/diagram/dot/dot_parser.hpp"
 #include "fsm/frontend/diagram/mermaid/mermaid_parser.hpp"
 #include "fsm/frontend/diagram/plantuml/plantuml_parser.hpp"
 #include "fsm/frontend/diagram/xstate/json_parser.hpp"
+#include "fsm/frontend/directive/ltl_parser.hpp"
 #include "fsm/frontend/formal/cameo_xmi/cameo_xmi_parser.hpp"
 #include "fsm/frontend/formal/scxml/scxml_parser.hpp"
 #include "fsm/frontend/formal/smv/smv_parser.hpp"
@@ -1180,7 +1182,7 @@ TEST(FormalRoundtrip, Sysml2Serializer_PreservesAssignmentBlocksAcrossRoundtrip)
 }
 
 /**
- * @brief Regression: `SmvSerializer` emits SMV enumeration sets (`{IdleMode, RunMode}`) for enum-typed
+ * @brief `SmvSerializer` emits SMV enumeration sets (`{IdleMode, RunMode}`) for enum-typed
  * variables and ports instead of falling back to `0..100`.
  * @scenario Serialize an `FsmIr` containing an enum `Mode` and variable `m : Mode = IdleMode` to SMV.
  * @expected Emitted SMV declares `m : {IdleMode, RunMode};` (not `m : 0..100;`).
@@ -1202,7 +1204,7 @@ TEST(FormalRoundtrip, SmvSerializer_EmitsEnumSetForEnumTypedVariables) {
 }
 
 /**
- * @brief Regression: `CameoSerializer` emits `kind="internal"` on internal transitions so `CameoXmiParser`
+ * @brief `CameoSerializer` emits `kind="internal"` on internal transitions so `CameoXmiParser`
  * preserves `TransitionEdgeKind::Internal` across roundtrips.
  * @scenario Serialize an `FsmIr` with an internal transition on `Idle` to Cameo XMI, then re-parse.
  * @expected Re-parsed transition has `kind == TransitionEdgeKind::Internal`.
@@ -1228,7 +1230,7 @@ TEST(FormalRoundtrip, CameoSerializer_PreservesInternalTransitionKind) {
 }
 
 /**
- * @brief Regression: `Sysml2Serializer` omits `then <target>` for `TransitionEdgeKind::Internal` transitions
+ * @brief `Sysml2Serializer` omits `then <target>` for `TransitionEdgeKind::Internal` transitions
  * so `Sysml2Parser` preserves `TransitionEdgeKind::Internal` across roundtrips.
  * @scenario Serialize an `FsmIr` with an internal transition on `Idle` to SysML v2, then re-parse.
  * @expected Re-parsed transition has `kind == TransitionEdgeKind::Internal`.
@@ -1256,7 +1258,7 @@ TEST(FormalRoundtrip, Sysml2Serializer_PreservesInternalTransitionKind) {
 }
 
 /**
- * @brief Regression: `SmvSerializer` emits `-- action: <assignments>` on `next(state)` transitions
+ * @brief `SmvSerializer` emits `-- action: <assignments>` on `next(state)` transitions
  * when `transition_action->assignments` is non-empty, so `SmvParser` preserves variable assignments
  * across SMV roundtrips instead of reducing them to empty stub actions.
  * @scenario Serialize a transition with `x = 1` to SMV and re-parse with `SmvParser`.
@@ -1290,7 +1292,7 @@ TEST(FormalRoundtrip, SmvSerializer_PreservesTransitionAssignmentsAcrossRoundtri
 }
 
 /**
- * @brief Regression: `SmvSerializer` expands atomic guard names inside C++ combinators
+ * @brief `SmvSerializer` expands atomic guard names inside C++ combinators
  * (`fsm::and_<x_gt_0, y_lt_10>`) to their underlying relational expressions (`(x > 0) & (y < 10)`)
  * instead of emitting synthetic guard names (`x_gt_0 : boolean`) as free boolean variables.
  * @scenario Serialize an FSM with `fsm::and_<x_gt_0, y_lt_10>` where `x_gt_0` is `x > 0` and `y_lt_10` is `y < 10`.
@@ -1315,7 +1317,7 @@ TEST(FormalRoundtrip, SmvSerializer_ExpandsAtomicGuardsInsideCombinators) {
 }
 
 /**
- * @brief Regression: `SmvSerializer` widens default integer range `0..100` to `-100..100` (or wider)
+ * @brief `SmvSerializer` widens default integer range `0..100` to `-100..100` (or wider)
  * when a signed variable has a negative `initial_value` or negative assigned literal, avoiding
  * nuXmv range errors and `W_VARIABLE_RANGE_VIOLATION` on roundtrip.
  * @scenario Serialize an FSM with `temp` initialized to `-10` and assigned `-150` on a transition.
@@ -1338,7 +1340,7 @@ TEST(FormalRoundtrip, SmvSerializer_WidensRangeForNegativeInitialOrAssignedValue
 }
 
 /**
- * @brief Regression: `SmvSerializer` emits `-- @fsm:state`, `-- @fsm:entry`, `-- @fsm:exit`, and
+ * @brief `SmvSerializer` emits `-- @fsm:state`, `-- @fsm:entry`, `-- @fsm:exit`, and
  * `-- @fsm:defer` comment directives so hierarchy, entry/exit actions, and deferred events survive
  * SMV roundtrips through `SmvParser`.
  * @scenario Serialize an FSM with `Idle` having `entry` (`x = 1`), `exit` (`x = 2`), `do_activity`,
@@ -1381,7 +1383,7 @@ TEST(FormalRoundtrip, SmvSerializer_PreservesStateLifecycleAndDeferDirectives) {
 }
 
 /**
- * @brief Regression: `StateflowSerializer` and `StateflowParser` preserve `deferred_events` on states
+ * @brief `StateflowSerializer` and `StateflowParser` preserve `deferred_events` on states
  * via the `defer="..."` state attribute across Stateflow XML roundtrips.
  * @scenario Serialize an FSM with `Idle` deferring `Ping` and `Pong` to Stateflow XML and re-parse.
  * @expected Re-parsed `Idle` state has `deferred_events == {"Ping", "Pong"}`.
@@ -1408,7 +1410,7 @@ TEST(FormalRoundtrip, StateflowSerializer_PreservesDeferredEventsAcrossRoundtrip
 }
 
 /**
- * @brief Regression: `StateflowSerializer` and `StateflowParser` preserve `TransitionEdgeKind::Internal`
+ * @brief `StateflowSerializer` and `StateflowParser` preserve `TransitionEdgeKind::Internal`
  * via the `type="internal"` transition attribute across Stateflow XML roundtrips.
  * @scenario Serialize an internal transition `Busy --Ping--> Busy` to Stateflow XML and re-parse.
  * @expected Re-parsed transition has `kind == TransitionEdgeKind::Internal`.
@@ -1423,7 +1425,8 @@ TEST(FormalRoundtrip, StateflowSerializer_PreservesInternalTransitionKindAcrossR
     ir.add_transition(t);
 
     const std::string xml = StateflowSerializer::serialize(ir);
-    EXPECT_NE(xml.find("<P Name=\"type\">internal</P>"), std::string::npos);
+    EXPECT_EQ(xml.find("<P Name=\"type\">internal</P>"), std::string::npos) << xml;
+    EXPECT_NE(xml.find("<P Name=\"description\">@fsm:kind=internal</P>"), std::string::npos) << xml;
 
     StateflowParser parser;
     FsmIr parsed;
@@ -1431,6 +1434,201 @@ TEST(FormalRoundtrip, StateflowSerializer_PreservesInternalTransitionKindAcrossR
     ASSERT_TRUE(parser.parse(xml, parsed, err)) << err.render_to_string();
     ASSERT_EQ(parsed.transitions.size(), 1u);
     EXPECT_EQ(parsed.transitions[0].kind, TransitionEdgeKind::Internal);
+}
+
+/**
+ * @brief `FsmIrDeserializer` preserves `deferred_events` and `traceability_reqs`
+ * emitted inside XState v5 `meta: { deferred, requirements }` across XState JSON roundtrips.
+ */
+TEST(FormalRoundtrip, XStateSerializer_PreservesMetaDeferredAndRequirementsAcrossRoundtrip) {
+    FsmIr ir;
+    ir.name = "XStateMetaRt";
+    ir.initial_state = "Busy";
+    auto& busy = ir.add_state("Busy");
+    busy.deferred_events = {"Work", "Ping"};
+    busy.traceability_reqs = {"REQ_XS_01"};
+    ir.add_state("Done");
+    ir.add_transition(TransitionEdge("Busy", "Done", "Finish"));
+
+    const std::string xstate_json = fsm::backend::formal::XStateSerializer::serialize(ir);
+    EXPECT_NE(xstate_json.find("\"deferred\""), std::string::npos) << xstate_json;
+
+    fsm::frontend::JsonParser parser;
+    FsmIr parsed;
+    fsm::diagnostic::DiagnosticEngine err;
+    ASSERT_TRUE(parser.parse(xstate_json, parsed, err)) << err.render_to_string();
+    const auto* p_busy = parsed.find_state("Busy");
+    ASSERT_NE(p_busy, nullptr);
+    EXPECT_EQ(p_busy->deferred_events, (std::vector<std::string>{"Work", "Ping"}));
+    EXPECT_EQ(p_busy->traceability_reqs, (std::vector<std::string>{"REQ_XS_01"}));
+}
+
+/**
+ * @brief SmvSerializer emits bare SMV enum symbols (`Red`, `Green`) in `init()` and `next()`
+ * rather than illegal C++ scope-qualified `Color::Red` literals.
+ */
+TEST(FormalRoundtrip, SmvSerializer_StripsCppEnumScopeQualifiers) {
+    FsmIr ir;
+    ir.name = "TrafficSmv";
+    ir.initial_state = "Stop";
+    TypeDefinition color_td("Color", TypeKind::Enum);
+    color_td.literals.emplace_back("Red", 0);
+    color_td.literals.emplace_back("Green", 1);
+    ir.add_type(color_td);
+    ir.add_variable(VariableDefinition("col", DataType("Color"), "Color::Red"));
+    ir.add_state("Stop");
+    ir.add_state("Go");
+    ir.add_signal(SignalDefinition("EvGo"));
+
+    TransitionEdge t("Stop", "Go", "EvGo");
+    ActionSignature act("SetGreen");
+    act.assignments.emplace_back("col", "Color::Green");
+    t.transition_action = act;
+    ir.add_transition(t);
+
+    const std::string smv = fsm::backend::formal::SmvSerializer::serialize(ir);
+    EXPECT_NE(smv.find("init(col) := Red;"), std::string::npos) << smv;
+    EXPECT_NE(smv.find(": Green;"), std::string::npos) << smv;
+    EXPECT_EQ(smv.find("init(col) := Color::Red;"), std::string::npos) << smv;
+}
+
+/**
+ * @brief SmvSerializer flattens struct-typed ports (`v.x`, `v.y` -> `v_x`, `v_y`)
+ * into legal scalar SMV variables without emitting spurious field booleans or illegal `.` member syntax.
+ */
+TEST(FormalRoundtripTest, SmvSerializer_FlattensStructPortsIntoScalarFields) {
+    FsmIr ir;
+    ir.name = "SmvStruct";
+    ir.initial_state = "Idle";
+
+    TypeDefinition vec_td("Vec", TypeKind::Struct);
+    vec_td.fields.emplace_back("x", DataType::int32());
+    vec_td.fields.emplace_back("y", DataType::int32());
+    ir.add_type(vec_td);
+
+    ir.add_port(PortDefinition("v", DataType("Vec"), PortDirection::In));
+    ir.add_variable(VariableDefinition("offset", DataType::int32(), "-5"));
+    ir.add_state("Idle");
+    ir.add_state("Active");
+    ir.add_signal(SignalDefinition("EvGo"));
+
+    TransitionEdge t("Idle", "Active", "EvGo");
+    t.set_guard("v.x > 0 && offset == -5");
+    ActionSignature act("UpdateOff");
+    act.assignments.emplace_back("offset", "v.x + offset");
+    t.transition_action = act;
+    ir.add_transition(std::move(t));
+
+    const std::string smv = fsm::backend::formal::SmvSerializer::serialize(ir);
+    EXPECT_NE(smv.find("v_x :"), std::string::npos) << smv;
+    EXPECT_NE(smv.find("v_y :"), std::string::npos) << smv;
+    EXPECT_NE(smv.find("v_x > 0"), std::string::npos) << smv;
+    EXPECT_NE(smv.find(": v_x + offset;"), std::string::npos) << smv;
+    EXPECT_EQ(smv.find("  x : boolean;"), std::string::npos) << smv;
+}
+
+/**
+ * @brief SmvSerializer emits bare boolean variables in `LTLSPEC` (not `state = var`),
+ * resolves composite `initial_state` to its initial leaf substate, and applies initial `entry_actions` to `init(var)`.
+ */
+TEST(FormalRoundtripTest, SmvSerializer_BareBoolPropertyCompositeLeafInitAndEntryOverride) {
+    FsmIr ir;
+    ir.name = "SmvCompositeBool";
+    ir.initial_state = "Active";
+    ir.add_variable(VariableDefinition("armed", DataType::boolean(), "false"));
+
+    StateNode active("Active");
+    active.is_composite = true;
+    active.initial_sub_state = "Sub1";
+    ActionSignature ent("ArmOnEnter");
+    ent.assignments.emplace_back(LValueTarget("armed"), "true");
+    active.entry_actions.push_back(ent);
+    ir.add_state(active);
+    ir.add_state("Sub1", "Active");
+    ir.add_state("Sub2", "Active");
+    ir.add_signal(SignalDefinition("EvGo"));
+    ir.add_transition(TransitionEdge("Sub1", "Sub2", "EvGo"));
+
+    FormalProperty prop("p_bool", PropertyKind::Safety, "G(!(Sub1 && armed))");
+    prop.ast = fsm::frontend::directive::LtlPropertyParser::parse(prop.raw_formula);
+    ir.add_property(std::move(prop));
+
+    const std::string smv = fsm::backend::formal::SmvSerializer::serialize(ir);
+    EXPECT_EQ(smv.find("state = armed"), std::string::npos) << smv;
+    EXPECT_NE(smv.find("state = Sub1 & armed"), std::string::npos) << smv;
+    EXPECT_NE(smv.find("init(state) := Sub1;"), std::string::npos) << smv;
+    EXPECT_NE(smv.find("init(armed) := TRUE;"), std::string::npos) << smv;
+}
+
+/**
+ * @brief SysML v2, Cameo XMI, Stateflow, PlantUML, Mermaid, and DOT serializers
+ * preserve `SignalEmitOp` (`send Ev...`) actions without emitting a nonexistent `via out_port`.
+ */
+TEST(FormalRoundtripTest, SerializersPreserveSignalEmitOpWithoutPhantomPort) {
+    FsmIr ir;
+    ir.name = "SigEmitRt";
+    ir.initial_state = "Off";
+    ir.add_port(PortDefinition("led", DataType::int32(), PortDirection::Out));
+    ir.add_signal(SignalDefinition("EvToggle"));
+    ir.add_signal(SignalDefinition("EvTurnedOn"));
+
+    ir.add_state("Off");
+    StateNode on("On");
+    ActionSignature ent("On_entry");
+    ent.assignments.emplace_back(LValueTarget("led", LValueScope::OutPort), "1");
+    ent.instructions.emplace_back(PortWriteOp{"led", "1", std::nullopt});
+    SignalEmitOp em;
+    em.signal_name = "EvTurnedOn";
+    ent.instructions.emplace_back(em);
+    on.entry_actions.push_back(ent);
+    ir.add_state(on);
+    ir.add_transition(TransitionEdge("Off", "On", "EvToggle"));
+
+    const std::string sysml = Sysml2Serializer::serialize(ir);
+    EXPECT_EQ(sysml.find("via out_port"), std::string::npos) << sysml;
+    EXPECT_NE(sysml.find("send new EvTurnedOn();"), std::string::npos) << sysml;
+
+    EXPECT_NE(CameoSerializer::serialize(ir).find("send EvTurnedOn"), std::string::npos);
+    EXPECT_NE(StateflowSerializer::serialize(ir).find("send EvTurnedOn"), std::string::npos);
+    EXPECT_NE(PlantUmlSerializer::serialize(ir).find("send EvTurnedOn"), std::string::npos);
+    EXPECT_NE(MermaidSerializer::serialize(ir).find("send EvTurnedOn"), std::string::npos);
+    EXPECT_NE(DotSerializer::serialize(ir).find("send EvTurnedOn"), std::string::npos);
+}
+
+/**
+ * @brief XStateSerializer preserves ChangeTrigger guards on `always` transitions,
+ * emits standalone `choice_nodes` in `states`, preserves `inout` port direction, and does not duplicate
+ * `meta.actions` entries when both `assignments` and `instructions` are populated.
+ */
+TEST(FormalRoundtripTest, XStateSerializer_ChangeTriggerChoiceInoutAndDeduplicatedActions) {
+    FsmIr ir;
+    ir.name = "XStateFix";
+    ir.initial_state = "Idle";
+    ir.add_port(PortDefinition("bus_val", DataType::int32(), PortDirection::InOut));
+    ir.add_variable(VariableDefinition("temp", DataType::int32(), "25"));
+    ir.add_state("Idle");
+    ir.add_state("Hot");
+    ir.add_state("Cold");
+    ir.add_choice_node("c1");
+    ir.add_signal(SignalDefinition("EvDecide"));
+
+    TransitionEdge t_when("Idle", "Hot", "");
+    t_when.trigger = ChangeTrigger("temp > 100");
+    ActionSignature act("ResetTemp");
+    act.assignments.emplace_back(LValueTarget("temp", LValueScope::Register), "0");
+    act.instructions.emplace_back(
+        StoreOp{LValueTarget("temp", LValueScope::Register), AssignmentOp::Assign, "0", std::nullopt});
+    t_when.transition_action = act;
+    ir.add_transition(t_when);
+    ir.add_transition(TransitionEdge("Idle", "c1", "EvDecide"));
+    ir.add_transition(TransitionEdge("c1", "Hot", "", "temp > 50"));
+    ir.add_transition(TransitionEdge("c1", "Cold", "", "else"));
+
+    const std::string xs = fsm::backend::formal::XStateSerializer::serialize(ir);
+    EXPECT_NE(xs.find("\"guard\": \"temp > 100\""), std::string::npos) << xs;
+    EXPECT_NE(xs.find("\"c1\":"), std::string::npos) << xs;
+    EXPECT_NE(xs.find("\"direction\": \"inout\""), std::string::npos) << xs;
+    EXPECT_NE(xs.find("\"ResetTemp\": [\"temp = 0\"]"), std::string::npos) << xs;
 }
 
 }  // namespace

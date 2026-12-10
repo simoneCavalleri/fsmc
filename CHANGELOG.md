@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.16.0] - 2026-12-03
+
+### Changed (Breaking: CLI Redesign, No Backward Compatibility)
+- **Orthogonal C++17 packaging and clean multi-file output**: `--layout <single|split>`, `--runtime <bundled|external>`, `--runtime-header <hdr>`, `-d/--out-dir <dir>` and `--stem <name>` replace `--standalone`, `--modular`, `--emit-c-abi` and implicit split headers. `-o <file>` is now strictly single-file; multi-file modes (`--target c99`, `--layout split`, `--c-abi`, `--all-machines`) require `-d` and are rejected with `-o`.
+- **Unified middle-end pipeline**: `-O0`, `-O1`, `-O2` plus `-p/--passes` on both `fsmc` and `fsm-opt`; removed `--pipeline`, `--7stage`, `--no-opt` and `--optimize`.
+- **Unified emission**: `-e/--emit <ir|sysml2|scxml|xstate|smv|stateflow|cameo|plantuml|mermaid|dot>` on both tools replaces `--export` and all `--emit-*` flags.
+- **Renamed flags**: `--emit-manifest` -> `--manifest[=<file>]`, `--export-cex-gtest` -> `--cex-gtest`, `--rtm-output` -> `--rtm[=<file>]`, `--emit-test-harness` -> `--harness`, `--input-format` -> `-f/--format`, `--diagnostic-format` -> `--diagnostics`, `--strict-determinism` -> `--strict`, `--allow-diagram-codegen` -> `--allow-diagram`.
+- **Stricter parsing**: mutually exclusive primary modes, optional values only via `=`, `--` end-of-options support, silent-by-default file output with `--verbose` opt-in.
+- **`cmake/FsmcTools.cmake`**: new canonical keywords `LAYOUT`, `RUNTIME`, `C_ABI`, `MANIFEST`, `ALLOW_DIAGRAM`; legacy keywords kept as shims.
+
+### Added
+- `--check` (fast static, semantic and backend-lowering validation without emitting files), `--all-machines`, `--depfile <file>` (wired into `fsmc_target_sources` for Ninja/Make), `-w` and `-Wno-<code>` warning suppression, `--list-passes` on `fsmc`.
+- Documentation: Native Pure-C99 backend reference, Tutorial Step 9 (bare-metal C99 and multi-FSM systems), `--check` vs `--verify` guide, rewritten Getting Started and CMake reference.
+
+### Removed
+- Redundant C++20-only test targets and duplicate `-std=c++20` sub-runs (the runtime is a unified C++17+ header-only library); internal bug-tracker tags from test comments.
+
+---
+
 ## [0.15.0] - 2026-11-25
 
 ### Added

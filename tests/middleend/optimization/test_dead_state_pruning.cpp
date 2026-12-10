@@ -174,7 +174,7 @@ TEST(DeadStatePruning, InitialStateIdDifferentFromName_PreservesReachableStates)
 }
 
 /**
- * @brief Regression: `DeadStatePruningPass` traverses `target_ids` and `multi_target_ids` on
+ * @brief `DeadStatePruningPass` traverses `target_ids` and `multi_target_ids` on
  * lowered fork transitions so secondary fork branch states are not falsely pruned.
  * @scenario Model with `Init -> {RegA, RegB}` via `target_ids` and an unrelated unreachable `Dead` state.
  * @expected `Init`, `RegA`, and `RegB` are preserved while `Dead` is pruned.

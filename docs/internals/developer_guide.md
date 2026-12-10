@@ -38,7 +38,7 @@ fsmc/
 │   │   └── analysis/        # Interval arithmetic & GuardSatisfiabilityPass
 │   └── backend/             # Code generators and serializers
 │       ├── cpp/             # C++17/20/23 target generator, C99 ABI bridge & standalone bundles
-│       │   └── runtime/     # Canonical C++17/C++20 zero-heap runtime engine
+│       │   └── runtime/     # Canonical C++17+ zero-heap runtime engine
 │       ├── c99/             # Native bare-metal ISO C99 generator (--target c99)
 │       ├── diagram/         # Per-format diagram serializers
 │       ├── formal/          # Per-format formal model serializers
@@ -46,7 +46,7 @@ fsmc/
 ├── tools/
 │   ├── fsmc/                # Primary compiler driver CLI
 │   └── fsm-opt/             # Standalone formal IR optimizer & linter CLI
-├── tests/                   # Modular GoogleTest suites (92 test suites / 107 CTest targets)
+├── tests/                   # Modular GoogleTest suites (92 test files / 105 CTest targets)
 ├── scripts/                 # Maintenance tools (generate_standalone_runtime.py, verify_docs.py)
 └── docs/                    # MkDocs documentation source
 ```
@@ -81,9 +81,10 @@ public:
         return FrontendKind::Formal;
     }
 
-    bool parse(std::string_view source_code, fsm::ir::FsmIr& out_model, std::string& out_error) override {
+    bool parse(std::string_view source_code, fsm::ir::FsmIr& out_model,
+               fsm::diagnostic::DiagnosticEngine& diag) override {
         (void)source_code;
-        (void)out_error;
+        (void)diag;
         out_model.name = "ParsedStateMachine";
 
         // Step 1: Add states and transitions via FsmIr helpers
@@ -230,14 +231,14 @@ TEST(CustomParserTest, IngestGuardedTransition) {
     // Arrange
     const std::string source = "state Idle -> Active on EvStart if in.temp > 50;";
     fsm::ir::FsmIr model;
-    std::string error;
+    fsm::diagnostic::DiagnosticEngine diag;
     CustomParser parser;
 
     // Act
-    bool ok = parser.parse(source, model, error);
+    bool ok = parser.parse(source, model, diag);
 
     // Assert
-    ASSERT_TRUE(ok) << error;
+    ASSERT_TRUE(ok) << diag.render_to_string();
     EXPECT_EQ(model.transitions.size(), 1u);
 }
 ```
@@ -247,14 +248,21 @@ TEST(CustomParserTest, IngestGuardedTransition) {
 Before opening a pull request, run the complete verification pipeline:
 
 ```bash
-# 1. Verify standalone runtime synchronization
+# 1. Verify standalone runtime & test catalog synchronization
 python3 scripts/generate_standalone_runtime.py --check
+python3 scripts/generate_test_catalog.py --check
 
-# 2. Build and run all CTest suites (must pass 100%)
-cmake --build build -j$(nproc)
-ctest --test-dir build --output-on-failure
+# 2. Build and run all 105 CTest targets (or use presets: gcc-release, clang-release, asan-ubsan)
+cmake --preset gcc-release
+cmake --build --preset gcc-release -j$(nproc)
+ctest --preset gcc-release --output-on-failure
 
-# 3. Setup doc environment (if not already done) and verify documentation build
+# 3. Verify JSON schemas, diagram renderings, and documentation gate
+python3 scripts/verify_schemas.py
+python3 scripts/verify_diagram_renderings.py
+python3 scripts/verify_docs.py
+
+# 4. (Optional) Build the MkDocs site locally
 pip install -r docs/requirements.txt
 mkdocs build
 ```

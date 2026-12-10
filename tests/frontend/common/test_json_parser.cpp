@@ -273,7 +273,7 @@ TEST(JsonParserTest, DeserializesXStateParallelTypeIntoOrthogonalRegions) {
 }
 
 /**
- * @brief Regression: XState JSON transition action strings with assignments (`"x = 42"`) populate `assignments`.
+ * @brief XState JSON transition action strings with assignments (`"x = 42"`) populate `assignments`.
  * @scenario Parse an XState JSON machine with `"actions": ["x = 42"]` on a transition.
  * @expected `transition_action->assignments` contains `x = 42`.
  */
@@ -304,7 +304,7 @@ TEST(JsonParser, XStateActionAssignments_PopulatedInActionSignature) {
 }
 
 /**
- * @brief Regression: XState JSON `entry` and `exit` string assignments populate `ActionSignature::assignments`.
+ * @brief XState JSON `entry` and `exit` string assignments populate `ActionSignature::assignments`.
  * @scenario Parse an XState JSON statechart with `"entry": ["x = 1"]` and `"exit": ["x += 10"]`.
  * @expected `entry_actions` and `exit_actions` contain structured `ActionAssignment` entries.
  */
@@ -344,7 +344,7 @@ TEST(JsonParser, XStateLifecycleAssignments_PopulatedInEntryAndExitActions) {
 }
 
 /**
- * @brief Regression (F2.2): Verify SimpleJsonParser rejects trailing garbage, enforces max nesting depth,
+ * @brief Verify SimpleJsonParser rejects trailing garbage, enforces max nesting depth,
  * and handles deep valid nesting in O(N) time without exponential blow-up.
  */
 TEST(JsonParser, Hardening_RejectsTrailingGarbageAndExcessiveDepthLinearly) {

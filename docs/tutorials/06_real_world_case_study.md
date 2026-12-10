@@ -3,7 +3,7 @@
 !!! note "Curriculum Continuity"
     In **[Step 5](05_code_generation_and_integration.md)**, we covered standalone/modular builds, CMake integration, and execution runtimes. In this step, we combine modeling, partitioned EFSM ports, shallow history `[H]`, formal LTL verification, and CMake automation in an end-to-end **Autonomous UAV Flight & Mission Controller**.
 
-We will design the system in **OMG SysML v2**, verify temporal safety properties with **`fsmc --verify`**, compile it with **CMake (`fsmc_target_sources`)**, and run a C++20 control loop.
+We will design the system in **OMG SysML v2**, verify temporal safety properties with **`fsmc --verify`**, compile it with **CMake (`fsmc_target_sources`)**, and run a C++17+ control loop.
 
 ---
 
@@ -48,18 +48,35 @@ stateDiagram-v2
 Here is the complete formal MBSE model specifying ports, attributes, composite states, guards, and temporal safety properties:
 
 ```sysml
-// @fsm:property name=ArmSafety kind=Safety formula="G !(Standby && EmergencyLanding)" req="REQ_UAV_001"
-// @fsm:property name=FailsafeReachable kind=Reachability formula="F EmergencyLanding" req="REQ_UAV_002"
+private import ScalarValues::*;
+
+metadata def TemporalProperty {
+    attribute kind : String;
+    attribute formula : String;
+    attribute req : String[0..1];
+}
+
 state def UAVFlightController {
+    @ArmSafety : TemporalProperty {
+        kind = "Safety";
+        formula = "G !(Standby && EmergencyLanding)";
+        req = "REQ_UAV_001";
+    }
+    @FailsafeReachable : TemporalProperty {
+        kind = "Reachability";
+        formula = "F EmergencyLanding";
+        req = "REQ_UAV_002";
+    }
+
     // 1. Segregated InPorts (Sensor telemetry snapshot)
-    in port battery_pct : Real { assert constraint { self >= 0.0 and self <= 100.0; } }
-    in port altitude_m : Real;
-    in port imu_healthy : Boolean;
+    in battery_pct : Real { assert constraint { battery_pct >= 0.0 and battery_pct <= 100.0 } }
+    in altitude_m : Real;
+    in imu_healthy : Boolean;
 
     // 2. Segregated OutPorts (Actuator command buffer)
-    out port motor_throttle : Real;
-    out port parachute_deployed : Boolean;
-    out port buzzer_active : Boolean;
+    out motor_throttle : Real;
+    out parachute_deployed : Boolean;
+    out buzzer_active : Boolean;
 
     // 3. Persistent Registers (Datapath memory)
     attribute waypoint_index : Integer = 0;
@@ -95,8 +112,8 @@ state def UAVFlightController {
         transition alt_reached first Ascending accept AltReached then WaypointNav;
         transition pause_cmd first WaypointNav accept PauseCmd then HoverPause;
         // Shallow history restoration back into Cruise or OrbitHold:
-        transition resume_cmd first HoverPause accept ResumeCmd then WaypointNav[H];
-        transition low_battery first WaypointNav accept LowBatteryWarning if in.battery_pct < 20.0 then ReturnToHome;
+        transition resume_cmd first HoverPause accept ResumeCmd then WaypointNav.H;
+        transition low_battery first WaypointNav accept LowBatteryWarning if battery_pct < 20.0 then ReturnToHome;
     }
 
     state EmergencyLanding {
@@ -105,13 +122,13 @@ state def UAVFlightController {
 
     // Top-Level Transitions
     transition arm_cmd first Standby accept ArmCmd
-        if in.battery_pct >= 20.0 and in.imu_healthy
+        if battery_pct >= 20.0 and imu_healthy
         then Preflight;
 
     transition takeoff_cmd first Preflight accept TakeoffCmd then OperationalFlight;
 
     transition fault_trip first OperationalFlight accept MotorFaultTrip
-        do action { out.parachute_deployed = true; out.motor_throttle = 0.0; }
+        do action { assign parachute_deployed := true; assign motor_throttle := 0.0; }
         then EmergencyLanding;
 
     transition land_complete first OperationalFlight accept TouchdownEvent then Standby;
@@ -171,30 +188,30 @@ find_package(fsmc REQUIRED)
 
 add_executable(flight_computer main.cpp)
 
-# Automatically compile SysML v2 into C++20 header at build time
+# Automatically compile SysML v2 into C++17+ header at build time
 fsmc_target_sources(flight_computer
     DIAGRAMS flight_controller.sysml
-    NAME UAVFlightControllerFSM
-    STANDALONE
+    NAME UAVFlightControllerFSM   # C++ class name only
     NAMESPACE uav::flight
+    LAYOUT single                 # emits flight_controller_fsm.hpp (see note below)
 )
 
 target_link_libraries(flight_computer PRIVATE fsmc::runtime)
 ```
 
 !!! note "Header File Name"
-    With `NAME UAVFlightControllerFSM`, `fsmc_target_sources` emits `uavflightcontrollerfsm.hpp` (or pass `--output flight_controller_fsm.hpp` when invoking `fsmc` from the CLI). Notice `--namespace uav::flight` avoids colliding with the inner `::fsm` runtime namespace.
+    Generated file names derive from the **model file name** (`flight_controller.sysml` -> `flight_controller_fsm.hpp`) or from `OUTPUT_STEM` if given. `NAME` only sets the C++ class name (`UAVFlightControllerFSM`) and never affects file names. Use `OUTPUT_STEM uav_flight` to emit `uav_flight_fsm.hpp` instead. Notice `--namespace uav::flight` avoids colliding with the inner `::fsm` runtime namespace.
 
 ---
 
-## 5. Production C++20 Execution Loop (`main.cpp`)
+## 5. Production C++17+ Execution Loop (`main.cpp`)
 
 Here is the complete application harness driving telemetry snapshots, shallow history `[H]` pause/resume, and fail-safe parachute deployment:
 
 ```cpp
 #include <cassert>
 #include <iostream>
-#include "uavflightcontrollerfsm.hpp" // Generated by fsmc_target_sources (or CLI -o)
+#include "flight_controller_fsm.hpp" // Generated by fsmc_target_sources (stem = model file name)
 
 using namespace uav::flight;
 

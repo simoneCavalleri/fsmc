@@ -5,11 +5,10 @@
  * Validates:
  * - General options: -h, --help, -v, --version, --list-passes
  * - Input/Output: -i, --input, positional, -o, --output, --format
- * - Formal emissions: --emit-ir, --emit-puml, --emit-mmd, --emit-sysml, --emit-json,
- *   --emit-dot, --emit-scxml, --emit-cameo, --emit-smv, --emit-stateflow
- * - Pipeline customization: --passes=..., --prune-dead, --print-before-all, --print-after-all
- * - Profiling & metrics: --profile, --metrics, --stats, --verify, --check
- * - Safety & diagnostics: -Werror, --diagnostic-format (text, json, github)
+ * - Formal emissions: -e / --emit (ir, plantuml, mermaid, sysml2, dot, xstate, scxml, cameo, smv, stateflow)
+ * - Pipeline customization: -O0, -O1, -O2, --passes=..., --prune, --print-before-all, --print-after-all
+ * - Profiling & metrics: --profile, --metrics, --verify, --verify-ir, --dump-pipeline
+ * - Safety & diagnostics: -Werror, -w, -Wno-<code>, --diagnostics (text, json, github)
  * - Extensibility: --pipe-through, --load-pass-plugin
  */
 
@@ -168,47 +167,55 @@ TEST_F(FsmOptOptionsTest, InputOutputOptions_StandardAndEqualSyntax) {
 }
 
 // ============================================================================
-// 3. All Serialization & Formal Emission Modes (--emit-*)
+// 3. All Serialization & Formal Emission Modes (-e / --emit)
 // ============================================================================
 
 /**
- * @brief Test Intent: Verify all ten formal emission flags produce valid non-empty outputs.
- * Scenario: Run fsm-opt with --emit-ir, --emit-puml, --emit-mmd, --emit-sysml, --emit-dot, --emit-json, --emit-scxml,
- * --emit-cameo, --emit-smv, --emit-stateflow.
+ * @brief Test Intent: Verify all ten formal emission formats produce valid non-empty outputs via -e/--emit.
+ * Scenario: Run fsm-opt with -e for ir, plantuml, mermaid, sysml2, dot, xstate, scxml, cameo, smv, stateflow.
  */
 TEST_F(FsmOptOptionsTest, EmitFormats_ProduceNonEmptyOutputs) {
     const std::vector<std::pair<std::string, std::string>> formats = {
-        {"--emit-ir", "ir.json"},         {"--emit-puml", "model.puml"}, {"--emit-mmd", "model.mmd"},
-        {"--emit-sysml", "model.sysml"},  {"--emit-dot", "model.dot"},   {"--emit-json", "model.json"},
-        {"--emit-scxml", "model.scxml"},  {"--emit-cameo", "model.xmi"}, {"--emit-smv", "model.smv"},
-        {"--emit-stateflow", "model.sfx"}};
+        {"ir", "ir.json"},    {"plantuml", "model.puml"}, {"mermaid", "model.mmd"}, {"sysml2", "model.sysml"},
+        {"dot", "model.dot"}, {"xstate", "model.json"},   {"scxml", "model.scxml"}, {"cameo", "model.xmi"},
+        {"smv", "model.smv"}, {"stateflow", "model.sfx"}};
 
-    for (const auto& [flag, filename] : formats) {
+    for (const auto& [fmt, filename] : formats) {
         fs::path out_file = test_dir_ / filename;
         char p[] = "fsm-opt";
         char i[] = "-i";
         std::string in_str = model_file_;
-        std::string emit_flag = flag;
+        std::string emit_arg = "--emit=" + fmt;
         char o[] = "-o";
         std::string out_str = out_file.string();
 
-        char* argv[] = {p, i, in_str.data(), emit_flag.data(), o, out_str.data()};
+        char* argv[] = {p, i, in_str.data(), emit_arg.data(), o, out_str.data()};
         const auto opts = fsm::tools::parse_opt_args(6, argv);
-        EXPECT_TRUE(opts.is_valid);
+        EXPECT_TRUE(opts.is_valid) << opts.error_message;
+        EXPECT_EQ(opts.emit_format, fmt);
         EXPECT_EQ(fsm::tools::OptDriver::run(opts), 0);
         EXPECT_TRUE(fs::exists(out_file));
         EXPECT_GT(fs::file_size(out_file), 10u);
     }
+
+    // Removed legacy --emit-* flags must be rejected
+    for (const char* legacy : {"--emit-ir", "--emit-puml", "--emit-sysml", "--emit-json", "--prune-dead"}) {
+        char p[] = "fsm-opt";
+        std::string in_str = model_file_;
+        std::string flag = legacy;
+        char* argv[] = {p, in_str.data(), flag.data()};
+        const auto opts = fsm::tools::parse_opt_args(3, argv);
+        EXPECT_FALSE(opts.is_valid) << "Legacy flag should be rejected: " << legacy;
+    }
 }
 
 // ============================================================================
-// 4. Custom Pass Pipeline, Profiling and Metrics
+// 4. Custom Pass Pipeline, Optimization Levels, Profiling and Metrics
 // ============================================================================
 
 /**
- * @brief Test Intent: Verify custom pass pipeline execution, dead-state pruning, IR dumping, profiling, and metrics
- * flags. Scenario: Run fsm-opt with --passes=..., --prune-dead, --print-before-all, --print-after-all, --profile,
- * --metrics, --verify.
+ * @brief Test Intent: Verify custom pass pipeline execution, -O0/-O1/-O2, dead-state pruning, IR dumping, profiling,
+ * and metrics flags.
  */
 TEST_F(FsmOptOptionsTest, CustomPassPipelineAndProfiling) {
     fs::path out_file = test_dir_ / "custom_pipe.json";
@@ -216,8 +223,9 @@ TEST_F(FsmOptOptionsTest, CustomPassPipelineAndProfiling) {
     char p[] = "fsm-opt";
     char i[] = "-i";
     std::string in_str = model_file_;
+    char opt_o2[] = "-O2";
     char passes[] = "--passes=canonicalize,guard-simplification,choice-completeness";
-    char prune[] = "--prune-dead";
+    char prune[] = "--prune";
     char p_before[] = "--print-before-all";
     char p_after[] = "--print-after-all";
     char prof[] = "--profile";
@@ -226,9 +234,11 @@ TEST_F(FsmOptOptionsTest, CustomPassPipelineAndProfiling) {
     char o[] = "-o";
     std::string out_str = out_file.string();
 
-    char* argv[] = {p, i, in_str.data(), passes, prune, p_before, p_after, prof, metrics, verify, o, out_str.data()};
-    const auto opts = fsm::tools::parse_opt_args(12, argv);
-    EXPECT_TRUE(opts.is_valid);
+    char* argv[] = {p,       i,    in_str.data(), opt_o2, passes, prune,         p_before,
+                    p_after, prof, metrics,       verify, o,      out_str.data()};
+    const auto opts = fsm::tools::parse_opt_args(13, argv);
+    EXPECT_TRUE(opts.is_valid) << opts.error_message;
+    EXPECT_EQ(opts.opt_level, 2);
     EXPECT_TRUE(opts.profile);
     EXPECT_TRUE(opts.show_metrics);
     EXPECT_TRUE(opts.verify_only);
@@ -239,13 +249,12 @@ TEST_F(FsmOptOptionsTest, CustomPassPipelineAndProfiling) {
 }
 
 // ============================================================================
-// 5. -Werror Rigor & Diagnostic Formats
+// 5. -Werror Rigor, Warning Suppression (-w) & Diagnostic Formats
 // ============================================================================
 
 /**
- * @brief Test Intent: Verify -Werror succeeds on sound models with informational notes and strictly fails when
- * diagnostics contain warnings. Scenario: Run fsm-opt with -Werror on a sound model (notes only) and then on a model
- * with a trap state warning.
+ * @brief Test Intent: Verify -Werror succeeds on sound models with informational notes, fails when diagnostics
+ * contain warnings, and honors -w warning suppression.
  */
 TEST_F(FsmOptOptionsTest, Werror_SucceedsOnSoundModelAndFailsOnWarnings) {
     // Sound model with -Werror: notes must not trigger failure
@@ -257,7 +266,7 @@ TEST_F(FsmOptOptionsTest, Werror_SucceedsOnSoundModelAndFailsOnWarnings) {
         char* argv[] = {p, i, in_str.data(), werr};
 
         const auto opts = fsm::tools::parse_opt_args(4, argv);
-        EXPECT_TRUE(opts.werror);
+        EXPECT_TRUE(opts.warnings_as_errors);
         EXPECT_EQ(fsm::tools::OptDriver::run(opts), 0);
     }
 
@@ -270,13 +279,28 @@ TEST_F(FsmOptOptionsTest, Werror_SucceedsOnSoundModelAndFailsOnWarnings) {
         char* argv[] = {p, i, in_str.data(), werr};
 
         const auto opts = fsm::tools::parse_opt_args(4, argv);
-        EXPECT_TRUE(opts.werror);
+        EXPECT_TRUE(opts.warnings_as_errors);
         EXPECT_EQ(fsm::tools::OptDriver::run(opts), 1);
+    }
+
+    // Model with trap state warning + -w + -Werror: warnings suppressed, succeeds
+    {
+        char p[] = "fsm-opt";
+        char i[] = "-i";
+        std::string in_str = trap_model_file_;
+        char w_sup[] = "-w";
+        char werr[] = "-Werror";
+        char* argv[] = {p, i, in_str.data(), w_sup, werr};
+
+        const auto opts = fsm::tools::parse_opt_args(5, argv);
+        EXPECT_TRUE(opts.suppress_all_warnings);
+        EXPECT_TRUE(opts.warnings_as_errors);
+        EXPECT_EQ(fsm::tools::OptDriver::run(opts), 0);
     }
 }
 
 /**
- * @brief Test Intent: Verify diagnostic formatting options (--diagnostic-format=text|json|github).
+ * @brief Test Intent: Verify diagnostic formatting options (--diagnostics=text|json|github).
  * Scenario: Run fsm-opt specifying each diagnostic format on a model that produces diagnostic messages.
  */
 TEST_F(FsmOptOptionsTest, DiagnosticFormats_TextJsonGithub) {
@@ -284,7 +308,7 @@ TEST_F(FsmOptOptionsTest, DiagnosticFormats_TextJsonGithub) {
         char p[] = "fsm-opt";
         char i[] = "-i";
         std::string in_str = trap_model_file_;
-        std::string diag_arg = "--diagnostic-format=" + std::string(fmt);
+        std::string diag_arg = "--diagnostics=" + std::string(fmt);
         char* argv[] = {p, i, in_str.data(), diag_arg.data()};
 
         const auto opts = fsm::tools::parse_opt_args(4, argv);
@@ -350,14 +374,14 @@ TEST_F(FsmOptOptionsTest, UnknownPassName_WarnsAndFailsWithWerror) {
 }
 
 /**
- * @brief Test Intent: Verify invalid --diagnostic-format values are rejected by fsm-opt.
+ * @brief Test Intent: Verify invalid --diagnostics values are rejected by fsm-opt.
  * Scenario: Pass invalid diagnostic format string to fsm-opt and verify option validation failure.
  */
 TEST_F(FsmOptOptionsTest, DiagnosticFormat_InvalidFormat_Rejected) {
     char p[] = "fsm-opt";
     char i[] = "-i";
     std::string in_str = model_file_;
-    char fmt[] = "--diagnostic-format=yaml_unsupported";
+    char fmt[] = "--diagnostics=yaml_unsupported";
     char* argv[] = {p, i, in_str.data(), fmt};
 
     const auto opts = fsm::tools::parse_opt_args(4, argv);
@@ -467,6 +491,22 @@ TEST_F(FsmOptOptionsTest, DumpPipelineAndVerifyIrFlags) {
         EXPECT_TRUE(opts.verify_ir);
         EXPECT_EQ(fsm::tools::OptDriver::run(opts), 0);
     }
+}
+
+/**
+ * @brief Test Intent: Verify filesystem submachine resolver accepts submachine names that already include an explicit
+ * file extension (e.g. "sub_child.puml").
+ */
+TEST_F(FsmOptOptionsTest, SubmachineResolver_AcceptsExplicitFileExtension) {
+    const fs::path sub_file = test_dir_ / "sub_child.puml";
+    {
+        std::ofstream f(sub_file);
+        f << "@startuml\n[*] --> S1\nS1 --> S2 : Go\n@enduml\n";
+    }
+    auto resolver = fsm::tools::create_filesystem_submachine_resolver("", test_dir_.string());
+    const fsm::ir::FsmIr* resolved = resolver("sub_child.puml");
+    ASSERT_NE(resolved, nullptr);
+    EXPECT_NE(resolved->find_state("S1"), nullptr);
 }
 
 }  // namespace

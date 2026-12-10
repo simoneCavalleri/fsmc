@@ -48,14 +48,14 @@ Run history lowering and optimization passes to inspect lowered shadow registers
 ```bash
 fsm-opt examples/02_advanced_semantics/robotic_arm_sequencer/robotic_arm.puml \
     --passes=history-lowering,boundary-action-fusion,dead-state-pruning \
-    --emit-ir
+    -e ir
 ```
 
-Generate zero-allocation standalone C++20 code:
+Generate zero-allocation C++17+ code:
 ```bash
 fsmc examples/02_advanced_semantics/robotic_arm_sequencer/robotic_arm.puml \
-    --standalone --namespace robotics \
-    --allow-diagram-codegen -o robotic_arm_fsm.hpp
+    --namespace robotics \
+    --allow-diagram -o robotic_arm_fsm.hpp
 ```
 
 Compile and run the executable verification suite:

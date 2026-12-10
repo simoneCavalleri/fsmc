@@ -174,9 +174,11 @@ void CameoXmiGraphResolver::process_subvertex(const std::shared_ptr<XmlNode>& ve
 
     // 2. Classify UML pseudostates (Initial, Choice, Junction, ShallowHistory, DeepHistory, Fork, Join, EntryPoint,
     // ExitPoint)
-    if (type == "uml:Pseudostate" || ends_with(type, ":Pseudostate") || kind == "initial" || kind == "choice" ||
-        kind == "junction" || kind == "shallowHistory" || kind == "deepHistory" || kind == "fork" || kind == "join" ||
-        kind == "entryPoint" || kind == "exitPoint") {
+    if (type == "uml:FinalState" || ends_with(type, ":FinalState")) {
+        st_kind = StateKind::Final;
+    } else if (type == "uml:Pseudostate" || ends_with(type, ":Pseudostate") || kind == "initial" || kind == "choice" ||
+               kind == "junction" || kind == "shallowHistory" || kind == "deepHistory" || kind == "fork" ||
+               kind == "join" || kind == "entryPoint" || kind == "exitPoint") {
         if (kind == "initial" || raw_name == "Initial" || raw_name == "initial") {
             st_kind = StateKind::Initial;
             is_initial = true;
@@ -239,6 +241,20 @@ void CameoXmiGraphResolver::process_subvertex(const std::shared_ptr<XmlNode>& ve
     } else if (st_kind != StateKind::Initial && st_kind != StateKind::Junction) {
         auto& st = model.add_state(state_name, parent_state, st_kind);
         std::string req = vertex_node->get_attr("satisfies");
+        if (req.empty()) {
+            for (const auto& child : vertex_node->children) {
+                if (child->tag == "xmi:Extension" || ends_with(child->tag, ":Extension")) {
+                    for (const auto& ext_child : child->children) {
+                        if (ext_child->tag == "satisfies" || ends_with(ext_child->tag, ":satisfies")) {
+                            req = ext_child->get_attr("value");
+                            if (req.empty()) {
+                                req = ext_child->text_content;
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if (!req.empty()) {
             std::istringstream rss(req);
             std::string item;
@@ -253,6 +269,27 @@ void CameoXmiGraphResolver::process_subvertex(const std::shared_ptr<XmlNode>& ve
             }
         }
         std::string inv = vertex_node->get_attr("invariant");
+        if (inv.empty()) {
+            for (const auto& inv_node : vertex_node->find_children("stateInvariant")) {
+                inv = inv_node->get_attr("body");
+                if (inv.empty()) {
+                    for (const auto& spec : inv_node->children) {
+                        inv = spec->get_attr("body");
+                        if (inv.empty()) {
+                            for (const auto& b : spec->find_children("body")) {
+                                if (!b->text_content.empty()) {
+                                    inv = b->text_content;
+                                    break;
+                                }
+                            }
+                        }
+                        if (inv.empty()) {
+                            inv = spec->text_content;
+                        }
+                    }
+                }
+            }
+        }
         if (!inv.empty()) {
             st.time_invariant = inv;
         }
@@ -313,33 +350,58 @@ void CameoXmiGraphResolver::process_subvertex(const std::shared_ptr<XmlNode>& ve
             }
             // Deferred event triggers
         } else if (act->tag == "deferrableTrigger" || ends_with(act->tag, ":deferrableTrigger")) {
+            auto resolve_trigger_ref = [&](const std::string& ref_id) -> std::string {
+                if (ref_id.empty()) {
+                    return {};
+                }
+                if (auto map_it = id_map.find(ref_id); map_it != id_map.end()) {
+                    const auto& ev_node = map_it->second;
+                    std::string sig_ref = ev_node->get_attr("signal");
+                    if (!sig_ref.empty()) {
+                        if (auto sig_it = id_map.find(sig_ref);
+                            sig_it != id_map.end() && !sig_it->second->get_attr("name").empty()) {
+                            return sig_it->second->get_attr("name");
+                        }
+                    }
+                    std::string op_ref = ev_node->get_attr("operation");
+                    if (!op_ref.empty()) {
+                        if (auto op_it = id_map.find(op_ref);
+                            op_it != id_map.end() && !op_it->second->get_attr("name").empty()) {
+                            return op_it->second->get_attr("name");
+                        }
+                    }
+                    if (!ev_node->get_attr("name").empty()) {
+                        return ev_node->get_attr("name");
+                    }
+                }
+                if (auto it = id_to_name.find(ref_id); it != id_to_name.end()) {
+                    return it->second;
+                }
+                return {};
+            };
+
             std::string def_name = act->get_attr("name");
-            std::string trig_id = act->get_attr("xmi:idref");
+            std::string trig_id = act->get_attr("event");
+            if (trig_id.empty())
+                trig_id = act->get_attr("xmi:idref");
             if (trig_id.empty())
                 trig_id = act->get_attr("idref");
-            if (trig_id.empty())
-                trig_id = act->get_attr("event");
             if (!trig_id.empty()) {
-                auto it = id_to_name.find(trig_id);
-                if (it != id_to_name.end()) {
-                    def_name = it->second;
+                std::string resolved = resolve_trigger_ref(trig_id);
+                if (!resolved.empty()) {
+                    def_name = resolved;
                 }
             }
             if (def_name.empty()) {
                 for (const auto& trig : act->find_children("trigger")) {
                     def_name = trig->get_attr("name");
                     if (def_name.empty()) {
-                        std::string ref = trig->get_attr("xmi:idref");
+                        std::string ref = trig->get_attr("event");
+                        if (ref.empty())
+                            ref = trig->get_attr("xmi:idref");
                         if (ref.empty())
                             ref = trig->get_attr("idref");
-                        if (ref.empty())
-                            ref = trig->get_attr("event");
-                        if (!ref.empty()) {
-                            auto it = id_to_name.find(ref);
-                            if (it != id_to_name.end()) {
-                                def_name = it->second;
-                            }
-                        }
+                        def_name = resolve_trigger_ref(ref);
                     }
                     if (!def_name.empty()) {
                         break;
@@ -508,26 +570,42 @@ void CameoXmiGraphResolver::process_transition(const std::shared_ptr<XmlNode>& t
         event_name = trans_node->get_attr("event");
     }
 
-    // Inspect child triggers or resolve cross-referenced triggers
+    // Inspect child triggers or resolve cross-referenced triggers (Cameo / MagicDraw / Eclipse UML2)
     for (const auto& trig : trans_node->find_children("trigger")) {
         std::string tname = trig->get_attr("name");
-        std::string idref = trig->get_attr("xmi:idref");
+        std::string idref = trig->get_attr("event");
+        if (idref.empty()) {
+            idref = trig->get_attr("xmi:idref");
+        }
         if (idref.empty()) {
             idref = trig->get_attr("idref");
         }
         if (!idref.empty()) {
             auto trig_it = id_map.find(idref);
             if (trig_it != id_map.end()) {
-                if (tname.empty()) {
-                    tname = trig_it->second->get_attr("name");
-                }
-                std::string sig_ref = trig_it->second->get_attr("signal");
-                if (tname.empty() && !sig_ref.empty()) {
+                const auto& ev_node = trig_it->second;
+                // Prefer referenced Signal/Operation name if event node is uml:SignalEvent / uml:CallEvent
+                std::string sig_ref = ev_node->get_attr("signal");
+                if (!sig_ref.empty()) {
                     auto sig_it = id_map.find(sig_ref);
-                    if (sig_it != id_map.end()) {
+                    if (sig_it != id_map.end() && !sig_it->second->get_attr("name").empty()) {
                         tname = sig_it->second->get_attr("name");
                     }
                 }
+                if (tname.empty()) {
+                    std::string op_ref = ev_node->get_attr("operation");
+                    if (!op_ref.empty()) {
+                        auto op_it = id_map.find(op_ref);
+                        if (op_it != id_map.end() && !op_it->second->get_attr("name").empty()) {
+                            tname = op_it->second->get_attr("name");
+                        }
+                    }
+                }
+                if (tname.empty()) {
+                    tname = ev_node->get_attr("name");
+                }
+            } else if (tname.empty()) {
+                tname = idref;
             }
         }
         if (!tname.empty()) {
@@ -545,10 +623,42 @@ void CameoXmiGraphResolver::process_transition(const std::shared_ptr<XmlNode>& t
                 for (const auto& spec : g->children) {
                     guard_expr = spec->get_attr("body");
                     if (guard_expr.empty()) {
+                        for (const auto& body_node : spec->find_children("body")) {
+                            if (!body_node->text_content.empty()) {
+                                guard_expr = body_node->text_content;
+                                break;
+                            }
+                        }
+                    }
+                    if (guard_expr.empty()) {
                         guard_expr = spec->text_content;
                     }
                 }
             }
+        }
+    }
+
+    // Priority (MOF <xmi:Extension> or legacy priority attribute)
+    std::uint32_t priority_val = 0;
+    std::string prio_str = trans_node->get_attr("priority");
+    if (prio_str.empty()) {
+        for (const auto& child : trans_node->children) {
+            if (child->tag == "xmi:Extension" || ends_with(child->tag, ":Extension")) {
+                for (const auto& ext_child : child->children) {
+                    if (ext_child->tag == "priority" || ends_with(ext_child->tag, ":priority")) {
+                        prio_str = ext_child->get_attr("value");
+                        if (prio_str.empty()) {
+                            prio_str = ext_child->text_content;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (!prio_str.empty()) {
+        try {
+            priority_val = static_cast<std::uint32_t>(std::stoul(prio_str));
+        } catch (...) {
         }
     }
 
@@ -580,6 +690,7 @@ void CameoXmiGraphResolver::process_transition(const std::shared_ptr<XmlNode>& t
     TransitionEdge trans;
     trans.source = src_name;
     trans.target = dst_name;
+    trans.priority = priority_val;
     std::string trans_kind = trans_node->get_attr("kind");
     if (trans_kind == "internal") {
         trans.kind = TransitionEdgeKind::Internal;

@@ -12,7 +12,11 @@ This reference answers common architectural questions, explains compiler diagnos
 | **`binding reference to type 'InPorts' discards qualifiers`** | Action or Guard attempts to accept `InPorts&` as non-const. | Change parameter to `const InPorts&`. Input ports are strictly immutable. |
 | **`step()` returns `step_status::steady` unexpectedly** | No continuous anonymous transitions (`fsm::anonymous_event`) originated from the active state, or guard evaluated to `false`. | Use `sm.dispatch(Event{})` for discrete events, or ensure continuous guards are satisfied. |
 | **Warning `W0301: Overlapping Guard Intervals`** | Multiple transitions leave the same state on the same event with overlapping conditions. | Make guard intervals disjoint or assign explicit priorities (e.g. `priority: 1`). |
-| **Linker error: missing symbols** | `fsmc` headers not included or generated FSM file not linked. | Ensure `fsmc_target_sources(your_target ...)` is in `CMakeLists.txt` or `#include "fsm/backend/cpp/runtime/fsm.hpp"`. |
+| **Linker error: missing symbols** | `fsmc` headers not included or generated FSM file not linked. | Ensure `fsmc_target_sources(your_target ...)` is in `CMakeLists.txt` or `#include <fsm/fsm.hpp>`. |
+| **`Multi-file output ... requires -d/--out-dir`** | Passed `-o <file>` with `--target c99`, `--layout split`, `--c-abi`, or `--all-machines`. | Switch to `-d <dir> [--stem <name>]`. Use `-o <file>` only for single-file output (single-header C++ or `-e <fmt>`). |
+| **`Direct code generation blocked`** | Input is a visual diagram (`.puml`, `.mmd`, `.dot`) without typed contracts. | Attach a typed sidecar (`-s model.fsm.yaml`), pass `--allow-diagram`, or use `--check` / `-V` / `-e <fmt>`. |
+| **`Unexpected positional argument` after `--rtm` or `--manifest`** | Passed a space-separated filename (e.g. `--rtm rtm.md`). | Optional values require `=`: use `--rtm=rtm.md`, `--manifest=out.manifest.json`, or `--list-machines=json`. |
+| **CI build fails on a known non-fatal warning (e.g. `W0202`)** | `-Werror` promotes all warnings (such as intentional terminal trap states) to errors. | Suppress only that diagnostic code with `-Wno-W0202` (repeatable), or silence all warnings with `-w`. |
 
 ---
 
@@ -94,3 +98,16 @@ In asynchronous execution ([`fsm::thread_safe_fsm`](thread_safe_fsm.md)), **`pos
 A pure logic or stateless state machine (e.g. protocol parser, UI navigation, turn-based game loop) is purely event-driven: it only reacts to explicit events via `sm.dispatch(Event{})`.
 
 Calling `step()` is only necessary in the rare case where your model defines **spontaneous / anonymous sequence transitions** (transitions without an `on Event` trigger) or discrete cycle dwell timers (`in_state_for<Ticks>`).
+
+---
+
+### Q7: When should I use `--target c99` vs `--c-abi`?
+
+- Use **`--target c99`** when your target toolchain is **C-only** (no C++ compiler, no `libstdc++`, strict `-std=c99 -pedantic` MCU firmware). It generates standalone `<stem>.h` + `<stem>.c` directly from lowered `FsmIr` (`TargetCapabilities::c99_baremetal()`). See [Native Pure-C99 Backend](c99_backend.md).
+- Use **`--target cpp --c-abi`** when you want to keep the full C++17 runtime (or existing C++17 service implementations) while exposing an `extern "C"` zero-allocation FFI handle to C, Rust, or Python callers. See [Split Interfaces & C99 FFI Bridge](c_abi_and_split_interfaces.md).
+
+---
+
+### Q8: Why does my generated Pure-C99 struct contain `uint8_t _reserved;`?
+
+ISO C99 strictly forbids empty `struct` definitions (`struct foo {};` is a constraint violation under `-pedantic -Werror`). Whenever a model has zero `InPorts`, zero `OutPorts`, or zero `Registers`, `C99Generator` emits a 1-byte `uint8_t _reserved;` placeholder so the generated header compiles cleanly under `-std=c99 -Wall -Wextra -Werror -pedantic`.

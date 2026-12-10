@@ -13,7 +13,7 @@ This guide details how to integrate **`fsmc`** and its generated C++17+ and Pure
 | CMake Target | Alias | Description |
 | :--- | :--- | :--- |
 | `fsmc_runtime` | `fsmc::runtime`, `fsmc::fsmc_runtime` | Embedded zero-allocation header-only runtime (`fsm`, `spsc_fsm`, `thread_safe_fsm`, `static_ring_buffer`). |
-| `fsmc_ir` | `fsmc::ir` | Strongly-typed AST, semantic graph model, and JSON serializer. |
+| `fsmc_core` | `fsmc::core`, `fsmc::ir` | Strongly-typed AST, semantic graph model, diagnostics, and JSON serializer. |
 | `fsmc_middleend`| `fsmc::middleend` | `PassManager`, hierarchy canonicalizer, safety verifiers. |
 | `fsmc_frontend` | `fsmc::frontend` | 9 Ingestion parsers (SysML v2, Stateflow, Cameo XMI, SCXML, nuXmv SMV, XState JSON, PlantUML, Mermaid, DOT). |
 | `fsmc_backend`  | `fsmc::backend` | C++17+ and Pure-C99 generators and graphical/formal emitters. |

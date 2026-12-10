@@ -1,5 +1,5 @@
 site_name: fsmc Documentation
-site_description: Universal State Machine Compiler, Formal Verification & Zero-Overhead C++ Engine
+site_description: Universal State Machine Compiler, Formal Verification & Zero-Overhead C++17 / Pure-C99 Engine
 site_author: Simone Cavalleri
 site_url: https://simoneCavalleri.github.io/fsmc/
 repo_url: https://github.com/simoneCavalleri/fsmc
@@ -147,13 +147,13 @@ nav:
           - MC/DC Test Synthesis: verification_and_safety/mcdc_synthesis.md
           - Requirement Traceability (RTM): verification_and_safety/rtm_matrix.md
 
-  - C++ Runtime:
-      - Runtime Overview: runtime_api/index.md
-      - Core Building Blocks: runtime_api/core_concepts.md
-      - Policy-Based Configuration: runtime_api/policy_configuration.md
+  - Backends & Runtimes:
+      - Backends & Target Selection: runtime_api/index.md
       - Native Pure-C99 Backend (--target c99): runtime_api/c99_backend.md
-      - Split Interfaces & Pure C99 ABI: runtime_api/c_abi_and_split_interfaces.md
-      - Execution Engines:
+      - Split C++17 & C99 FFI Bridge: runtime_api/c_abi_and_split_interfaces.md
+      - C++17 Runtime Engine:
+          - Core Building Blocks: runtime_api/core_concepts.md
+          - Policy-Based Configuration: runtime_api/policy_configuration.md
           - Synchronous Engine (fsm): runtime_api/synchronous_fsm.md
           - Lock-Free SPSC (spsc_fsm): runtime_api/spsc_fsm.md
           - Active Object (thread_safe): runtime_api/thread_safe_fsm.md

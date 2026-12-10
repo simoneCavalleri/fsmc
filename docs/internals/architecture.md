@@ -10,7 +10,7 @@ The repository is structured into distinct, decoupled compiler layers on top of 
 
 ```text
 fsmc/
-├── CMakePresets.json    # Standard configure/build/test presets (release, debug, asan-ubsan)
+├── CMakePresets.json    # Standard configure/build/test presets (gcc-release, clang-release, asan-ubsan, tsan, coverage)
 ├── include/fsm/
 │   ├── ir/              # Unified AST, JSON DOM, Expression AST, & IrSimulator (FsmIr, StateNode, TransitionEdge, PortDefinition)
 │   ├── middleend/       # PassManager, Structural Lowering, EFSM Interval Analysis, ModelChecker & CounterexampleExporter
@@ -30,7 +30,7 @@ fsmc/
 │   ├── fsmc/            # Primary Compiler Driver CLI (orchestration, codegen, verification)
 │   └── fsm-opt/         # Standalone Formal IR Optimizer, Linter & Roundtrip Formatter CLI
 ├── examples/            # 10 End-to-End Aerospace, Automotive, Bare-Metal C99 & Multi-FSM Showcases
-├── tests/               # Modular GoogleTest Suites (92 test suites / 107 CTest targets)
+├── tests/               # Modular GoogleTest Suites (92 test files / 105 CTest targets)
 │   ├── backend/     # Codegen, roundtrip lossless export, and backend/cpp/runtime tests
 │   ├── frontend/    # Frontend tests partitioned into formal/ and diagram/
 │   ├── ir/          # Serialization and AST integrity

@@ -9,7 +9,7 @@
 [![Release](https://github.com/simoneCavalleri/fsmc/releases/latest)](https://github.com/simoneCavalleri.github.io/fsmc/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Standards](https://img.shields.io/badge/Standards-OMG%20SysML%20v2.0%20%7C%20UML%202.5%20%7C%20W3C%20SCXML%20%7C%20Stateflow-orange.svg)](https://simoneCavalleri.github.io/fsmc/formal_languages/uml_reference/)
-[![Tests](https://img.shields.io/badge/Tests-107%20CTest%20Targets-success.svg)](https://simoneCavalleri.github.io/fsmc/reference/test_suite_catalog/)
+[![Tests](https://img.shields.io/badge/Tests-105%20CTest%20Targets-success.svg)](https://simoneCavalleri.github.io/fsmc/reference/test_suite_catalog/)
 
 **Deterministic State Machine Compiler & Formal Verifier for Safety-Critical Systems.**  
 *Compile formal MBSE statecharts into verified, zero-heap C++17/20/23 and native bare-metal Pure-C99 code—with built-in LTL/CTL model checking, WCET bounds, and SHA-256 attested system manifests.*
@@ -62,12 +62,12 @@ flowchart LR
 ### 1. Build & Install
 
 ```bash
-cmake --preset release
-cmake --build --preset release -j$(nproc)
-ctest --preset release --output-on-failure
+cmake --preset gcc-release
+cmake --build --preset gcc-release -j$(nproc)
+ctest --preset gcc-release --output-on-failure
 ```
 
-*Also available via standard `cmake -B build -DCMAKE_BUILD_TYPE=Release`, CMake `FetchContent`, `vcpkg`, and Conan 2.0 — see the [Installation Guide](https://simoneCavalleri.github.io/fsmc/getting_started/installation/).*
+*Available presets in `CMakePresets.json`: `gcc-release`, `clang-release`, `asan-ubsan`, `tsan`, `coverage`. Also available via standard `cmake -B build -DCMAKE_BUILD_TYPE=Release`, CMake `FetchContent`, `vcpkg`, and Conan 2.0 — see the [Installation Guide](https://simoneCavalleri.github.io/fsmc/getting_started/installation/).*
 
 ### 2. Model, Verify & Compile (OMG SysML v2.0)
 
@@ -170,7 +170,7 @@ All 10 end-to-end engineering showcases build and run automatically via CTest (`
 
 | # | Showcase | Key Capabilities Demonstrated |
 | :---: | :--- | :--- |
-| `00` | [`00_standalone_iot_controller`](examples/00_standalone_iot_controller/) | Pure C++20 header-only `fsm::transition_table` DSL (zero codegen, zero heap). |
+| `00` | [`00_standalone_iot_controller`](examples/00_standalone_iot_controller/) | C++17+ header-only `fsm::transition_table` DSL (zero codegen, zero heap). |
 | `01` | [`01_basic_patterns/network_protocol`](examples/01_basic_patterns/network_protocol/) | Timers (`tick(dt)`), flight recorder (`with_trace_buffer`), async `thread_safe_fsm`. |
 | `02` | [`02_advanced_semantics/robotic_arm_sequencer`](examples/02_advanced_semantics/robotic_arm_sequencer/) | Multi-level deep history (`[H*]`), hierarchical substates, LCA action fusion. |
 | `03` | [`03_concurrency_and_timing/automotive_bms`](examples/03_concurrency_and_timing/automotive_bms/) | Orthogonal regions, static race/determinism checks, lock-free `spsc_fsm`. |

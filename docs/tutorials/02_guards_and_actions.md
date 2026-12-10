@@ -99,7 +99,7 @@ state def ConnectionManager {
 
 ## 3. The Binding Contract: Model to C++ (The Rosetta Stone)
 
-When `fsmc` compiles an EFSM model, it maps domain definitions into strongly typed C++20 structures:
+When `fsmc` compiles an EFSM model, it maps domain definitions into strongly typed C++17+ structures:
 
 | Model Element (`.sysml`) | Generated C++ Construct | Developer Responsibility |
 | :--- | :--- | :--- |
@@ -179,7 +179,7 @@ If the guard returns `false`, no exit actions occur, and the machine remains in 
 Save the model above as `connection_efsm.sysml` and compile it with `fsmc`:
 
 ```bash
-fsmc -i connection_efsm.sysml -o connection_efsm.hpp --target cpp --standalone --namespace conn --name ConnectionManagerFSM
+fsmc -i connection_efsm.sysml -o connection_efsm.hpp --target cpp --namespace conn --name ConnectionManagerFSM
 ```
 
 ### Complete Application (`main.cpp`)

@@ -278,7 +278,7 @@ TEST(StateMinimization, ActivityAndInvariantDifferences_PreventMerger) {
 }
 
 /**
- * @brief Regression: `StateMinimizationPass` does not merge states that carry distinct
+ * @brief `StateMinimizationPass` does not merge states that carry distinct
  * `traceability_reqs` (`@fsm:req`), preserving requirement traceability links for RTM auditing.
  * @scenario Two states `A` (`REQ_A`) and `B` (`REQ_B`) with identical outgoing transitions `Done -> End`.
  * @expected Both `A` and `B` remain distinct (`states.size() == 4`).
@@ -307,7 +307,7 @@ TEST(StateMinimizationPassTest, DistinctTraceabilityReqs_NotMerged) {
 }
 
 /**
- * @brief Regression: `ConstantFoldingPass` keeps actions referenced by `StateNode::do_activity`
+ * @brief `ConstantFoldingPass` keeps actions referenced by `StateNode::do_activity`
  * and `ActionCallOp` instructions when pruning unreferenced actions from `FsmIr::actions`.
  * @scenario State `Active` has `do_activity = "MonitorLoop"` and `entry_actions` calling `"InitHw"` via
  * `ActionCallOp`; run `ConstantFoldingPass`.
@@ -344,7 +344,7 @@ TEST(ConstantFolding, DoActivityAndActionCallOp_PreservedDuringActionCleanup) {
 }
 
 /**
- * @brief Regression (BUG-48): ConstantFoldingPass folds constant arithmetic expressions in
+ * @brief ConstantFoldingPass folds constant arithmetic expressions in
  * `VariableDefinition::initial_value`.
  */
 TEST(ConstantFolding, VariableArithmeticInitialValue_FoldedToNumericLiteral) {
@@ -368,7 +368,7 @@ TEST(ConstantFolding, VariableArithmeticInitialValue_FoldedToNumericLiteral) {
 }
 
 /**
- * @brief Regression (BUG-132): When ConstantFoldingPass folds a Choice pseudostate branch to unconditional
+ * @brief When ConstantFoldingPass folds a Choice pseudostate branch to unconditional
  * `true`, shadowed sibling/else branches on that Choice are pruned so no duplicate fallback `W0104` occurs.
  */
 TEST(ConstantFolding, ChoiceConstantTrueBranch_PrunesShadowedElseBranch) {
@@ -404,7 +404,7 @@ TEST(ConstantFolding, ChoiceConstantTrueBranch_PrunesShadowedElseBranch) {
 }
 
 /**
- * @brief Regression (BUG-133): DeterminismEnforcementPass always orders `[else]` fallback transitions
+ * @brief DeterminismEnforcementPass always orders `[else]` fallback transitions
  * after guarded transitions of the same `(source, event, priority)` even when the fallback target
  * name sorts lexicographically earlier.
  */
@@ -436,7 +436,7 @@ TEST(DeterminismEnforcement, ElseFallbackAlwaysSortsAfterGuardedTransition) {
 }
 
 /**
- * @brief Regression (BUG-138): StateMinimizationPass distinguishes transitions targeting History
+ * @brief StateMinimizationPass distinguishes transitions targeting History
  * (`Comp[H]` / `Comp[H*]`) from plain composite targets (`Comp`) and distinguishes states with
  * distinct `do_activity_action` bodies.
  */

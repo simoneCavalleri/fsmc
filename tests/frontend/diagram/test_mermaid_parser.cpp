@@ -373,7 +373,7 @@ TEST(MermaidSerializerTest, ParallelStateOmitsInitialSubstateAndRoundtripsThreeR
 }
 
 /**
- * @brief Regression: Mermaid composite state headers with quoted display alias (`state "Label" as Comp {`)
+ * @brief Mermaid composite state headers with quoted display alias (`state "Label" as Comp {`)
  * preserve hierarchy and initial substate without overwriting root `initial_state`.
  * @scenario Parse `[*] --> Comp` with `state "Composite Label" as Comp { [*] --> Sub1 }`.
  * @expected `ir.initial_state == "Comp"`, `Comp->is_composite == true`, `Comp->initial_sub_state == "Sub1"`,
@@ -404,7 +404,7 @@ Comp --> Done : Finish
 }
 
 /**
- * @brief Regression: `MermaidSerializer` emits `%% @fsm:port` directives so `in`/`out` ports survive
+ * @brief `MermaidSerializer` emits `%% @fsm:port` directives so `in`/`out` ports survive
  * Mermaid roundtrips.
  * @scenario Serialize an `FsmIr` with `in` and `out` ports to Mermaid, then re-parse with `MermaidParser`.
  * @expected Both ports (`temp_in`, `alarm_out`) are preserved with their types and directions.
@@ -434,7 +434,7 @@ TEST(MermaidParser, Ports_RoundtripThroughDirectives) {
 }
 
 /**
- * @brief Regression: Mermaid standalone `[H]` / `[H*]` history target inside a composite state
+ * @brief Mermaid standalone `[H]` / `[H*]` history target inside a composite state
  * resolves to the enclosing composite state instead of failing with "invalid source or target state".
  * @scenario Parse Mermaid composite state `Comp` with `Sub2 --> [H*] : Back`.
  * @expected Transition targets `Comp`, `Comp->has_history == true`, and `Comp->has_deep_history == true`.
@@ -463,7 +463,7 @@ TEST(MermaidParser, StandaloneHistoryTargetInsideComposite_ResolvesToParent) {
 }
 
 /**
- * @brief Regression: `MermaidParser` reconstructs `TimeTrigger` when parsing `after_<N>ms` /
+ * @brief `MermaidParser` reconstructs `TimeTrigger` when parsing `after_<N>ms` /
  * `every_<N>ms` transition labels emitted by `MermaidSerializer`.
  * @scenario Parse Mermaid with `Busy --> Idle : after_100ms`.
  * @expected Transition has a `TimeTrigger` with `duration_in_ms() == 100`.
@@ -484,7 +484,7 @@ TEST(MermaidParser, TimeTriggerEventLabel_PopulatesTimeTrigger) {
 }
 
 /**
- * @brief Regression: `MermaidSerializer` emits `State : Event / Action` for
+ * @brief `MermaidSerializer` emits `State : Event / Action` for
  * `TransitionEdgeKind::Internal` transitions so `MermaidParser` preserves `Internal` kind across roundtrips.
  * @scenario Serialize an internal transition `Busy --Ping--> Busy` to Mermaid and re-parse.
  * @expected Re-parsed transition has `kind == TransitionEdgeKind::Internal`.
@@ -510,7 +510,7 @@ TEST(MermaidParser, InternalTransition_PreservedAcrossSerializerRoundtrip) {
 }
 
 /**
- * @brief Regression: `MermaidSerializer` emits `%% @fsm:state` directives for `traceability_reqs`
+ * @brief `MermaidSerializer` emits `%% @fsm:state` directives for `traceability_reqs`
  * and `time_invariant` on both leaf and composite states so `MermaidParser` preserves them across roundtrips.
  * @scenario Serialize an FSM with leaf state `Idle` (`REQ_001`) and composite `Active` (`500[ms]`), then re-parse.
  * @expected Re-parsed `Idle` has `traceability_reqs == {"REQ_001"}` and `Active` has `time_invariant == "500[ms]"`.
@@ -546,7 +546,7 @@ TEST(MermaidParser, StateReqsAndTimeInvariant_PreservedAcrossSerializerRoundtrip
 }
 
 /**
- * @brief Regression: `MermaidSerializer` emits `when(<expr>)` for `ChangeTrigger` transitions
+ * @brief `MermaidSerializer` emits `when(<expr>)` for `ChangeTrigger` transitions
  * so `MermaidParser` preserves `ChangeTrigger` across roundtrips.
  * @scenario Serialize a transition with `ChangeTrigger("count > 5")` to Mermaid and re-parse.
  * @expected Serialized Mermaid contains `when(count > 5)` and re-parsed transition holds `ChangeTrigger`.
@@ -575,7 +575,7 @@ TEST(MermaidParser, ChangeTrigger_PreservedAcrossSerializerRoundtrip) {
 }
 
 /**
- * @brief Regression: `MermaidSerializer` and `MermaidParser` preserve `TransitionEdgeKind::Local`
+ * @brief `MermaidSerializer` and `MermaidParser` preserve `TransitionEdgeKind::Local`
  * via `%% @fsm:local` directives.
  * @scenario Serialize a composite FSM with a local transition and an external transition to Mermaid and re-parse.
  * @expected Re-parsed local transition has `kind == TransitionEdgeKind::Local`; external remains `External`.
@@ -657,7 +657,7 @@ stateDiagram-v2
 }
 
 /**
- * @brief Regression (BUG-36 & BUG-41): Mermaid parses `after(500ms)` / `every(100ms)` as `TimeTrigger`
+ * @brief Mermaid parses `after(500ms)` / `every(100ms)` as `TimeTrigger`
  * and records `parse_warnings` for unrecognized `@fsm:...` directives.
  */
 TEST(MermaidParserTest, TimeTriggerCallSyntaxAndUnknownDirectiveWarning) {
@@ -683,7 +683,7 @@ stateDiagram-v2
 }
 
 /**
- * @brief Regression (BUG-47): Mermaid parses `state Login <<submachine:AuthSub>>` into `StateNode::submachine`.
+ * @brief Mermaid parses `state Login <<submachine:AuthSub>>` into `StateNode::submachine`.
  */
 TEST(MermaidParserTest, SubmachineStereotype_PopulatesSubmachineRef) {
     const std::string mmd = R"(
@@ -703,7 +703,7 @@ stateDiagram-v2
 }
 
 /**
- * @brief Regression (BUG-64): Cross-boundary transition inside an intermediate composite state must not
+ * @brief Cross-boundary transition inside an intermediate composite state must not
  * duplicate already-declared nested leaf StateNodes in Mermaid.
  */
 TEST(MermaidParserTest, NestedCompositeCrossBoundaryTransition_NoDuplicateStates) {
@@ -745,7 +745,7 @@ stateDiagram-v2
 }
 
 /**
- * @brief Regression (BUG-77): Mermaid `Active : do / ticks = ticks + 1` populates `StateNode::do_activity_action`.
+ * @brief Mermaid `Active : do / ticks = ticks + 1` populates `StateNode::do_activity_action`.
  */
 TEST(MermaidParserTest, DoActivityAssignment_PopulatesDoActivityAction) {
     const std::string mmd = R"(
@@ -766,7 +766,7 @@ stateDiagram-v2
 }
 
 /**
- * @brief Regression (BUG-91): Mermaid accepts space-separated `%% @fsm:name Foo` without warning and parses
+ * @brief Mermaid accepts space-separated `%% @fsm:name Foo` without warning and parses
  * EFSM `entry / ...` / `exit / ...` assignments inside `note right of CompositeState : ...`.
  */
 TEST(MermaidParserTest, SpaceSeparatedNameDirectiveAndCompositeNoteActions_ParsedCleanly) {

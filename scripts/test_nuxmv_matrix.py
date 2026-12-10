@@ -2,7 +2,7 @@
 """
 Comprehensive nuXmv Verification Matrix Test Suite for fsmc.
 
-Tests fsmc --export smv across diverse formal models and verifies:
+Tests fsmc -e smv across diverse formal models and verifies:
 1. Zero syntax / parsing errors from nuXmv across all models.
 2. Correct mathematical proof (TRUE) for valid safety invariants and liveness formulas.
 3. Correct counterexample generation (FALSE with execution traces) for violated properties.
@@ -408,15 +408,15 @@ def run_all_tests():
 
             print(f"[{idx:02d}/{total:02d}] Testing: {name} ... ", end="", flush=True)
 
-            # 1. Run fsmc --export smv
+            # 1. Run fsmc -e smv
             res_export = subprocess.run(
-                [str(FSMC_BIN), "-i", str(model_path), "--export", "smv", "-o", str(smv_path)],
+                [str(FSMC_BIN), "-i", str(model_path), "-e", "smv", "-o", str(smv_path)],
                 capture_output=True,
                 text=True
             )
 
             if res_export.returncode != 0:
-                print("FAILED (fsmc --export smv failed)")
+                print("FAILED (fsmc -e smv failed)")
                 print("fsmc stdout:", res_export.stdout)
                 print("fsmc stderr:", res_export.stderr)
                 failed_count += 1

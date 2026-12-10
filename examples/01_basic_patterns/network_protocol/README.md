@@ -118,11 +118,11 @@ You can also run each compiler stage manually from the command line:
 fsm-opt -i connection.sysml --passes=canonicalize,guard-simplification,dead-state-pruning --metrics
 
 # 2. Transpile SysML v2 to canonical PlantUML or nuXmv SMV formal model
-fsm-opt -i connection.sysml --emit-puml -o connection_canonical.puml
-fsm-opt -i connection.sysml --emit-smv -o connection_formal.smv
+fsm-opt -i connection.sysml -e plantuml -o connection_canonical.puml
+fsm-opt -i connection.sysml -e smv -o connection_formal.smv
 
-# 3. Generate production C++20 standalone state machine header
-fsmc -i connection.sysml --target cpp --standalone -n ConnectionFSM --namespace net -o connection_fsm.hpp
+# 3. Generate a production C++17+ single-header state machine
+fsmc -i connection.sysml --target cpp -n ConnectionFSM --namespace net -o connection_fsm.hpp
 
 # 4. Build and execute with your C++ compiler (pointing to runtime headers)
 g++ -std=c++20 -Wall -Wextra -Werror -I. -I../../../include main.cpp -o network_runner

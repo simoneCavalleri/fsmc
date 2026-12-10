@@ -70,7 +70,7 @@ find_binary() {
 
 echo -e "${YELLOW}Running fsm-opt passes (guard-simplification, dead-state-pruning)...${NC}"
 "${FSM_OPT}" "${SCRIPT_DIR}/01_basic_patterns/network_protocol/connection.sysml" \
-    --passes=guard-simplification,dead-state-pruning --emit-ir > /dev/null
+    --passes=guard-simplification,dead-state-pruning -e ir > /dev/null
 success "connection.sysml optimization passes OK"
 
 echo -e "${YELLOW}Executing built target: network_protocol_example...${NC}"
@@ -87,7 +87,7 @@ success "robotic_arm.puml formal metrics OK"
 
 echo -e "${YELLOW}Running fsm-opt history lowering and boundary fusion passes...${NC}"
 "${FSM_OPT}" "${SCRIPT_DIR}/02_advanced_semantics/robotic_arm_sequencer/robotic_arm.puml" \
-    --passes=history-lowering,boundary-action-fusion,dead-state-pruning --emit-ir > /dev/null
+    --passes=history-lowering,boundary-action-fusion,dead-state-pruning -e ir > /dev/null
 success "robotic_arm.puml history-lowering passes OK"
 
 echo -e "${YELLOW}Executing built target: robotic_arm_example...${NC}"
@@ -103,7 +103,7 @@ echo -e "${YELLOW}Running fsm-opt metrics on bms.sysml...${NC}"
 success "bms.sysml formal metrics OK"
 
 echo -e "${YELLOW}Running static data-race analysis across parallel orthogonal regions...${NC}"
-"${FSMC}" "${SCRIPT_DIR}/03_concurrency_and_timing/automotive_bms/bms.sysml" --check-races > /dev/null
+"${FSMC}" "${SCRIPT_DIR}/03_concurrency_and_timing/automotive_bms/bms.sysml" --races --check > /dev/null
 success "bms.sysml data race check PASSED (0 races detected)"
 
 echo -e "${YELLOW}Executing built target: automotive_bms_example...${NC}"
@@ -123,7 +123,7 @@ echo -e "${YELLOW}Auditing requirement traceability (@fsm:req)...${NC}"
 success "fms.sysml requirement traceability audit PASSED (7 requirements mapped)"
 
 echo -e "${YELLOW}Emitting formal nuXmv SMV specification...${NC}"
-"${FSM_OPT}" "${SCRIPT_DIR}/04_formal_verification/flight_control_modes/fms.sysml" --emit-smv > /dev/null
+"${FSM_OPT}" "${SCRIPT_DIR}/04_formal_verification/flight_control_modes/fms.sysml" -e smv > /dev/null
 success "fms.sysml nuXmv SMV specification emitted OK"
 
 echo -e "${YELLOW}Executing built target: flight_control_modes_example...${NC}"
@@ -164,7 +164,7 @@ success "sensor_pipeline_example executed with 100% assertions passed"
 print_header "[MODULE 06] Automotive Stateflow ECU & Snapshot Rollback"
 echo -e "${YELLOW}Running fsm-opt connective junction chaining pass on ecu.sfx...${NC}"
 "${FSM_OPT}" "${SCRIPT_DIR}/06_stateflow_digital_twin_ecu/ecu.sfx" \
-    --passes=connective-junction-chaining --emit-ir > /dev/null
+    --passes=connective-junction-chaining -e ir > /dev/null
 success "ecu.sfx connective junction chaining passes OK"
 
 echo -e "${YELLOW}Executing built target: stateflow_digital_twin_ecu_example...${NC}"
@@ -177,9 +177,9 @@ success "stateflow_digital_twin_ecu_example executed with 100% assertions passed
 print_header "[MODULE 07] Modular Toolchain: ir-json, Split Ports & Pure C99 ABI"
 TMP_MOD07_DIR="$(mktemp -d)"
 trap 'rm -rf "${TMP_MOD07_DIR}"' EXIT
-echo -e "${YELLOW}Compiling thermal_controller.ir.json with --emit-c-abi and --emit-manifest...${NC}"
-"${FSMC}" --input-format=ir-json -i "${SCRIPT_DIR}/07_modular_toolchain_c_abi/thermal_controller.ir.json" \
-    -o "${TMP_MOD07_DIR}/thermal_controller_fsm.hpp" --emit-c-abi --emit-manifest > /dev/null
+echo -e "${YELLOW}Compiling thermal_controller.ir.json with --c-abi and --manifest...${NC}"
+"${FSMC}" -f ir-json -i "${SCRIPT_DIR}/07_modular_toolchain_c_abi/thermal_controller.ir.json" \
+    -d "${TMP_MOD07_DIR}" --stem thermal_controller --c-abi --manifest > /dev/null
 [[ -f "${TMP_MOD07_DIR}/thermal_controller_ports.hpp" ]]
 [[ -f "${TMP_MOD07_DIR}/thermal_controller_fsm.hpp" ]]
 [[ -f "${TMP_MOD07_DIR}/thermal_controller_c.h" ]]
@@ -195,9 +195,9 @@ success "modular_toolchain_c_abi_example executed with 100% assertions passed"
 # Module 08: Bare-Metal Pure-C99 Controller (--target c99, zero C++ runtime)
 # ------------------------------------------------------------------------------
 print_header "[MODULE 08] Bare-Metal Pure-C99 Controller (--target c99)"
-echo -e "${YELLOW}Compiling watchdog_controller.sysml with --target c99 --emit-manifest...${NC}"
+echo -e "${YELLOW}Compiling watchdog_controller.sysml with --target c99 --manifest...${NC}"
 "${FSMC}" -i "${SCRIPT_DIR}/08_baremetal_c99_controller/watchdog_controller.sysml" \
-    --target c99 -o "${TMP_MOD07_DIR}/watchdog_controller.h" --emit-manifest > /dev/null
+    --target c99 -d "${TMP_MOD07_DIR}" --stem watchdog_controller --manifest > /dev/null
 [[ -f "${TMP_MOD07_DIR}/watchdog_controller.h" ]]
 [[ -f "${TMP_MOD07_DIR}/watchdog_controller.c" ]]
 [[ -f "${TMP_MOD07_DIR}/watchdog_controller.manifest.json" ]]

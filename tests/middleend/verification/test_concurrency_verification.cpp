@@ -191,7 +191,7 @@ TEST(DeterminismEnforcement, ConflictingTransitionsSamePriority_EmitsDeterminism
 }
 
 /**
- * @brief Regression: `DeterminismEnforcementPass` distinguishes transitions with empty `event` string
+ * @brief `DeterminismEnforcementPass` distinguishes transitions with empty `event` string
  * when their `TransitionEdge::trigger` variants differ (`SignalTrigger`, `TimeTrigger`, `ChangeTrigger`).
  */
 TEST(DeterminismEnforcement, DistinctTriggersWithEmptyEvent_DoNotEmitFalseConflict) {

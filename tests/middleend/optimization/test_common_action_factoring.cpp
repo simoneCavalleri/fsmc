@@ -308,7 +308,7 @@ TEST(CommonActionFactoring, FusedBoundaryActions_NeverRefactoredIntoEntryOrExit)
 }
 
 /**
- * @brief Regression: `CommonActionFactoringPass` does not factor `TransitionEdgeKind::Local`
+ * @brief `CommonActionFactoringPass` does not factor `TransitionEdgeKind::Local`
  * transitions into composite `exit_actions` or `entry_actions` (local transitions do not exit/re-enter the composite).
  */
 TEST(CommonActionFactoring, LocalTransitions_NotFactoredIntoCompositeEntryOrExit) {
@@ -357,7 +357,7 @@ TEST(CommonActionFactoring, LocalTransitions_NotFactoredIntoCompositeEntryOrExit
 }
 
 /**
- * @brief Regression (BUG-127): CommonActionFactoringPass does not sink substate outgoing transition actions
+ * @brief CommonActionFactoringPass does not sink substate outgoing transition actions
  * into `Sub.exit_actions` when an ancestor composite state has an outgoing abort transition or `exit_actions`,
  * and does not hoist incoming actions into `Sub.entry_actions` when an ancestor has `entry_actions` or history.
  */

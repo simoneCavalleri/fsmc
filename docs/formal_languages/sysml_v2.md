@@ -367,6 +367,26 @@ package MissionSafety {
     } // namespace Aerospace
     ```
 
+=== "Generated Pure-C99 (`spacecraft.h`)"
+    ```c
+    /* fsmc -i spacecraft.sysml --target c99 -d gen --stem spacecraft */
+    #include "spacecraft.h"
+
+    void run_spacecraft(void) {
+        spacecraft_control_fsm_t fsm;
+        spacecraft_control_in_ports_t in = { 0 };
+        spacecraft_control_out_ports_t out = { 0 };
+
+        spacecraft_control_init(&fsm);
+        in.battery_soc = 80.0f;
+        spacecraft_control_dispatch_ev_launch(&fsm, &in, &out);
+        /* spacecraft_control_current_state(&fsm) == SPACECRAFT_CONTROL_STATE_ORBIT_OPS */
+
+        /* Models that `send` events expose a static, zero-heap outbox: */
+        /* for (size_t i = 0; i < out.outbox_count; ++i) { route(out.outbox[i]); } */
+    }
+    ```
+
 ---
 
 ## 4. CLI Invocations
@@ -375,16 +395,25 @@ package MissionSafety {
 # Formally verify SysML v2.0 specification (assert constraint + LTL/CTL + Interval Analysis)
 fsmc -i spacecraft.sysml --verify
 
+# Fast static + backend lowering check (no files written)
+fsmc -i spacecraft.sysml --check
+
 # Generate split C++17 headers (spacecraft_ports.hpp + spacecraft_fsm.hpp)
+fsmc -i spacecraft.sysml --namespace Aerospace -d gen --stem spacecraft --layout split
+
+# Or a single self-contained header
 fsmc -i spacecraft.sysml --namespace Aerospace -o spacecraft_fsm.hpp
 
 # Generate native bare-metal Pure-C99 (spacecraft.h + spacecraft.c, zero C++ runtime)
-fsmc -i spacecraft.sysml --target c99 -o spacecraft.h --emit-manifest
+fsmc -i spacecraft.sysml --target c99 -d gen --stem spacecraft --manifest
 
 # Discover and compile individual machines from a multi-FSM SysML v2.0 workspace
 fsmc -i thermal_subsystem.sysml -I . --list-machines=json
-fsmc -i thermal_subsystem.sysml -I . --state-def SensorMonitorFsm --target c99 -o sensor_monitor.h
+fsmc -i thermal_subsystem.sysml -I . --state-def SensorMonitorFsm --target c99 -d gen --stem sensor_monitor
+
+# ...or compile every 'state def' in the workspace in one invocation
+fsmc -i thermal_subsystem.sysml -I . --target c99 -d gen --all-machines
 
 # Export canonical SMV logic for external nuXmv proof
-fsmc -i spacecraft.sysml --export smv -o formal_model.smv
+fsmc -i spacecraft.sysml -e smv -o formal_model.smv
 ```

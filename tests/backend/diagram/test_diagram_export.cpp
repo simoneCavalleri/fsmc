@@ -633,7 +633,7 @@ TEST(DiagramExport, AssignmentActionsAndReadableGuards_EmittedAcrossDotPlantUmlM
 }
 
 /**
- * @brief Regression (BUG-111): PlantUML, Mermaid, and DOT serializers expand StateNode::do_activity_action
+ * @brief PlantUML, Mermaid, and DOT serializers expand StateNode::do_activity_action
  * EFSM assignments instead of emitting only the symbolic do_activity name.
  */
 TEST(DiagramExportTest, DoActivityAction_PreservesEfsmExpressionAcrossDiagramFormats) {

@@ -406,7 +406,7 @@ TEST(PlantUmlSerializerTest, ParallelStateOmitsInitialSubstateAndRoundtripsThree
 }
 
 /**
- * @brief Regression: PlantUML composite state headers with quoted display alias (`state "Label" as Comp {`)
+ * @brief PlantUML composite state headers with quoted display alias (`state "Label" as Comp {`)
  * preserve hierarchy and initial substate without overwriting root `initial_state`.
  * @scenario Parse `[*] --> Comp` with `state "Composite Label" as Comp { [*] --> Sub1 }`.
  * @expected `ir.initial_state == "Comp"`, `Comp->is_composite == true`, `Comp->initial_sub_state == "Sub1"`,
@@ -438,7 +438,7 @@ Comp --> Done : Finish
 }
 
 /**
- * @brief Regression: PlantUML standalone `[H]` / `[H*]` history target inside a composite state
+ * @brief PlantUML standalone `[H]` / `[H*]` history target inside a composite state
  * resolves to the enclosing composite state instead of failing with "invalid source or target".
  * @scenario Parse PlantUML composite state `Comp` with `Sub2 --> [H] : Back`.
  * @expected Transition targets `Comp` with `TransitionEdgeKind::History` and `Comp->has_history == true`.
@@ -467,7 +467,7 @@ state Comp {
 }
 
 /**
- * @brief Regression: `PlantUmlParser` reconstructs `TimeTrigger` when parsing `after_<N>ms` /
+ * @brief `PlantUmlParser` reconstructs `TimeTrigger` when parsing `after_<N>ms` /
  * `every_<N>ms` transition labels emitted by `PlantUmlSerializer`.
  * @scenario Parse PlantUML with `Busy --> Idle : after_100ms`.
  * @expected Transition has a `TimeTrigger` with `duration_in_ms() == 100`.
@@ -489,7 +489,7 @@ Busy --> Idle : after_100ms
 }
 
 /**
- * @brief Regression: `PlantUmlSerializer` emits `State : Event / Action` for
+ * @brief `PlantUmlSerializer` emits `State : Event / Action` for
  * `TransitionEdgeKind::Internal` transitions so `PlantUmlParser` preserves `Internal` kind across roundtrips.
  * @scenario Serialize an internal transition `Busy --Ping--> Busy` to PlantUML and re-parse.
  * @expected Re-parsed transition has `kind == TransitionEdgeKind::Internal`.
@@ -515,7 +515,7 @@ TEST(PlantUmlParser, InternalTransition_PreservedAcrossSerializerRoundtrip) {
 }
 
 /**
- * @brief Regression: `PlantUmlSerializer` emits `when(<expr>)` for `ChangeTrigger` transitions
+ * @brief `PlantUmlSerializer` emits `when(<expr>)` for `ChangeTrigger` transitions
  * so `PlantUmlParser` preserves `ChangeTrigger` across roundtrips.
  * @scenario Serialize a transition with `ChangeTrigger("count > 5")` to PlantUML and re-parse.
  * @expected Serialized PlantUML contains `when(count > 5)` and re-parsed transition holds `ChangeTrigger`.
@@ -544,7 +544,7 @@ TEST(PlantUmlParser, ChangeTrigger_PreservedAcrossSerializerRoundtrip) {
 }
 
 /**
- * @brief Regression: `PlantUmlSerializer` and `PlantUmlParser` preserve `TransitionEdgeKind::Local`
+ * @brief `PlantUmlSerializer` and `PlantUmlParser` preserve `TransitionEdgeKind::Local`
  * via `' @fsm:local` directives.
  * @scenario Serialize a composite FSM with a local transition and an external transition to PlantUML and re-parse.
  * @expected Re-parsed local transition has `kind == TransitionEdgeKind::Local`; external remains `External`.
@@ -652,7 +652,7 @@ S1 --> S2 : Go
 }
 
 /**
- * @brief Regression (BUG-36 & BUG-41): PlantUML parses `after(500ms)` / `every(100ms)` as `TimeTrigger`
+ * @brief PlantUML parses `after(500ms)` / `every(100ms)` as `TimeTrigger`
  * and records `parse_warnings` for unrecognized `@fsm:...` directives.
  */
 TEST(PlantUmlParserTest, TimeTriggerCallSyntaxAndUnknownDirectiveWarning) {
@@ -679,7 +679,7 @@ Done --> Done : every(100ms)
 }
 
 /**
- * @brief Regression (BUG-47): PlantUML parses `state Login <<submachine:AuthSub>>` into `StateNode::submachine`.
+ * @brief PlantUML parses `state Login <<submachine:AuthSub>>` into `StateNode::submachine`.
  */
 TEST(PlantUmlParserTest, SubmachineStereotype_PopulatesSubmachineRef) {
     const std::string puml = R"(
@@ -700,7 +700,7 @@ Idle --> Login : EvStart
 }
 
 /**
- * @brief Regression (BUG-64): Cross-boundary transition inside an intermediate composite state must not
+ * @brief Cross-boundary transition inside an intermediate composite state must not
  * duplicate already-declared nested leaf StateNodes.
  */
 TEST(PlantUmlParserTest, NestedCompositeCrossBoundaryTransition_NoDuplicateStates) {
@@ -743,7 +743,7 @@ state Outer {
 }
 
 /**
- * @brief Regression (BUG-77): PlantUML `Active : do / ticks = ticks + 1` populates `StateNode::do_activity_action`.
+ * @brief PlantUML `Active : do / ticks = ticks + 1` populates `StateNode::do_activity_action`.
  */
 TEST(PlantUmlParserTest, DoActivityAssignment_PopulatesDoActivityAction) {
     const std::string puml = R"(

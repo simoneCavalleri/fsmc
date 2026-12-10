@@ -62,16 +62,16 @@ Requirements can be attached to states and formal properties natively in SysML v
 
 ## 2. Generating Compliance Reports
 
-To generate the traceability report during compilation using `--rtm` (or `--rtm-output`):
+To generate the traceability report during compilation using `--rtm=<file>` (the `=` is required when passing a path):
 
 === "Markdown Audit Report"
     ```bash
-    fsmc -i engine.sysml --rtm-output engine_rtm.md
+    fsmc -i engine.sysml --rtm=engine_rtm.md
     ```
 
 === "JSON Structured Schema"
     ```bash
-    fsmc -i engine.sysml --rtm-output engine_rtm.json --rtm-format json
+    fsmc -i engine.sysml --rtm=engine_rtm.json --rtm-format json
     ```
 
 ---
@@ -120,7 +120,7 @@ You can embed requirement traceability checks into your continuous integration p
 - name: Verify Requirements Coverage (RTM Gate)
   run: |
     # Generate RTM JSON report
-    fsmc -i models/engine.sysml --req-audit --rtm-output build/rtm_report.json
+    fsmc -i models/engine.sysml --req-audit --rtm=build/rtm_report.json
     
     # Assert 100% compliance using jq
     COMPLIANCE=$(jq '.compliance_rate' build/rtm_report.json)

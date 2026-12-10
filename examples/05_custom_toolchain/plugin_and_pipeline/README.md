@@ -57,13 +57,13 @@ fsm-opt examples/05_custom_toolchain/plugin_and_pipeline/sensor_pipeline.sysml \
 fsm-opt examples/05_custom_toolchain/plugin_and_pipeline/sensor_pipeline.sysml \
     --load-pass-plugin=./libnaming_audit_pass.so \
     --pipe-through="python3 examples/05_custom_toolchain/plugin_and_pipeline/scripts/strict_bounds_linter.py" \
-    --emit-ir -o sensor_pipeline.ir.json
+    -e ir -o sensor_pipeline.ir.json
 ```
 
-5. Generate C++20 code, build, and run the verified sensor runner:
+5. Generate C++17+ code, build, and run the verified sensor runner:
 ```bash
 fsmc examples/05_custom_toolchain/plugin_and_pipeline/sensor_pipeline.sysml \
-    --standalone --namespace sensing \
+    --namespace sensing \
     -o sensor_fsm.hpp
 
 g++ -std=c++20 -O2 \

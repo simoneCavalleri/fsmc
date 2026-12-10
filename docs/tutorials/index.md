@@ -11,7 +11,7 @@ Before diving into the tutorials, choose the integration workflow that best matc
 ```mermaid
 flowchart TD
     subgraph W1 ["Workflow A: Pure C++ DSL (Header-Only)"]
-        A1["Include &lt;fsm/fsm.hpp&gt;"] --> A2["Define transition_table in C++20"]
+        A1["Include &lt;fsm/fsm.hpp&gt;"] --> A2["Define transition_table in C++17+"]
         A2 --> A3["Instantiate fsm::make_fsm"]
         A3 --> A4["Zero toolchain, Zero external dependencies"]
     end
@@ -23,7 +23,7 @@ flowchart TD
     end
 
     subgraph W3 ["Workflow C: Standalone Model Transpilation"]
-        C1["Author statechart in visual/MBSE tool"] --> C2["fsmc -i model.sysml -o fsm.hpp --standalone"]
+        C1["Author statechart in visual/MBSE tool"] --> C2["fsmc -i model.sysml -o fsm.hpp (or -d out --target c99)"]
         C2 --> C3["Verify with fsmc --verify (LTL/CTL)"]
         C3 --> C4["Commit standalone zero-dependency header"]
     end
@@ -31,7 +31,7 @@ flowchart TD
 
 | Integration Approach | Primary Use Case | Required Tools |
 | :--- | :--- | :--- |
-| **Pure C++ Engine** | Modern C++ projects wanting a fast, type-safe, zero-heap FSM library. | C++20 compiler (`g++`, `clang++`, MSVC). |
+| **Pure C++ Engine** | Modern C++ projects wanting a fast, type-safe, zero-heap FSM library. | C++17 (or newer) compiler (`g++`, `clang++`, MSVC). |
 | **CMake Pipeline** | Engineering teams using Model-Based Design (MBSE) with automatic build-time code generation. | CMake $\ge 3.16$, `fsmc` compiler. |
 | **Standalone CLI** | Air-gapped CI/CD, formal safety verification audits (DO-178C, ISO 26262), and visual model conversion. | `fsmc` executable. |
 
@@ -58,14 +58,15 @@ flowchart LR
 
 | Step | Topic | What You Will Build & Run |
 | :--- | :--- | :--- |
-| **[Step 1: First State Machine](01_first_statechart.md)** | Core state machine concepts | Model a Connection Manager, compile it to C++20 with `fsmc`, and run event dispatches in under 60 seconds. |
+| **[Step 1: First State Machine](01_first_statechart.md)** | Core state machine concepts | Model a Connection Manager, compile it to C++17+ with `fsmc`, and run event dispatches in under 60 seconds. |
 | **[Step 2: EFSM, Guards & Actions](02_guards_and_actions.md)** | Extended state machine datapath | Add input contracts (`InPorts`), output relays (`OutPorts`), persistent `Registers`, and boolean guard expressions. |
 | **[Step 3: Hierarchical HFSM & History](03_hierarchical_hfsm.md)** | Structuring complex behavior | Model nested composite states, global transition inheritance, and shallow `[H]` / deep `[H*]` memory restoration. |
 | **[Step 4: Formal Verification & Safety](04_formal_verification.md)** | Mathematical safety validation | Verify deadlock freedom, check temporal logic (LTL/CTL), run interval analysis, and generate Requirement Traceability (RTM). |
 | **[Step 5: Code Generation & Build Integration](05_code_generation_and_integration.md)** | Build systems & concurrency | Integrate `fsmc_target_sources` in CMake, use the Generation Gap pattern, and select execution engines (Sync, SPSC, Active Object). |
-| **[Step 6: Complete Real-World Case Study](06_real_world_case_study.md)** | End-to-end mission controller | Deploy an autonomous UAV flight computer from formal SysML v2 to a full C++20 real-time control loop. |
+| **[Step 6: Complete Real-World Case Study](06_real_world_case_study.md)** | End-to-end mission controller | Deploy an autonomous UAV flight computer from formal SysML v2 to a full C++17+ real-time control loop. |
 | **[Step 7: Stateflow Digital Twin ECU](07_stateflow_digital_twin_ecu.md)** | Automotive ECU & Time-Travel | Import MathWorks Stateflow XML (`.sfx`), optimize connective junctions, and perform zero-heap rollback with `fsm::snapshot_recorder`. |
 | **[Step 8: Modular Toolchain & C99 ABI](08_modular_toolchain_and_c_abi.md)** | Split Ports, Services & FFI | Ingest canonical `.ir.json`, isolate HAL drivers via `*_ports.hpp`, inject zero-vtable services, link pure C99 ABI, and verify `*.manifest.json` SHA-256 attestation. |
+| **[Step 9: Bare-Metal Pure-C99 & Multi-FSM Systems](09_baremetal_c99_and_multi_fsm.md)** | Native C99 for MCUs | Compile multi-file SysML v2 with `--target c99 --all-machines`, drive FSMs from a C-only toolchain, route events via static `outbox`, and checkpoint with FNV-1a snapshots. |
 
 ---
 

@@ -373,7 +373,7 @@ services:
 }
 
 /**
- * @brief Regression (BUG-90): DiagramContractCombiner deduplicates custom types by name so combining a
+ * @brief DiagramContractCombiner deduplicates custom types by name so combining a
  * sidecar manifest with a diagram carrying `@fsm:enum` directives never emits duplicate enum definitions.
  */
 TEST(DiagramSidecar, CombineManifest_DeduplicatesCustomTypesByName) {

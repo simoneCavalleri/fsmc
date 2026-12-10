@@ -276,7 +276,7 @@ TEST(IrJsonAndIntegrityTest, JsonDeserializer_ArrayStatesAndXStateV5Targets) {
 }
 
 /**
- * @brief Regression (BUG-59): FsmIrDeserializer rehydrates XState v5 top-level `meta.ports` and
+ * @brief FsmIrDeserializer rehydrates XState v5 top-level `meta.ports` and
  * `meta.actions` so EFSM port directions and action assignments survive XState roundtrips.
  */
 TEST(FsmIrJsonTest, XStateTopLevelMeta_RehydratesPortsAndActionAssignments) {
@@ -321,7 +321,7 @@ TEST(FsmIrJsonTest, XStateTopLevelMeta_RehydratesPortsAndActionAssignments) {
 }
 
 /**
- * @brief Regression (BUG-119): FsmIrSerializer and FsmIrDeserializer preserve StateNode::orthogonal_components
+ * @brief FsmIrSerializer and FsmIrDeserializer preserve StateNode::orthogonal_components
  * across IR JSON roundtrips so formal verification remains sound after fsm-opt serialization.
  */
 TEST(IrJsonAndIntegrityTest, OrthogonalComponents_PreservedAcrossIrJsonRoundtrip) {

@@ -3,13 +3,13 @@
 `fsmc` compiles statechart models into canonical symbolic transition systems strictly compliant with the **nuXmv 2.0+** and **NuSMV 2.6+** model checking engines.
 
 !!! note "Role in the Toolchain"
-    In standard workflows, SMV is **used primarily as an Export Target**. Engineers author models in expressive modeling languages (SysML v2, Cameo XMI, SCXML, PlantUML) and invoke `fsmc --export smv` to generate `.smv` logic files for automated mathematical verification and counterexample extraction in the external **nuXmv** solver suite.
+    In standard workflows, SMV is **used primarily as an Export Target**. Engineers author models in expressive modeling languages (SysML v2, Cameo XMI, SCXML, PlantUML) and invoke `fsmc -e smv` to generate `.smv` logic files for automated mathematical verification and counterexample extraction in the external **nuXmv** solver suite.
 
 ---
 
 ## 1. SMV Translation Architecture
 
-During SMV export (`--export smv`), `fsmc` translates the canonical `FsmIr` AST into a formal finite state transition system (`MODULE main`):
+During SMV export (`-e smv`), `fsmc` translates the canonical `FsmIr` AST into a formal finite state transition system (`MODULE main`):
 
 ```mermaid
 flowchart TD
@@ -90,7 +90,7 @@ ASSIGN
 
 !!! note "Internal vs. External nuXmv Verification"
     - `fsmc -i model.sysml --verify` (or `--engine internal`) evaluates LTL, CTL, reachability, and deadlock checks using the built-in polynomial model checker with zero external dependencies.
-    - `fsmc -i model.sysml --verify --engine nuxmv` delegates symbolic checking to an installed `nuXmv` binary when available, and `fsmc -i model.sysml --export smv -o model.smv` emits the `.smv` artifact explicitly for manual or scripted runs.
+    - `fsmc -i model.sysml --verify --engine nuxmv` delegates symbolic checking to an installed `nuXmv` binary when available, and `fsmc -i model.sysml -e smv -o model.smv` emits the `.smv` artifact explicitly for manual or scripted runs.
 
 ---
 
@@ -128,7 +128,7 @@ Export the model with `fsmc` and run `nuXmv`:
 
 ```bash
 # 1. Export SMV model from SysML v2 or PlantUML
-fsmc -i uav_mission.sysml --export smv -o uav_mission.smv
+fsmc -i uav_mission.sysml -e smv -o uav_mission.smv
 
 # 2. Execute nuXmv in batch mode
 nuXmv uav_mission.smv

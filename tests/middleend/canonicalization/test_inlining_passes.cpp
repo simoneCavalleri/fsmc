@@ -278,7 +278,7 @@ TEST(ChoiceInlining, CombinedGuards_ProduceTargetAgnosticGuardAst) {
 }
 
 /**
- * @brief Regression: `else` fallback branches in ChoiceInliningPass must sort after guarded branches.
+ * @brief `else` fallback branches in ChoiceInliningPass must sort after guarded branches.
  * @scenario Inline a choice node with a guarded branch to `Working` and an `else` branch to `ErrorState`.
  * @expected The guarded branch receives higher priority (smaller non-zero priority) than the `else` fallback.
  */
@@ -321,7 +321,7 @@ TEST(InliningPasses, ChoiceInlining_ElseBranchHasLowerPriorityThanGuardedBranch)
 }
 
 /**
- * @brief Regression: `ChoiceInliningPass` prunes unreachable choice pseudostates (`incoming.empty()`)
+ * @brief `ChoiceInliningPass` prunes unreachable choice pseudostates (`incoming.empty()`)
  * and their dangling outgoing transitions so C++ backend validation does not reject with `ECPP004`.
  * @scenario Run `ChoiceInliningPass` on a model containing an unreachable choice node `C_dead -> Dead`.
  * @expected `C_dead` is removed from `choice_nodes` and `states`, and its dangling transition is pruned.
@@ -522,7 +522,7 @@ TEST(SubmachineInlining, VariableRewritingAndNestedHierarchy_RewritesAllEntities
 }
 
 /**
- * @brief Regression (BUG-47): SubmachineInliningPass replaces existing placeholder entryPoint/exitPoint
+ * @brief SubmachineInliningPass replaces existing placeholder entryPoint/exitPoint
  * states in `host.states` instead of appending duplicates.
  */
 TEST(SubmachineInlining, PlaceholderEntryExitStates_ReplacedWithoutDuplicates) {
@@ -570,7 +570,7 @@ TEST(SubmachineInlining, PlaceholderEntryExitStates_ReplacedWithoutDuplicates) {
 }
 
 /**
- * @brief Regression (BUG-49): ChoiceInliningPass conjoins negated sibling guards on an `[else]` branch
+ * @brief ChoiceInliningPass conjoins negated sibling guards on an `[else]` branch
  * targeting a downstream choice node so chained choices remain mutually exclusive.
  */
 TEST(ChoiceInlining, ChainedChoiceElseBranch_NegatesSiblingGuard) {
@@ -616,7 +616,7 @@ TEST(ChoiceInlining, ChainedChoiceElseBranch_NegatesSiblingGuard) {
 }
 
 /**
- * @brief Regression (BUG-75): SubmachineInliningPass pins parent_state on cloned substates, sets parent_scope on
+ * @brief SubmachineInliningPass pins parent_state on cloned substates, sets parent_scope on
  * cloned transitions (preserving hierarchy across normalize_hierarchy), and retargets eventless parent completion
  * transitions to the inlined Final substate.
  */
@@ -664,7 +664,7 @@ TEST(SubmachineInlining, ClonedSubstatesPinnedAndCompletionRetargetedToFinal) {
 }
 
 /**
- * @brief Regression (BUG-94): ChoiceInliningPass substitutes incoming transition assignments (weakest precondition)
+ * @brief ChoiceInliningPass substitutes incoming transition assignments (weakest precondition)
  * into outgoing dynamic Choice guards so `score >= 10` after `score := score + 5` becomes `(score + 5) >= 10`.
  */
 TEST(InliningPasses, ChoiceInlining_SubstitutesIncomingAssignmentsIntoDynamicChoiceGuards) {
@@ -713,7 +713,7 @@ TEST(InliningPasses, ChoiceInlining_SubstitutesIncomingAssignmentsIntoDynamicCho
 }
 
 /**
- * @brief Regression (BUG-106): ChoiceInliningPass includes exited source state exit_actions in the
+ * @brief ChoiceInliningPass includes exited source state exit_actions in the
  * weakest-precondition substitution of dynamic Choice outgoing guards.
  */
 TEST(InliningPasses, ChoiceInlining_IncludesSourceExitActionsInWeakestPrecondition) {
@@ -753,7 +753,7 @@ TEST(InliningPasses, ChoiceInlining_IncludesSourceExitActionsInWeakestPreconditi
 }
 
 /**
- * @brief Regression (BUG-107): SubmachineInliningPass prefixes ActionSignature::name per submachine instance
+ * @brief SubmachineInliningPass prefixes ActionSignature::name per submachine instance
  * so multiple instances of the same submachine do not collide and corrupt each other's registers.
  */
 TEST(InliningPasses, SubmachineInlining_PrefixesActionNamesAcrossMultipleInstances) {
@@ -796,7 +796,7 @@ TEST(InliningPasses, SubmachineInlining_PrefixesActionNamesAcrossMultipleInstanc
 }
 
 /**
- * @brief Regression (BUG-122): ChoiceInliningPass unions incoming and outgoing TransitionEdge::traceability_reqs
+ * @brief ChoiceInliningPass unions incoming and outgoing TransitionEdge::traceability_reqs
  * onto synthesized composite transitions so RTM coverage is never lost.
  */
 TEST(InliningPasses, ChoiceInlining_PreservesTransitionTraceabilityReqs) {
@@ -835,7 +835,7 @@ TEST(InliningPasses, ChoiceInlining_PreservesTransitionTraceabilityReqs) {
 }
 
 /**
- * @brief Regression (BUG-139): SubmachineInliningPass keeps event-triggered host abort transitions on the
+ * @brief SubmachineInliningPass keeps event-triggered host abort transitions on the
  * host composite state (retargeting only eventless completion transitions to exit points) and imports
  * submachine clocks with per-instance prefixes, rewriting `clock_resets` and `time_invariant`.
  */

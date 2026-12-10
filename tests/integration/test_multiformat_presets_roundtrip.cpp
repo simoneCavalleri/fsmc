@@ -6,7 +6,7 @@
  *   Verify that all 6 canonical multi-format models
  *   (SysML v2, SCXML, PlantUML, JSON, Cameo XMI, Mermaid) parse into valid FsmIr,
  *   pass middle-end validation, export across all diagram formats without data loss,
- *   and generate production-grade C++17/C++20 standalone headers that compile with
+ *   and generate production-grade C++17 standalone headers that compile with
  *   zero errors and zero warnings under strict compiler flags.
  */
 
@@ -554,32 +554,16 @@ class MultiformatPresets : public ::testing::Test {
             }
         }
 
-        // 3. C++ Code Generation (C++17 and C++20)
-        //    Skip if the model uses features not yet supported by the C++ runtime
-        //    (e.g. do_activity — ECPP006, change triggers — ECPP007).
-        //    Parsing and roundtrip are the primary assertions of this test.
+        // 3. C++17 Code Generation
+        // Skip if the model uses features not yet supported by the C++ runtime
+        // (e.g. do_activity — ECPP006, change triggers — ECPP007).
+        // Parsing and roundtrip are the primary assertions of this test.
         DiagnosticEngine backend_diag;
         if (!CppBackendValidator::validate_model(model, backend_diag)) {
             GTEST_LOG_(INFO) << "[" << name << "] Skipping C++ generation: model uses unsupported features\n"
                              << backend_diag.render_to_string();
             return;
         }
-
-        GeneratorOptions opts20;
-        opts20.standalone = true;
-        opts20.include_stubs = true;
-        opts20.thread_safe = true;
-
-        std::string cpp20_code = CppGenerator::generate_header(model, opts20);
-        EXPECT_FALSE(cpp20_code.empty()) << "[" << name << "] Generated C++20 code is empty";
-
-        fs::path header20 = temp_dir / (name + "_cpp20.hpp");
-        std::ofstream ofs20(header20);
-        ofs20 << cpp20_code;
-        ofs20.close();
-
-        EXPECT_TRUE(compile_header_with_flags(header20.string(), 20))
-            << "[" << name << "] C++20 compilation failed with -Wall -Wextra -Werror -pedantic -Wconversion";
 
         GeneratorOptions opts17;
         opts17.standalone = true;
@@ -603,7 +587,7 @@ class MultiformatPresets : public ::testing::Test {
  * @brief Verify Autonomous UAV Mission SysML v2 preset end-to-end.
  * @scenario Ingest OMG SysML v2 UAV Mission model, validate, roundtrip across formats, and compile generated C++
  * headers.
- * @expected Parsing succeeds, validation passes, diagram roundtrip succeeds, and C++17/C++20 standalone headers compile
+ * @expected Parsing succeeds, validation passes, diagram roundtrip succeeds, and C++17 standalone headers compile
  * cleanly.
  */
 TEST_F(MultiformatPresets, Sysml2UavMission_PassesRoundtripAndStrictCompilation) {
@@ -614,7 +598,7 @@ TEST_F(MultiformatPresets, Sysml2UavMission_PassesRoundtripAndStrictCompilation)
  * @brief Verify Industrial Press SCXML preset end-to-end.
  * @scenario Ingest W3C SCXML Industrial Press model, validate, roundtrip across formats, and compile generated C++
  * headers.
- * @expected Parsing succeeds, validation passes, diagram roundtrip succeeds, and C++17/C++20 standalone headers compile
+ * @expected Parsing succeeds, validation passes, diagram roundtrip succeeds, and C++17 standalone headers compile
  * cleanly.
  */
 TEST_F(MultiformatPresets, ScxmlIndustrialPress_PassesRoundtripAndStrictCompilation) {
@@ -625,7 +609,7 @@ TEST_F(MultiformatPresets, ScxmlIndustrialPress_PassesRoundtripAndStrictCompilat
  * @brief Verify Connection Manager PlantUML preset end-to-end.
  * @scenario Ingest PlantUML Connection Manager model, validate, roundtrip across formats, and compile generated C++
  * headers.
- * @expected Parsing succeeds, validation passes, diagram roundtrip succeeds, and C++17/C++20 standalone headers compile
+ * @expected Parsing succeeds, validation passes, diagram roundtrip succeeds, and C++17 standalone headers compile
  * cleanly.
  */
 TEST_F(MultiformatPresets, PlantUmlConnectionManager_PassesRoundtripAndStrictCompilation) {
@@ -636,7 +620,7 @@ TEST_F(MultiformatPresets, PlantUmlConnectionManager_PassesRoundtripAndStrictCom
  * @brief Verify Smart Thermostat XState JSON preset end-to-end.
  * @scenario Ingest XState JSON Smart Thermostat model, validate, roundtrip across formats, and compile generated C++
  * headers.
- * @expected Parsing succeeds, validation passes, diagram roundtrip succeeds, and C++17/C++20 standalone headers compile
+ * @expected Parsing succeeds, validation passes, diagram roundtrip succeeds, and C++17 standalone headers compile
  * cleanly.
  */
 TEST_F(MultiformatPresets, JsonSmartThermostat_PassesRoundtripAndStrictCompilation) {
@@ -647,7 +631,7 @@ TEST_F(MultiformatPresets, JsonSmartThermostat_PassesRoundtripAndStrictCompilati
  * @brief Verify Satellite Mission Cameo XMI preset end-to-end.
  * @scenario Ingest Cameo MagicDraw XMI Satellite Mission model, validate, roundtrip across formats, and compile
  * generated C++ headers.
- * @expected Parsing succeeds, validation passes, diagram roundtrip succeeds, and C++17/C++20 standalone headers compile
+ * @expected Parsing succeeds, validation passes, diagram roundtrip succeeds, and C++17 standalone headers compile
  * cleanly.
  */
 TEST_F(MultiformatPresets, CameoXmiSatelliteMission_PassesRoundtripAndStrictCompilation) {
@@ -658,7 +642,7 @@ TEST_F(MultiformatPresets, CameoXmiSatelliteMission_PassesRoundtripAndStrictComp
  * @brief Verify Async Motor Controller Mermaid preset end-to-end.
  * @scenario Ingest Mermaid Motor Controller model, validate, roundtrip across formats, and compile generated C++
  * headers.
- * @expected Parsing succeeds, validation passes, diagram roundtrip succeeds, and C++17/C++20 standalone headers compile
+ * @expected Parsing succeeds, validation passes, diagram roundtrip succeeds, and C++17 standalone headers compile
  * cleanly.
  */
 TEST_F(MultiformatPresets, MermaidAsyncMotorController_PassesRoundtripAndStrictCompilation) {

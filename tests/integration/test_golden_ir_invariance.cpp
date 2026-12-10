@@ -243,10 +243,10 @@ TEST(GoldenPassInvariance, MiddleEndPassesPreserveGoldenInvariants) {
 
 /**
  * @brief Differential E2E test: verifies identical runtime behavior between unoptimized (-O0)
- * and middle-end optimized (-O2) generated C++20 state machines across hierarchical, local,
+ * and middle-end optimized (-O2) generated C++17 state machines across hierarchical, local,
  * internal, and guarded transitions.
  */
-TEST(GoldenDifferentialE2E, UnoptimizedVsOptimizedCpp20_ProducesIdenticalRuntimeTrace) {
+TEST(GoldenDifferentialE2E, UnoptimizedVsOptimizedCpp17_ProducesIdenticalRuntimeTrace) {
     auto build_diff_ir = [](std::string pkg) {
         FsmIr ir;
         ir.name = "DiffE2EFsm";
@@ -380,9 +380,9 @@ TEST(GoldenDifferentialE2E, UnoptimizedVsOptimizedCpp20_ProducesIdenticalRuntime
     }
 
     const fs::path exe = tmp_dir / "diff_runner";
-    const std::string cmd = "g++ -std=c++20 -Wall -Wextra -Werror \"" + (tmp_dir / "driver.cpp").string() + "\" -o \"" +
+    const std::string cmd = "g++ -std=c++17 -Wall -Wextra -Werror \"" + (tmp_dir / "driver.cpp").string() + "\" -o \"" +
                             exe.string() + "\"";
-    ASSERT_EQ(std::system(cmd.c_str()), 0) << "Compilation of differential C++20 test failed";
+    ASSERT_EQ(std::system(cmd.c_str()), 0) << "Compilation of differential C++17 test failed";
     EXPECT_EQ(std::system(exe.string().c_str()), 0) << "Runtime divergence detected between -O0 and -O2";
     fs::remove_all(tmp_dir);
 }
@@ -617,7 +617,7 @@ TEST(GoldenParserFuzz, MalformedTruncatedAndDeeplyNestedInputs_FailGracefullyWit
 /**
  * @brief Differential E2E test for non-standalone modular runtime (`fsm/fsm.hpp`) across multiple TUs.
  */
-TEST(GoldenDifferentialE2E, ModularNonStandaloneCpp20_MultiTuLinkageMatches) {
+TEST(GoldenDifferentialE2E, ModularNonStandaloneCpp17_MultiTuLinkageMatches) {
     auto build_mod_ir = [](std::string pkg) {
         FsmIr ir;
         ir.name = "ModFsm";
@@ -700,10 +700,10 @@ TEST(GoldenDifferentialE2E, ModularNonStandaloneCpp20_MultiTuLinkageMatches) {
     }
 
     const fs::path exe = tmp_dir / "mod_diff_runner";
-    const std::string cmd = "g++ -std=c++20 -Wall -Wextra -Werror -I\"" + include_dir.string() + "\" \"" +
+    const std::string cmd = "g++ -std=c++17 -Wall -Wextra -Werror -I\"" + include_dir.string() + "\" \"" +
                             (tmp_dir / "tu1.cpp").string() + "\" \"" + (tmp_dir / "tu2.cpp").string() + "\" -o \"" +
                             exe.string() + "\"";
-    ASSERT_EQ(std::system(cmd.c_str()), 0) << "Compilation of modular multi-TU C++20 test failed";
+    ASSERT_EQ(std::system(cmd.c_str()), 0) << "Compilation of modular multi-TU C++17 test failed";
     EXPECT_EQ(std::system(exe.string().c_str()), 0) << "Runtime divergence on modular non-standalone (-O0 vs -O2)";
     fs::remove_all(tmp_dir);
 }
@@ -810,7 +810,7 @@ TEST(GoldenDifferentialE2E, ParallelAndForkJoin_UnoptimizedVsOptimizedMatches) {
     }
 
     const fs::path exe = tmp_dir / "par_diff_runner";
-    const std::string cmd = "g++ -std=c++20 -Wall -Wextra -Werror \"" + (tmp_dir / "driver.cpp").string() + "\" -o \"" +
+    const std::string cmd = "g++ -std=c++17 -Wall -Wextra -Werror \"" + (tmp_dir / "driver.cpp").string() + "\" -o \"" +
                             exe.string() + "\"";
     ASSERT_EQ(std::system(cmd.c_str()), 0) << "Compilation of Parallel differential test failed";
     EXPECT_EQ(std::system(exe.string().c_str()), 0) << "Runtime divergence on Parallel (-O0 vs -O2)";
@@ -890,7 +890,7 @@ TEST(GoldenDifferentialE2E, DeferredEvents_UnoptimizedVsOptimizedMatches) {
     }
 
     const fs::path exe = tmp_dir / "def_diff_runner";
-    const std::string cmd = "g++ -std=c++20 -Wall -Wextra -Werror \"" + (tmp_dir / "driver.cpp").string() + "\" -o \"" +
+    const std::string cmd = "g++ -std=c++17 -Wall -Wextra -Werror \"" + (tmp_dir / "driver.cpp").string() + "\" -o \"" +
                             exe.string() + "\"";
     ASSERT_EQ(std::system(cmd.c_str()), 0) << "Compilation of Deferred differential test failed";
     EXPECT_EQ(std::system(exe.string().c_str()), 0) << "Runtime divergence on Deferred events (-O0 vs -O2)";

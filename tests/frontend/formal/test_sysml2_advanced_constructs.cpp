@@ -265,7 +265,7 @@ TEST(Sysml2AdvancedConstructs, ParallelStateAndSlashActions_RoundtrippedLossless
 }
 
 /**
- * @brief Regression (BUG-46): SysML v2 portless `send EvInternal();` lowers to `SignalEmitOp`
+ * @brief SysML v2 portless `send EvInternal();` lowers to `SignalEmitOp`
  * with `target_port == std::nullopt` for run-to-completion internal self-dispatch.
  */
 TEST(Sysml2AdvancedConstructs, PortlessSendStatement_LowersToInternalSignalEmitOp) {
@@ -303,7 +303,7 @@ state def InternalChain {
 }
 
 /**
- * @brief Regression (BUG-56 & BUG-57): SysML v2 preserves imperative source order when `assign` and `send`
+ * @brief SysML v2 preserves imperative source order when `assign` and `send`
  * are interleaved, captures inline `do action { ... }` and `time invariant`, and widens negative `Integer`
  * variables to signed `int32_t`.
  */
@@ -365,7 +365,7 @@ package SeqPkg {
     ASSERT_TRUE(std::holds_alternative<StoreOp>(act.instructions[2].op));
     EXPECT_EQ(std::get<StoreOp>(act.instructions[2].op).expression, "20");
 
-    // Regression (BUG-72): do_activity_action body survives both SysML v2 and IR JSON roundtrips
+    // do_activity_action body survives both SysML v2 and IR JSON roundtrips
     const std::string sysml_rt = Sysml2Serializer::serialize(model);
     EXPECT_NE(sysml_rt.find("do action { assign x := x + 1; }"), std::string::npos) << sysml_rt;
     FsmIr model_from_sysml;
@@ -389,7 +389,7 @@ package SeqPkg {
 }
 
 /**
- * @brief Regression (BUG-76, BUG-79, BUG-81): Verify SysML v2 single-segment package, inline composite port usage
+ * @brief Verify SysML v2 single-segment package, inline composite port usage
  * (`in port sens { attribute x : Integer; }`), and named signal payload bindings (`accept w : EvWork if w.job_id > 10`)
  * parse and emit valid C++17 without ECPP011.
  */
@@ -440,7 +440,7 @@ package CustomPkg {
 }
 
 /**
- * @brief Regression (BUG-89): SysML v2 inline signal payload blocks `signal EvSample { attribute id : Integer; }`
+ * @brief SysML v2 inline signal payload blocks `signal EvSample { attribute id : Integer; }`
  * (without `def`) register the payload attributes on `SignalDefinition` and emit valid C++17.
  */
 TEST(Sysml2AdvancedConstructs, InlineSignalPayloadBlock_RegistersAttributesAndEmitsValidCpp) {

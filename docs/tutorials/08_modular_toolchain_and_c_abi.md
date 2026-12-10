@@ -73,13 +73,13 @@ You can author the model in SysML v2 (with `// @fsm:service` and `// @fsm:extern
 
 ## 2. Compile Split Headers, C99 ABI & System Manifest
 
-Run `fsmc` once to validate IR integrity (`verify-ir-integrity`), compute static real-time scheduling bounds, and emit all artifacts:
+Multi-file outputs (split headers + C ABI) are written to a directory with `-d/--out-dir` (never `-o`). Run `fsmc` once to validate IR integrity (`verify-ir-integrity`), compute static real-time scheduling bounds, and emit all artifacts:
 
 ```bash
 fsmc -i thermal_controller.ir.json \
-     -o out/thermal_controller_fsm.hpp \
-     --emit-c-abi \
-     --emit-manifest
+     -d out --stem thermal_controller \
+     --c-abi \
+     --manifest
 ```
 
 This generates five deterministic files:
@@ -192,4 +192,5 @@ int run_c99_client(const char* expected_sha256) {
 
 - Inspect the full CMake target in [`examples/07_modular_toolchain_c_abi/`](https://github.com/simoneCavalleri/fsmc/tree/main/examples/07_modular_toolchain_c_abi).
 - Explore the normative reference in [Split Interfaces & Pure C99 ABI](../runtime_api/c_abi_and_split_interfaces.md).
-- Automate CMake integration with `EMIT_C_ABI` in [CMake Build Integration](../reference/cmake_integration.md).
+- **Need pure C without any C++ compiler?** Continue with [Step 9: Bare-Metal Pure-C99 & Multi-FSM Systems](09_baremetal_c99_and_multi_fsm.md).
+- Automate CMake integration with `C_ABI` and `MANIFEST` in [CMake Build Integration](../reference/cmake_integration.md).

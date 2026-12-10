@@ -1,6 +1,6 @@
 /**
  * @file test_cpp_e2e_compiler.cpp
- * @brief End-to-End integration and host compiler verification test suite for C++ Emitter (C++17 & C++20).
+ * @brief End-to-End integration and host compiler verification test suite for the C++17 Emitter.
  *
  * Test Intent:
  * Prove that the generated C++ standalone state machine headers compile cleanly with host GCC/Clang
@@ -148,12 +148,12 @@ FsmIr create_industrial_efsm_model() {
 
 /**
  * @brief Verify end-to-end standalone header generation, compilation under host compiler, and runtime execution.
- * @scenario Generate standalone C++17 and C++20 headers from complex FSM model, compile with host g++, and execute
+ * @scenario Generate a standalone C++17 header from a complex FSM model, compile with host g++, and execute
  * runner binary.
- * @expected Both C++17 and C++20 standalone binaries compile cleanly with -Werror and execute transitions with zero
+ * @expected The standalone C++17 binary compiles cleanly with -Werror and executes transitions with zero
  * failures.
  */
-TEST(CppE2ECompiler, GeneratedStandaloneHeaders_CompileAndExecuteUnderCpp17AndCpp20) {
+TEST(CppE2ECompiler, GeneratedStandaloneHeader_CompilesAndExecutesUnderCpp17) {
     FsmIr model = create_industrial_efsm_model();
 
     fs::path temp_dir = fs::temp_directory_path() / "fsmc_thematic_e2e_test";
@@ -248,93 +248,6 @@ int main() {
         EXPECT_EQ(run_ret17, 0) << "C++17 functional execution test failed!";
     }
 
-    // 2. C++20 Standalone E2E Test
-    {
-        GeneratorOptions opts20;
-        opts20.standalone = true;
-        opts20.include_stubs = true;
-        std::string code20 = CppGenerator::generate_header(model, opts20);
-
-        fs::path header_path20 = temp_dir / "thermostat_cpp20.hpp";
-        std::ofstream hf(header_path20);
-        hf << code20;
-        hf.close();
-
-        fs::path driver_path20 = temp_dir / "driver_cpp20.cpp";
-        std::ofstream df(driver_path20);
-        df << R"(
-#include "thermostat_cpp20.hpp"
-#include <cassert>
-#include <iostream>
-
-struct MockServices20 : public industrial::IndustrialThermostatServices {
-    bool ready_notified = false;
-    bool emergency_shutdown_called = false;
-    bool operating_entered = false;
-    bool operating_exited = false;
-    void notify_ready() override { ready_notified = true; }
-    void emergency_shutdown() override { emergency_shutdown_called = true; }
-    void enter_operating() override { operating_entered = true; }
-    void exit_operating() override { operating_exited = true; }
-};
-
-int main() {
-    using namespace industrial;
-
-    // Zero-heap & no-virtual assertions
-    static_assert(!std::is_polymorphic_v<IndustrialThermostat>);
-    static_assert(!std::is_polymorphic_v<Idle>);
-    static_assert(!std::is_polymorphic_v<Configuring>);
-    static_assert(!std::is_polymorphic_v<Operating>);
-    static_assert(!std::is_polymorphic_v<Fault>);
-    static_assert(!std::is_polymorphic_v<IndustrialThermostatTable>);
-
-    IndustrialThermostatRegisters reg{0, 20.0f};
-    MockServices20 srv;
-
-    IndustrialThermostat fsm(reg, srv);
-    assert(fsm.template is_in<Idle>());
-
-    IndustrialThermostatInPorts in;
-    IndustrialThermostatOutPorts out;
-    assert(in.validate_contracts());
-    assert(out.validate_contracts());
-
-    // Dispatch EvConfigure -> Configuring
-    auto res_cfg = fsm.dispatch(EvConfigure{1, 30.0f}, in, out, srv);
-    assert(res_cfg.is_success());
-    assert(fsm.template is_in<Configuring>());
-    assert(out.validate_contracts());
-
-    // Dispatch EvStart -> Operating
-    auto res_start = fsm.dispatch(EvStart{}, in, out, srv);
-    assert(res_start.is_success());
-    assert(fsm.template is_in<Operating>());
-    assert(srv.ready_notified);
-    assert(srv.operating_entered);
-
-    // Dispatch EvEmergency -> Fault (highest priority emergency transition)
-    auto res_emg = fsm.dispatch(EvEmergency{}, in, out, srv);
-    assert(res_emg.is_success());
-    assert(fsm.template is_in<Fault>());
-    assert(srv.emergency_shutdown_called);
-    assert(srv.operating_exited);
-
-    return 0;
-}
-)";
-        df.close();
-
-        std::string exe_path20 = (temp_dir / "runner_cpp20").string();
-        std::string compile_cmd20 = "g++ -std=c++20 -Wall -Wextra -Werror -pedantic -Wconversion -I" +
-                                    temp_dir.string() + " " + driver_path20.string() + " -o " + exe_path20;
-        int ret20 = std::system(compile_cmd20.c_str());
-        ASSERT_EQ(ret20, 0) << "Failed to compile C++20 generated standalone header!";
-
-        int run_ret20 = std::system(exe_path20.c_str());
-        EXPECT_EQ(run_ret20, 0) << "C++20 functional execution test failed!";
-    }
-
     fs::remove_all(temp_dir);
 }
 
@@ -344,17 +257,12 @@ int main() {
  * @expected All essential runtime headers (fsm.hpp, ring_buffer.hpp, etc.) exist and are non-empty.
  */
 TEST(CppE2ECompiler, RuntimeBundling_ExportsHeadersAndResilientCode) {
-    const std::string export_dir_cpp20 = "temp_thematic_runtime_export_cpp20";
     const std::string export_dir_cpp17 = "temp_thematic_runtime_export_cpp17";
     std::string err;
-
-    EXPECT_TRUE(RuntimeExporter::export_runtime(export_dir_cpp20 + "/fsm.hpp", err));
-    EXPECT_TRUE(fs::exists(export_dir_cpp20 + "/fsm.hpp"));
 
     EXPECT_TRUE(RuntimeExporter::export_runtime(export_dir_cpp17 + "/fsm.hpp", err));
     EXPECT_TRUE(fs::exists(export_dir_cpp17 + "/fsm.hpp"));
 
-    fs::remove_all(export_dir_cpp20);
     fs::remove_all(export_dir_cpp17);
 
     // Negative path test
@@ -371,7 +279,7 @@ TEST(CppE2ECompiler, RuntimeBundling_ExportsHeadersAndResilientCode) {
 
 /**
  * @brief Verify BoundaryActionFusionPass produces correctly ordered, non-duplicated lifecycle hooks
- *        in both C++17 and C++20 generated standalone code.
+ *        in generated C++17 standalone code.
  *
  * @scenario A 3-level hierarchy IR is built:
  *   Root (composite)
@@ -479,7 +387,7 @@ TEST(CppE2ECompiler, HierarchicalBoundaryActionFusion_ExecutesExactlyOnceInOrder
     EXPECT_TRUE(model.find_state("LeafB")->entry_actions.empty());
 
     // -------------------------------------------------------------------------
-    // 3. Generate and compile C++17 and C++20 standalone headers
+    // 3. Generate and compile C++17 standalone header
     // -------------------------------------------------------------------------
     fs::path temp_dir = fs::temp_directory_path() / "fsmc_hier_e2e_boundary_test";
     fs::create_directories(temp_dir);
@@ -506,11 +414,11 @@ int main() {
     const auto& reg = sm.registers();
 
     // 1. Strict LCA sequence order verification:
-    //    Step 1: exit_LeafA
-    //    Step 2: exit_CompA
-    //    Step 3: mid_action
-    //    Step 4: enter_CompB
-    //    Step 5: enter_LeafB
+    // Step 1: exit_LeafA
+    // Step 2: exit_CompA
+    // Step 3: mid_action
+    // Step 4: enter_CompB
+    // Step 5: enter_LeafB
     assert(reg.log_0 == 1 && "exit_LeafA must execute 1st");
     assert(reg.log_1 == 2 && "exit_CompA must execute 2nd");
     assert(reg.log_2 == 3 && "mid_action must execute 3rd");
@@ -571,18 +479,17 @@ int main() {
     };
 
     run_standard_test("-std=c++17", "cpp17");
-    run_standard_test("-std=c++20", "cpp20");
 
     fs::remove_all(temp_dir);
 }
 
 /**
- * @brief Test Intent: Verify compilation and execution of flattened orthogonal product states in C++17 and C++20.
+ * @brief Verify compilation and execution of flattened orthogonal product states in C++17.
  * Scenario: Model with concurrent orthogonal regions is lowered to product states, compiled and executed under host
  * g++. Expected: Synchronous dispatch across orthogonal regions maintains deterministic state isolation and action
  * ordering without deadlock.
  */
-TEST(CppE2ECompiler, OrthogonalProductStateExecution_UnderCpp17AndCpp20) {
+TEST(CppE2ECompiler, OrthogonalProductStateExecution_UnderCpp17) {
     FsmIr model;
     model.name = "OrthoE2E";
     model.package = "ortho";
@@ -690,13 +597,12 @@ int main() {
     };
 
     run_standard_test("-std=c++17", "cpp17");
-    run_standard_test("-std=c++20", "cpp20");
 
     fs::remove_all(temp_dir);
 }
 
 /**
- * @brief End-to-end verification of TimeTrigger (after_ms) lowering and execution under C++17 and C++20.
+ * @brief End-to-end verification of TimeTrigger (after_ms) lowering and execution under C++17.
  *
  * @scenario State Connecting has a timed transition after(500 ms) to Disconnected.
  * @expected The generated machine:
@@ -704,7 +610,7 @@ int main() {
  *   2. Advances time with tick(200), remaining in Connecting.
  *   3. Advances time with tick(300), reaching 500 ms threshold, firing transition to Disconnected.
  */
-TEST(CppE2ECompiler, GeneratedTimedTransitionExecution_UnderCpp17AndCpp20) {
+TEST(CppE2ECompiler, GeneratedTimedTransitionExecution_UnderCpp17) {
     FsmIr model;
     model.name = "TimedE2E";
     model.package = "timed";
@@ -797,13 +703,12 @@ int main() {
     };
 
     run_standard_test("-std=c++17", "cpp17");
-    run_standard_test("-std=c++20", "cpp20");
 
     fs::remove_all(temp_dir);
 }
 
 /**
- * @brief End-to-end verification of state time invariant (permanence bound) enforcement under C++17 and C++20.
+ * @brief End-to-end verification of state time invariant (permanence bound) enforcement under C++17.
  *
  * @scenario State Connecting has permanence invariant stay <= 200ms.
  * @expected The generated machine:
@@ -812,7 +717,7 @@ int main() {
  *   3. Advances tick(150) (total 250 > 200): triggers invariant violation callback and marks has_invariant_violation().
  *   4. Dispatches HandshakeOk, moving to Connected: clears violation.
  */
-TEST(CppE2ECompiler, GeneratedTimeInvariantEnforcement_UnderCpp17AndCpp20) {
+TEST(CppE2ECompiler, GeneratedTimeInvariantEnforcement_UnderCpp17) {
     FsmIr model;
     model.name = "InvariantE2E";
     model.package = "safety";
@@ -921,7 +826,6 @@ int main() {
     };
 
     run_standard_test("-std=c++17", "cpp17");
-    run_standard_test("-std=c++20", "cpp20");
 
     fs::remove_all(temp_dir);
 }
@@ -933,7 +837,7 @@ int main() {
  * @expected The state machine accepts the injected service reference and executes transitions without
  * requiring default constructibility.
  */
-TEST(CppE2ECompiler, NonDefaultConstructibleServices_CompilesAndInjectsProperly_UnderCpp17AndCpp20) {
+TEST(CppE2ECompiler, NonDefaultConstructibleServices_CompilesAndInjectsProperly_UnderCpp17) {
     FsmIr model;
     model.name = "ServiceE2E";
     model.package = "service_pkg";
@@ -1019,7 +923,6 @@ int main() {
     };
 
     run_standard_test("-std=c++17", "cpp17");
-    run_standard_test("-std=c++20", "cpp20");
 
     fs::remove_all(temp_dir);
 }
@@ -1030,7 +933,7 @@ int main() {
  * @scenario The generator options disable stub emission and thread_safe wrappers.
  * @expected 1. Generated code does NOT contain stub structs (user provides them).
  *           2. Generated code does NOT contain ThreadSafe or Spsc aliases.
- *           3. Compiles cleanly and executes under C++17 and C++20.
+ *           3. Compiles cleanly and executes under C++17.
  */
 TEST(CppE2ECompiler, NoStubsAndNoThreadSafeGeneration_CompilesCleanly) {
     FsmIr model;
@@ -1129,7 +1032,6 @@ int main() {
     };
 
     run_standard_test("-std=c++17", "cpp17");
-    run_standard_test("-std=c++20", "cpp20");
 
     fs::remove_all(temp_dir);
 }
@@ -1258,7 +1160,6 @@ int main() {
     };
 
     run_std("-std=c++17", "cpp17");
-    run_std("-std=c++20", "cpp20");
 
     fs::remove_all(temp_dir);
 }
@@ -1332,8 +1233,7 @@ int main() {
     fs::path temp_dir = fs::temp_directory_path() / "fsmc_e2e_bug_hunt_float_dedup";
     fs::create_directories(temp_dir);
 
-    for (const auto& [std_flag, suffix] : {std::pair<std::string, std::string>{"-std=c++17", "cpp17"},
-                                           std::pair<std::string, std::string>{"-std=c++20", "cpp20"}}) {
+    for (const auto& [std_flag, suffix] : {std::pair<std::string, std::string>{"-std=c++17", "cpp17"}}) {
         GeneratorOptions opts;
         opts.standalone = true;
         opts.include_stubs = true;
@@ -1550,8 +1450,8 @@ TEST(CppE2ECompilerTest, KeywordVariableAndPortInGuardCompiles) {
 
 /**
  * @brief Verify --freestanding generated headers compile cleanly under -fno-exceptions -fno-rtti with zero heap allocs.
- * @scenario Generate standalone freestanding C++17 and C++20 headers, compile with -fno-exceptions -fno-rtti -Werror.
- * @expected Both standards compile cleanly, execute transitions accurately, and trigger zero calls to operator new.
+ * @scenario Generate standalone freestanding C++17 header, compile with -fno-exceptions -fno-rtti -Werror.
+ * @expected Compiles cleanly, executes transitions accurately, and triggers zero calls to operator new.
  */
 TEST(CppE2ECompilerTest, FreestandingMode_CompilesWithNoExceptionsNoRttiAndZeroAlloc) {
     fsm::ir::FsmIr model;
@@ -1620,7 +1520,6 @@ TEST(CppE2ECompilerTest, FreestandingMode_CompilesWithNoExceptionsNoRttiAndZeroA
     };
 
     run_std("-std=c++17", "cpp17");
-    run_std("-std=c++20", "cpp20");
 
     fs::remove_all(temp_dir);
 }

@@ -74,12 +74,12 @@ To export state machine diagrams from Cameo Systems Modeler for compilation with
 # Formally verify a Cameo XMI model export
 fsmc -i mission_export.xmi --verify
 
-# Generate standalone C++20 header directly from Cameo XMI
+# Generate C++17+ header directly from Cameo XMI
 fsmc -i mission_export.xmi -o mission_fsm.hpp --namespace mission
 
 # Transpile Cameo XMI into canonical SysML v2 syntax
-fsmc -i mission_export.xmi --export sysml2 -o mission.sysml
+fsmc -i mission_export.xmi -e sysml2 -o mission.sysml
 
 # Transpile Cameo XMI into SMV logic for external nuXmv model checking
-fsmc -i mission_export.xmi --export smv -o formal_verification.smv
+fsmc -i mission_export.xmi -e smv -o formal_verification.smv
 ```

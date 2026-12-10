@@ -3,16 +3,19 @@
  * @brief Comprehensive verification suite for all fsmc command-line options.
  *
  * Verifies that every single command-line option of fsmc functions as expected:
- * - Runtime export: --export-runtime, --export-runtime=, directory handling, --std dialects
- * - General options: -h, --help, -v, --version
- * - Input/Output: -i, --input, positional, -o, --output, -t, --target, --lang
- * - Metadata: -n, --name, -N, --ns, --namespace, --package
- * - Parsing & sidecars: --format, -s, --sidecar, --emit-sidecar
- * - Optimization & pipeline: -O0, --no-opt, -O1, -O2, --optimize, -p, --pipeline, --7stage,
- *   --prune, --no-simplify, --inline, --submachine-dir, --pipe-through, --load-pass-plugin
- * - Safety & validation: -Werror, --strict, --races, --req-audit, --rtm, --rtm-format, --harness
- * - C++ dialect: --std, --c++17, --c++20, --standalone, --modular, --no-thread-safe, --no-stubs, --allow-diagram
- * - Formal verification: -e, --export, -V, --verify, --engine, --ltl, --ctl, --diagnostic-format
+ * - Runtime export: --export-runtime, --export-runtime=, directory handling
+ * - General options: -h, --help, -v, --version, --list-passes, --list-machines
+ * - Input/Output: -i, --input, positional, -o, --output, -d, --out-dir, --stem, --depfile, --all-machines, -t, --target
+ * - Metadata: -n, --name, -N, --namespace
+ * - Parsing & sidecars: -f, --format, -s, --sidecar, --emit-sidecar
+ * - Optimization & pipeline: -O0, -O1, -O2, --passes, --prune, --no-simplify, --inline, --submachine-dir,
+ *   --pipe-through, --load-pass-plugin
+ * - Safety & validation: --check, -Werror, -w, -Wno-<code>, --strict, --races, --req-audit, --rtm, --rtm-format,
+ *   --harness
+ * - C++17 & C99 packaging: --layout single|split, --runtime bundled|external, --runtime-header, --c-abi, --manifest,
+ *   --freestanding, --no-thread-safe, --no-stubs, --allow-diagram
+ * - Formal verification & emission: -e, --emit, -V, --verify, --engine, --ltl, --ctl, --cex-gtest, --simulate,
+ *   --diagnostics, --verbose
  */
 
 #include <gtest/gtest.h>
@@ -279,8 +282,8 @@ TEST_F(FsmcOptionsTest, PositionalInput_WithOptEqualSyntax_Works) {
     char* argv[] = {p, in_arg.data(), out_arg.data(), name_arg.data(), ns_arg.data(), target_arg.data()};
     const auto opts = fsm::tools::parse_cli_args(6, argv);
     EXPECT_TRUE(opts.is_valid);
-    EXPECT_EQ(opts.input_file, model_file_);
-    EXPECT_EQ(opts.output_file, out_file.string());
+    EXPECT_EQ(opts.input_path, model_file_);
+    EXPECT_EQ(opts.output_path, out_file.string());
     EXPECT_EQ(opts.fsm_name, "PosFSM");
     EXPECT_EQ(opts.ns_name, "pos_ns");
 
@@ -331,15 +334,14 @@ TEST_F(FsmcOptionsTest, DiagramInput_BlockedWithoutAllowDiagram_SucceedsWithAllo
 }
 
 // ============================================================================
-// 5. C++ Standards & Standalone/Modular Packaging
+// 5. C++17 Packaging (--layout single|split, --runtime bundled|external)
 // ============================================================================
 
 /**
- * @brief Test Intent: Verify --modular, --no-thread-safe, and --no-stubs options emit lightweight modular
- * C++17 header. Scenario: Compile model with modular runtime inclusion and disabled thread-safe wrappers, verify
- * generated code structure.
+ * @brief Test Intent: Verify --runtime=external, --no-thread-safe, and --no-stubs options emit lightweight modular
+ * C++17 header.
  */
-TEST_F(FsmcOptionsTest, ModularPackaging_IncludesExternalHeader) {
+TEST_F(FsmcOptionsTest, ExternalRuntimePackaging_IncludesExternalHeader) {
     fs::path out_file = test_dir_ / "modular_out.hpp";
 
     char p[] = "fsmc";
@@ -347,13 +349,14 @@ TEST_F(FsmcOptionsTest, ModularPackaging_IncludesExternalHeader) {
     std::string in_str = model_file_;
     char o[] = "-o";
     std::string out_str = out_file.string();
-    char mod[] = "--modular";
+    char rt[] = "--runtime=external";
     char nothread[] = "--no-thread-safe";
     char nostubs[] = "--no-stubs";
 
-    char* argv[] = {p, i, in_str.data(), o, out_str.data(), mod, nothread, nostubs};
+    char* argv[] = {p, i, in_str.data(), o, out_str.data(), rt, nothread, nostubs};
     const auto opts = fsm::tools::parse_cli_args(8, argv);
-    EXPECT_FALSE(opts.standalone);
+    EXPECT_TRUE(opts.is_valid) << opts.error_message;
+    EXPECT_EQ(opts.cpp_runtime, "external");
     EXPECT_FALSE(opts.thread_safe);
     EXPECT_FALSE(opts.include_stubs);
 
@@ -370,11 +373,11 @@ TEST_F(FsmcOptionsTest, ModularPackaging_IncludesExternalHeader) {
 }
 
 /**
- * @brief Test Intent: Verify --modular=<hdr> and --runtime-header options emit custom runtime header includes.
- * Scenario: Compile model specifying custom angle-bracketed (<fsm/fsm.hpp>) and quoted ("custom/rt.hpp") headers.
+ * @brief Test Intent: Verify --runtime=external combined with --runtime-header emits custom runtime header includes
+ * (angle-bracketed and quoted).
  */
-TEST_F(FsmcOptionsTest, ModularPackaging_CustomRuntimeHeader) {
-    // 1. Angle bracketed include via --modular=<hdr>
+TEST_F(FsmcOptionsTest, ExternalRuntimePackaging_CustomRuntimeHeader) {
+    // 1. Angle bracketed include via --runtime-header=<fsm/fsm.hpp>
     {
         fs::path out_file = test_dir_ / "modular_custom_angle.hpp";
         char p[] = "fsmc";
@@ -382,11 +385,13 @@ TEST_F(FsmcOptionsTest, ModularPackaging_CustomRuntimeHeader) {
         std::string in_str = model_file_;
         char o[] = "-o";
         std::string out_str = out_file.string();
-        char mod[] = "--modular=<fsm/fsm.hpp>";
+        char rt[] = "--runtime=external";
+        char rh[] = "--runtime-header=<fsm/fsm.hpp>";
 
-        char* argv[] = {p, i, in_str.data(), o, out_str.data(), mod};
-        const auto opts = fsm::tools::parse_cli_args(6, argv);
-        EXPECT_FALSE(opts.standalone);
+        char* argv[] = {p, i, in_str.data(), o, out_str.data(), rt, rh};
+        const auto opts = fsm::tools::parse_cli_args(7, argv);
+        EXPECT_TRUE(opts.is_valid) << opts.error_message;
+        EXPECT_EQ(opts.cpp_runtime, "external");
         EXPECT_EQ(opts.runtime_header, "<fsm/fsm.hpp>");
         EXPECT_EQ(fsm::tools::FsmcDriver::run(opts), 0);
 
@@ -396,7 +401,7 @@ TEST_F(FsmcOptionsTest, ModularPackaging_CustomRuntimeHeader) {
         EXPECT_EQ(content.find("fsm/backend/cpp/runtime"), std::string::npos);
     }
 
-    // 2. Quoted include via --runtime-header
+    // 2. Quoted include via --runtime-header (implicitly selects external runtime)
     {
         fs::path out_file = test_dir_ / "modular_custom_quoted.hpp";
         char p[] = "fsmc";
@@ -404,12 +409,12 @@ TEST_F(FsmcOptionsTest, ModularPackaging_CustomRuntimeHeader) {
         std::string in_str = model_file_;
         char o[] = "-o";
         std::string out_str = out_file.string();
-        char mod[] = "--modular";
         char rh[] = "--runtime-header=my_runtime/fsm_engine.hpp";
 
-        char* argv[] = {p, i, in_str.data(), o, out_str.data(), mod, rh};
-        const auto opts = fsm::tools::parse_cli_args(7, argv);
-        EXPECT_FALSE(opts.standalone);
+        char* argv[] = {p, i, in_str.data(), o, out_str.data(), rh};
+        const auto opts = fsm::tools::parse_cli_args(6, argv);
+        EXPECT_TRUE(opts.is_valid) << opts.error_message;
+        EXPECT_EQ(opts.cpp_runtime, "external");
         EXPECT_EQ(opts.runtime_header, "my_runtime/fsm_engine.hpp");
         EXPECT_EQ(fsm::tools::FsmcDriver::run(opts), 0);
 
@@ -418,37 +423,12 @@ TEST_F(FsmcOptionsTest, ModularPackaging_CustomRuntimeHeader) {
         EXPECT_NE(content.find("#include \"my_runtime/fsm_engine.hpp\""), std::string::npos);
         EXPECT_EQ(content.find("fsm/backend/cpp/runtime"), std::string::npos);
     }
-
-    // 3. Space-separated header via --modular <hdr>
-    {
-        fs::path out_file = test_dir_ / "modular_space_hdr.hpp";
-        char p[] = "fsmc";
-        char i[] = "-i";
-        std::string in_str = model_file_;
-        char o[] = "-o";
-        std::string out_str = out_file.string();
-        char mod[] = "--modular";
-        char hdr[] = "custom_runtime.hpp";
-
-        char* argv[] = {p, i, in_str.data(), o, out_str.data(), mod, hdr};
-        const auto opts = fsm::tools::parse_cli_args(7, argv);
-        EXPECT_TRUE(opts.is_valid);
-        EXPECT_FALSE(opts.standalone);
-        EXPECT_EQ(opts.runtime_header, "custom_runtime.hpp");
-        EXPECT_EQ(fsm::tools::FsmcDriver::run(opts), 0);
-
-        std::ifstream ifs(out_file);
-        std::string content((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
-        EXPECT_NE(content.find("#include \"custom_runtime.hpp\""), std::string::npos);
-    }
 }
 
 /**
- * @brief Test Intent: Verify seamless end-to-end integration between --export-runtime and --modular code generation.
- * Scenario: Export runtime to directory (creating fsm.hpp), generate modular FSM header, and verify matching header
- * include.
+ * @brief Test Intent: Verify seamless end-to-end integration between --export-runtime and --runtime=external.
  */
-TEST_F(FsmcOptionsTest, ModularPackaging_ExportRuntimeAlignment) {
+TEST_F(FsmcOptionsTest, ExternalRuntimePackaging_ExportRuntimeAlignment) {
     fs::path export_dir = test_dir_ / "exported_rt";
     fs::path out_file = export_dir / "protocol_fsm.hpp";
 
@@ -464,22 +444,22 @@ TEST_F(FsmcOptionsTest, ModularPackaging_ExportRuntimeAlignment) {
         EXPECT_TRUE(fs::exists(export_dir / "fsm.hpp"));
     }
 
-    // Step 2: Generate modular FSM into same directory
+    // Step 2: Generate external-runtime FSM into same directory
     {
         char p[] = "fsmc";
         char i[] = "-i";
         std::string in_str = model_file_;
         char o[] = "-o";
         std::string out_str = out_file.string();
-        char mod[] = "--modular";
-        char* argv[] = {p, i, in_str.data(), o, out_str.data(), mod};
+        char rt[] = "--runtime=external";
+        char* argv[] = {p, i, in_str.data(), o, out_str.data(), rt};
 
         const auto opts = fsm::tools::parse_cli_args(6, argv);
         EXPECT_EQ(fsm::tools::FsmcDriver::run(opts), 0);
         EXPECT_TRUE(fs::exists(out_file));
     }
 
-    // Step 3: Verify the modular file includes "fsm.hpp" exactly matching the exported runtime
+    // Step 3: Verify the generated file includes "fsm.hpp" matching the exported runtime
     std::ifstream ifs(out_file);
     std::string content((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
     EXPECT_NE(content.find("#include \"fsm.hpp\""), std::string::npos);
@@ -487,13 +467,12 @@ TEST_F(FsmcOptionsTest, ModularPackaging_ExportRuntimeAlignment) {
 }
 
 // ============================================================================
-// 6. Optimization, Pipeline Modes & Transforms
+// 6. Optimization, Custom Passes & Transforms
 // ============================================================================
 
 /**
- * @brief Test Intent: Verify compiler optimization levels (-O0, -O2), --7stage pipeline mode, --prune, and
- * --no-simplify flags. Scenario: Compile model with -O0 (no optimization) and -O2 with 7-stage pipeline and dead-state
- * pruning, verify success.
+ * @brief Test Intent: Verify compiler optimization levels (-O0, -O2), --passes, --list-passes, --prune, and
+ * --no-simplify flags.
  */
 TEST_F(FsmcOptionsTest, PipelineAndOptimizations_ExecuteSuccessfully) {
     // Test -O0 (no opt)
@@ -513,7 +492,7 @@ TEST_F(FsmcOptionsTest, PipelineAndOptimizations_ExecuteSuccessfully) {
         EXPECT_TRUE(fs::exists(out_file));
     }
 
-    // Test -O2, --7stage, --prune, --no-simplify
+    // Test -O2, --prune, --no-simplify, and custom --passes
     {
         fs::path out_file = test_dir_ / "opt2.hpp";
         char p[] = "fsmc";
@@ -522,44 +501,88 @@ TEST_F(FsmcOptionsTest, PipelineAndOptimizations_ExecuteSuccessfully) {
         char o[] = "-o";
         std::string out_str = out_file.string();
         char opt[] = "-O2";
-        char stage[] = "--7stage";
         char prune[] = "--prune";
         char nosimp[] = "--no-simplify";
-        char* argv[] = {p, i, in_str.data(), o, out_str.data(), opt, stage, prune, nosimp};
+        char passes[] = "--passes=canonicalize";
+        char* argv[] = {p, i, in_str.data(), o, out_str.data(), opt, prune, nosimp, passes};
 
         const auto opts = fsm::tools::parse_cli_args(9, argv);
+        EXPECT_TRUE(opts.is_valid) << opts.error_message;
         EXPECT_EQ(opts.opt_level, 2);
-        EXPECT_EQ(opts.pipeline_mode, "7stage");
+        EXPECT_EQ(opts.custom_passes, "canonicalize");
         EXPECT_TRUE(opts.prune_dead_states);
         EXPECT_FALSE(opts.simplify_guards);
         EXPECT_EQ(fsm::tools::FsmcDriver::run(opts), 0);
         EXPECT_TRUE(fs::exists(out_file));
     }
+
+    // Test --list-passes
+    {
+        char p[] = "fsmc";
+        char lp[] = "--list-passes";
+        char* argv[] = {p, lp};
+        const auto opts = fsm::tools::parse_cli_args(2, argv);
+        EXPECT_TRUE(opts.is_valid);
+        EXPECT_TRUE(opts.list_passes);
+        EXPECT_EQ(fsm::tools::FsmcDriver::run(opts), 0);
+    }
 }
 
 // ============================================================================
-// 7. -Werror Handling
+// 7. -Werror, -w, -Wno-<code> & --check Handling
 // ============================================================================
 
 /**
- * @brief Test Intent: Verify -Werror causes compilation to fail with exit code 1 when semantic/middle-end warnings are
- * detected. Scenario: Compile model containing trap/deadlock state warning with -Werror flag, verify driver fails.
+ * @brief Test Intent: Verify -Werror fails on warnings, -w suppresses warnings, and --check validates without emitting
+ * output files.
  */
 TEST_F(FsmcOptionsTest, WerrorOption_FailsOnSemanticOrMiddleEndWarnings) {
     fs::path out_file = test_dir_ / "werror_out.hpp";
 
-    char p[] = "fsmc";
-    char i[] = "-i";
-    std::string in_str = warning_model_file_;
-    char o[] = "-o";
-    std::string out_str = out_file.string();
-    char werr[] = "-Werror";
-    char* argv[] = {p, i, in_str.data(), o, out_str.data(), werr};
+    // 1. SafeSystem has a trap state warning, so -Werror must reject compilation
+    {
+        char p[] = "fsmc";
+        char i[] = "-i";
+        std::string in_str = warning_model_file_;
+        char o[] = "-o";
+        std::string out_str = out_file.string();
+        char werr[] = "-Werror";
+        char* argv[] = {p, i, in_str.data(), o, out_str.data(), werr};
 
-    const auto opts = fsm::tools::parse_cli_args(6, argv);
-    EXPECT_TRUE(opts.werror);
-    // SafeSystem has a deadlock/trap state warning, so -Werror must reject compilation
-    EXPECT_EQ(fsm::tools::FsmcDriver::run(opts), 1);
+        const auto opts = fsm::tools::parse_cli_args(6, argv);
+        EXPECT_TRUE(opts.warnings_as_errors);
+        EXPECT_EQ(fsm::tools::FsmcDriver::run(opts), 1);
+    }
+
+    // 2. -w suppresses all warnings even when -Werror is active
+    {
+        char p[] = "fsmc";
+        char i[] = "-i";
+        std::string in_str = warning_model_file_;
+        char o[] = "-o";
+        std::string out_str = out_file.string();
+        char w_sup[] = "-w";
+        char werr[] = "-Werror";
+        char* argv[] = {p, i, in_str.data(), o, out_str.data(), w_sup, werr};
+
+        const auto opts = fsm::tools::parse_cli_args(7, argv);
+        EXPECT_TRUE(opts.suppress_all_warnings);
+        EXPECT_EQ(fsm::tools::FsmcDriver::run(opts), 0);
+        EXPECT_TRUE(fs::exists(out_file));
+    }
+
+    // 3. --check validates cleanly without writing files
+    {
+        char p[] = "fsmc";
+        std::string in_str = model_file_;
+        char chk[] = "--check";
+        char* argv[] = {p, in_str.data(), chk};
+
+        const auto opts = fsm::tools::parse_cli_args(3, argv);
+        EXPECT_TRUE(opts.is_valid);
+        EXPECT_TRUE(opts.check_mode);
+        EXPECT_EQ(fsm::tools::FsmcDriver::run(opts), 0);
+    }
 }
 
 // ============================================================================
@@ -594,15 +617,15 @@ TEST_F(FsmcOptionsTest, RtmAndHarnessAndSidecar_ExportSuccessfully) {
 }
 
 // ============================================================================
-// 9. Diagram Exports (-e mermaid, plantuml, dot, json, smv)
+// 9. Unified Format Emission (-e / --emit)
 // ============================================================================
 
 /**
- * @brief Test Intent: Verify diagram export option (-e) across all supported diagram and formal formats (mermaid,
- * plantuml, dot, json, smv). Scenario: Export SysML model to each format and verify exported files are created.
+ * @brief Test Intent: Verify unified emit option (-e) across all 10 supported formal and diagram formats.
  */
 TEST_F(FsmcOptionsTest, DiagramExports_AllSupportedFormats) {
-    for (const auto& fmt : {"mermaid", "plantuml", "dot", "json", "smv"}) {
+    for (const auto& fmt :
+         {"ir", "sysml2", "scxml", "xstate", "smv", "stateflow", "cameo", "plantuml", "mermaid", "dot"}) {
         fs::path out_file = test_dir_ / ("export." + std::string(fmt));
         char p[] = "fsmc";
         char i[] = "-i";
@@ -614,6 +637,7 @@ TEST_F(FsmcOptionsTest, DiagramExports_AllSupportedFormats) {
 
         char* argv[] = {p, i, in_str.data(), e, fmt_str.data(), o, out_str.data()};
         const auto opts = fsm::tools::parse_cli_args(7, argv);
+        EXPECT_TRUE(opts.is_valid) << opts.error_message;
         EXPECT_EQ(fsm::tools::FsmcDriver::run(opts), 0);
         EXPECT_TRUE(fs::exists(out_file));
     }
@@ -658,50 +682,121 @@ TEST_F(FsmcOptionsTest, FormalVerification_LtlAndCtlSpecs) {
 }
 
 // ============================================================================
-// 11. Conflicting Options, Invalid Diagnostic Formats & Stdin Support
+// 11. Split Layout, Multi-File Output (-d/--stem/--c-abi/--depfile/--all-machines),
+//     Diagnostics, Stdin & Verbose
 // ============================================================================
 
 /**
- * @brief Test Intent: Verify conflicting options (--standalone and --modular) warn and fail when -Werror is set.
- * Scenario: Run fsmc with both --standalone and --modular; verify success without -Werror and failure with -Werror.
+ * @brief Test Intent: Verify --layout=split, --c-abi, --manifest, --depfile, --all-machines, and --verbose
+ * silent-by-default behavior with -d/--out-dir and --stem.
  */
-TEST_F(FsmcOptionsTest, ConflictingOptions_StandaloneAndModular_WarnsAndFailsWithWerror) {
-    fs::path out_file = test_dir_ / "conflict_out.hpp";
-    char p[] = "fsmc";
-    char i[] = "-i";
-    std::string in_str = model_file_;
-    char stand[] = "--standalone";
-    char mod[] = "--modular";
-    char o[] = "-o";
-    std::string out_str = out_file.string();
-
-    // Without -Werror: succeeds with warning
+TEST_F(FsmcOptionsTest, SplitLayoutOutDirDepfileAllMachinesAndVerbose) {
+    // 1. C++17 split layout with --c-abi, --manifest, --depfile, and silent-by-default stderr
     {
-        char* argv[] = {p, i, in_str.data(), stand, mod, o, out_str.data()};
-        const auto opts = fsm::tools::parse_cli_args(7, argv);
-        EXPECT_TRUE(opts.standalone_specified);
-        EXPECT_TRUE(opts.modular_specified);
-        EXPECT_EQ(fsm::tools::FsmcDriver::run(opts), 0);
+        fs::path out_dir = test_dir_ / "split_gen";
+        fs::path dep_file = test_dir_ / "split_gen.d";
+
+        testing::internal::CaptureStderr();
+        char p[] = "fsmc";
+        std::string in_str = model_file_;
+        char d_opt[] = "-d";
+        std::string d_val = out_dir.string();
+        char stem_opt[] = "--stem=net_conn";
+        char layout_opt[] = "--layout=split";
+        char cabi_opt[] = "--c-abi";
+        char man_opt[] = "--manifest";
+        char dep_opt[] = "--depfile";
+        std::string dep_val = dep_file.string();
+
+        char* argv[] = {p,          in_str.data(), d_opt,   d_val.data(), stem_opt,
+                        layout_opt, cabi_opt,      man_opt, dep_opt,      dep_val.data()};
+        const auto opts = fsm::tools::parse_cli_args(10, argv);
+        ASSERT_TRUE(opts.is_valid) << opts.error_message;
+        int rc = fsm::tools::FsmcDriver::run(opts);
+        std::string err = testing::internal::GetCapturedStderr();
+
+        EXPECT_EQ(rc, 0);
+        EXPECT_EQ(err.find("[SUCCESS]"), std::string::npos);
+        EXPECT_TRUE(fs::exists(out_dir / "net_conn_ports.hpp"));
+        EXPECT_TRUE(fs::exists(out_dir / "net_conn_fsm.hpp"));
+        EXPECT_TRUE(fs::exists(out_dir / "net_conn_c.h"));
+        EXPECT_TRUE(fs::exists(out_dir / "net_conn_c.cpp"));
+        EXPECT_TRUE(fs::exists(out_dir / "net_conn.manifest.json"));
+        EXPECT_TRUE(fs::exists(dep_file));
+
+        std::ifstream dfs(dep_file);
+        std::string dep_content((std::istreambuf_iterator<char>(dfs)), std::istreambuf_iterator<char>());
+        EXPECT_NE(dep_content.find("net_conn_ports.hpp"), std::string::npos);
+        EXPECT_NE(dep_content.find("net_conn_fsm.hpp"), std::string::npos);
+        EXPECT_NE(dep_content.find("model.sysml"), std::string::npos);
     }
 
-    // With -Werror: fails due to conflicting options
+    // 2. --verbose enables [SUCCESS] summary on stderr
     {
-        char werr[] = "-Werror";
-        char* argv[] = {p, i, in_str.data(), stand, mod, werr, o, out_str.data()};
-        const auto opts = fsm::tools::parse_cli_args(8, argv);
-        EXPECT_EQ(fsm::tools::FsmcDriver::run(opts), 1);
+        fs::path out_hpp = test_dir_ / "verbose_out.hpp";
+        testing::internal::CaptureStderr();
+        char p[] = "fsmc";
+        std::string in_str = model_file_;
+        char o_opt[] = "-o";
+        std::string o_val = out_hpp.string();
+        char verb_opt[] = "--verbose";
+        char* argv[] = {p, in_str.data(), o_opt, o_val.data(), verb_opt};
+        const auto opts = fsm::tools::parse_cli_args(5, argv);
+        ASSERT_TRUE(opts.is_valid) << opts.error_message;
+        int rc = fsm::tools::FsmcDriver::run(opts);
+        std::string err = testing::internal::GetCapturedStderr();
+        EXPECT_EQ(rc, 0);
+        EXPECT_NE(err.find("[SUCCESS]"), std::string::npos);
+    }
+
+    // 3. --all-machines generates one file per state def in multi-machine SysML v2 package
+    {
+        fs::path multi_file = test_dir_ / "multi_pkg.sysml";
+        {
+            std::ofstream ofs(multi_file);
+            ofs << R"(
+package MultiPkg {
+    state def AlphaMachine {
+        entry; then A0;
+        state A0;
+        state A1;
+        transition first A0 accept EvGo then A1;
+    }
+    state def BetaMachine {
+        entry; then B0;
+        state B0;
+        state B1;
+        transition first B0 accept EvRun then B1;
+    }
+}
+)";
+        }
+        fs::path multi_dir = test_dir_ / "multi_out";
+        char p[] = "fsmc";
+        std::string in_str = multi_file.string();
+        char d_opt[] = "-d";
+        std::string d_val = multi_dir.string();
+        char all_opt[] = "--all-machines";
+        char* argv[] = {p, in_str.data(), d_opt, d_val.data(), all_opt};
+        const auto opts = fsm::tools::parse_cli_args(5, argv);
+        ASSERT_TRUE(opts.is_valid) << opts.error_message;
+        EXPECT_EQ(fsm::tools::FsmcDriver::run(opts), 0);
+        EXPECT_TRUE(fs::exists(multi_dir / "alpha_machine_ports.hpp"));
+        EXPECT_TRUE(fs::exists(multi_dir / "alpha_machine_fsm.hpp"));
+        EXPECT_TRUE(fs::exists(multi_dir / "beta_machine_ports.hpp"));
+        EXPECT_TRUE(fs::exists(multi_dir / "beta_machine_fsm.hpp"));
     }
 }
 
 /**
- * @brief Test Intent: Verify invalid --diagnostic-format values are rejected before execution.
+ * @brief Test Intent: Verify invalid --diagnostics values are rejected before execution.
  * Scenario: Pass invalid diagnostic format string and verify parser marks options as invalid.
  */
 TEST_F(FsmcOptionsTest, DiagnosticFormat_InvalidFormat_Rejected) {
     char p[] = "fsmc";
     char i[] = "-i";
     std::string in_str = model_file_;
-    char fmt[] = "--diagnostic-format=invalid_fmt";
+    char fmt[] = "--diagnostics=invalid_fmt";
     char* argv[] = {p, i, in_str.data(), fmt};
 
     const auto opts = fsm::tools::parse_cli_args(4, argv);
@@ -711,7 +806,7 @@ TEST_F(FsmcOptionsTest, DiagnosticFormat_InvalidFormat_Rejected) {
 
 /**
  * @brief Test Intent: Verify standard input positional dash (-) is parsed as valid input path.
- * Scenario: Pass '-' as positional input and verify parsed input_file is '-'.
+ * Scenario: Pass '-' as positional input and verify parsed input_path is '-'.
  */
 TEST_F(FsmcOptionsTest, StandardInput_PositionalDash_Recognized) {
     char p[] = "fsmc";
@@ -720,7 +815,7 @@ TEST_F(FsmcOptionsTest, StandardInput_PositionalDash_Recognized) {
 
     const auto opts = fsm::tools::parse_cli_args(2, argv);
     EXPECT_TRUE(opts.is_valid);
-    EXPECT_EQ(opts.input_file, "-");
+    EXPECT_EQ(opts.input_path, "-");
 }
 
 /**
@@ -777,11 +872,11 @@ TEST_F(FsmcOptionsTest, RtmEarlyExitAndDiagramCodegenBlocker) {
         char p[] = "fsmc";
         char i[] = "-i";
         std::string in_str = model_file_;
-        char rtm_opt[] = "--rtm";
-        std::string rtm_str = rtm_file.string();
-        char* argv[] = {p, i, in_str.data(), rtm_opt, rtm_str.data()};
+        std::string rtm_opt = "--rtm=" + rtm_file.string();
+        char* argv[] = {p, i, in_str.data(), rtm_opt.data()};
 
-        const auto opts = fsm::tools::parse_cli_args(5, argv);
+        const auto opts = fsm::tools::parse_cli_args(4, argv);
+        ASSERT_TRUE(opts.is_valid) << opts.error_message;
         int rc = fsm::tools::FsmcDriver::run(opts);
         std::string out = testing::internal::GetCapturedStdout();
         EXPECT_EQ(rc, 0);
@@ -789,61 +884,57 @@ TEST_F(FsmcOptionsTest, RtmEarlyExitAndDiagramCodegenBlocker) {
         EXPECT_EQ(out.find("#pragma once"), std::string::npos);
     }
 
-    // Untyped diagram with both --rtm and -o must still block C++ code generation
+    // Untyped diagram with both --rtm=<file> and -o must still block C++ code generation
     {
         fs::path out_hpp = test_dir_ / "blocked_diag.hpp";
         char p[] = "fsmc";
         char i[] = "-i";
         std::string in_str = puml_file_;
-        char rtm_opt[] = "--rtm";
-        std::string rtm_str = rtm_file.string();
+        std::string rtm_opt = "--rtm=" + rtm_file.string();
         char o_opt[] = "-o";
         std::string out_str = out_hpp.string();
-        char* argv[] = {p, i, in_str.data(), rtm_opt, rtm_str.data(), o_opt, out_str.data()};
+        char* argv[] = {p, i, in_str.data(), rtm_opt.data(), o_opt, out_str.data()};
 
-        const auto opts = fsm::tools::parse_cli_args(7, argv);
+        const auto opts = fsm::tools::parse_cli_args(6, argv);
+        ASSERT_TRUE(opts.is_valid) << opts.error_message;
         EXPECT_EQ(fsm::tools::FsmcDriver::run(opts), 1);
         EXPECT_FALSE(fs::exists(out_hpp));
     }
 }
 
 /**
- * @brief Test Intent: Verify --modular before positional input file does not consume the input file as a header, and
- * infer_fsm_name_from_file sanitizes leading digits and punctuation.
- * Scenario: Parse '--modular model.sysml' and '--modular <fsm/fsm.hpp> model.sysml', and test infer_fsm_name_from_file.
+ * @brief Test Intent: Verify --runtime=external and --rtm before positional input file do not consume the input file,
+ * and infer_fsm_name_from_file sanitizes leading digits and punctuation.
  */
-TEST_F(FsmcOptionsTest, ModularPositionalOrderingAndIdentifierSanitization) {
+TEST_F(FsmcOptionsTest, ExternalRuntimePositionalOrderingAndIdentifierSanitization) {
     {
         char p[] = "fsmc";
-        char mod[] = "--modular";
+        char rt[] = "--runtime=external";
         std::string in_str = model_file_;
-        char* argv[] = {p, mod, in_str.data()};
+        char* argv[] = {p, rt, in_str.data()};
         const auto opts = fsm::tools::parse_cli_args(3, argv);
         EXPECT_TRUE(opts.is_valid);
-        EXPECT_FALSE(opts.standalone);
+        EXPECT_EQ(opts.cpp_runtime, "external");
         EXPECT_EQ(opts.runtime_header, "fsm.hpp");
-        EXPECT_EQ(opts.input_file, model_file_);
+        EXPECT_EQ(opts.input_path, model_file_);
     }
     {
         char p[] = "fsmc";
-        char mod[] = "--modular";
-        char hdr[] = "<fsm/fsm.hpp>";
+        char rtm[] = "--rtm";
         std::string in_str = model_file_;
-        char* argv[] = {p, mod, hdr, in_str.data()};
-        const auto opts = fsm::tools::parse_cli_args(4, argv);
+        char* argv[] = {p, rtm, in_str.data()};
+        const auto opts = fsm::tools::parse_cli_args(3, argv);
         EXPECT_TRUE(opts.is_valid);
-        EXPECT_FALSE(opts.standalone);
-        EXPECT_EQ(opts.runtime_header, "<fsm/fsm.hpp>");
-        EXPECT_EQ(opts.input_file, model_file_);
+        EXPECT_TRUE(opts.rtm_requested);
+        EXPECT_TRUE(opts.rtm_output_file.empty());
+        EXPECT_EQ(opts.input_path, model_file_);
     }
     EXPECT_EQ(fsm::tools::infer_fsm_name_from_file("01_my@state+machine.sysml"), "Fsm_01MyStateMachine");
 }
 
 /**
  * @brief Test Intent: Verify --simulate --trace executes IR simulation with payload validation and
- *        --export-cex-gtest parses and emits valid GoogleTest reproduction stubs.
- * Scenario: Parse CLI flags for simulation/CEX export, run trace simulation on a PlantUML model, and verify CEX
- *           exporter output.
+ *        --cex-gtest parses and emits valid GoogleTest reproduction stubs.
  */
 TEST_F(FsmcOptionsTest, SimulateAndExportCexGTest_ParseAndExecuteCleanly) {
     fs::path trace_path = test_dir_ / "trace.json";
@@ -858,16 +949,16 @@ TEST_F(FsmcOptionsTest, SimulateAndExportCexGTest_ParseAndExecuteCleanly) {
     char sim[] = "--simulate";
     char tr[] = "--trace";
     std::string tr_str = trace_path.string();
-    char cex[] = "--export-cex-gtest";
+    char cex[] = "--cex-gtest";
     fs::path cex_path = test_dir_ / "cex_test.cpp";
     std::string cex_str = cex_path.string();
 
     char* argv[] = {p, i, in_str.data(), sim, tr, tr_str.data(), cex, cex_str.data()};
     const auto opts = fsm::tools::parse_cli_args(8, argv);
-    EXPECT_TRUE(opts.is_valid);
+    EXPECT_TRUE(opts.is_valid) << opts.error_message;
     EXPECT_TRUE(opts.simulate_mode);
     EXPECT_EQ(opts.trace_file, trace_path.string());
-    EXPECT_EQ(opts.export_cex_gtest, cex_path.string());
+    EXPECT_EQ(opts.cex_gtest, cex_path.string());
     EXPECT_EQ(fsm::tools::FsmcDriver::run(opts), 0);
 
     // Direct test on IrSimulator & CounterexampleGTestExporter
@@ -906,7 +997,7 @@ TEST_F(FsmcOptionsTest, SimulateAndExportCexGTest_ParseAndExecuteCleanly) {
 
 TEST(FsmcCliOptionsTest, V010SimulatorHfsmGuardsRegistersAndCliSimulate) {
     // 1. Direct IrSimulator coverage: HFSM parent transition, numeric guards, register updates,
-    //    line-based trace, [REJECTED], and [UNHANDLED].
+    // line-based trace, [REJECTED], and [UNHANDLED].
     fsm::ir::FsmIr model;
     model.name = "HfsmSimModel";
     model.initial_state = "ChildA";
@@ -1095,7 +1186,7 @@ TEST(FsmcCliOptionsTest, SharedCommonCompilerArgHelper_ParsesFlagsUniformlyAcros
     char p[] = "fsmc";
     char in_eq[] = "--input=in_model.sysml";
     char out_eq[] = "--output=out_model.hpp";
-    char diag_eq[] = "--diagnostic-format=json";
+    char diag_eq[] = "--diagnostics=json";
     char sub_eq[] = "--submachine-dir=/tmp/submachines";
     char fmt_eq[] = "--format=sysml2";
     char pipe_eq[] = "--pipe-through=cat";
@@ -1106,19 +1197,19 @@ TEST(FsmcCliOptionsTest, SharedCommonCompilerArgHelper_ParsesFlagsUniformlyAcros
     int argc = 9;
 
     const auto fsmc_opts = fsm::tools::parse_cli_args(argc, argv);
-    EXPECT_TRUE(fsmc_opts.is_valid);
-    EXPECT_EQ(fsmc_opts.input_file, "in_model.sysml");
-    EXPECT_EQ(fsmc_opts.output_file, "out_model.hpp");
+    EXPECT_TRUE(fsmc_opts.is_valid) << fsmc_opts.error_message;
+    EXPECT_EQ(fsmc_opts.input_path, "in_model.sysml");
+    EXPECT_EQ(fsmc_opts.output_path, "out_model.hpp");
     EXPECT_EQ(fsmc_opts.diagnostic_format, "json");
     EXPECT_EQ(fsmc_opts.submachine_dir, "/tmp/submachines");
-    EXPECT_EQ(fsmc_opts.format, "sysml2");
+    EXPECT_EQ(fsmc_opts.format_override, "sysml2");
     EXPECT_EQ(fsmc_opts.pipe_through_cmd, "cat");
     ASSERT_EQ(fsmc_opts.pass_plugins.size(), 1u);
     EXPECT_EQ(fsmc_opts.pass_plugins[0], "my_plugin.so");
-    EXPECT_TRUE(fsmc_opts.werror);
+    EXPECT_TRUE(fsmc_opts.warnings_as_errors);
 
     const auto opt_opts = fsm::tools::parse_opt_args(argc, argv);
-    EXPECT_TRUE(opt_opts.is_valid);
+    EXPECT_TRUE(opt_opts.is_valid) << opt_opts.error_message;
     EXPECT_EQ(opt_opts.input_path, "in_model.sysml");
     EXPECT_EQ(opt_opts.output_path, "out_model.hpp");
     EXPECT_EQ(opt_opts.diagnostic_format, "json");
@@ -1127,7 +1218,7 @@ TEST(FsmcCliOptionsTest, SharedCommonCompilerArgHelper_ParsesFlagsUniformlyAcros
     EXPECT_EQ(opt_opts.pipe_through_cmd, "cat");
     ASSERT_EQ(opt_opts.pass_plugins.size(), 1u);
     EXPECT_EQ(opt_opts.pass_plugins[0], "my_plugin.so");
-    EXPECT_TRUE(opt_opts.werror);
+    EXPECT_TRUE(opt_opts.warnings_as_errors);
 }
 
 TEST(FsmcCliOptionsTest, IrSimulator_EvaluatesCompoundAstExpressionsAndStoreInstructions) {
@@ -1177,13 +1268,13 @@ TEST(FsmcCliOptionsTest, IrSimulator_EvaluatesCompoundAstExpressionsAndStoreInst
 }
 
 /**
- * @brief Verify --races detects concurrent data races even when --7stage pipeline is active.
+ * @brief Verify --races detects concurrent data races under -O2 optimization pipeline.
  * @scenario SysML v2 model with parallel regions RegA and RegB concurrently writing shared_counter on EvTick.
- * @expected FsmcDriver::run with --7stage --races fails (returns 1) before OrthogonalProductPass flattens regions.
+ * @expected FsmcDriver::run with -O2 --races fails (returns 1) before OrthogonalProductPass flattens regions.
  */
-TEST(FsmcCliOptionsTest, CheckRaces_DetectsDataRaceUnder7StagePipeline) {
-    const std::string sysml_path = (std::filesystem::temp_directory_path() / "fsmc_test_races_7stage.sysml").string();
-    const std::string out_path = (std::filesystem::temp_directory_path() / "fsmc_test_races_7stage.hpp").string();
+TEST(FsmcCliOptionsTest, CheckRaces_DetectsDataRaceUnderO2Pipeline) {
+    const std::string sysml_path = (std::filesystem::temp_directory_path() / "fsmc_test_races_o2.sysml").string();
+    const std::string out_path = (std::filesystem::temp_directory_path() / "fsmc_test_races_o2.hpp").string();
     {
         std::ofstream ofs(sysml_path);
         ofs << R"sysml(
@@ -1211,9 +1302,9 @@ package RacePkg {
     }
 
     fsm::tools::FsmcOptions opts;
-    opts.input_file = sysml_path;
-    opts.output_file = out_path;
-    opts.pipeline_mode = "7stage";
+    opts.input_path = sysml_path;
+    opts.output_path = out_path;
+    opts.opt_level = 2;
     opts.check_races = true;
 
     const int rc = fsm::tools::FsmcDriver::run(opts);
@@ -1224,8 +1315,8 @@ package RacePkg {
 }
 
 /**
- * @brief Verify --ctl / --verify expands orthogonal parallel regions even in standard pipeline mode.
- * @scenario SCXML <parallel id="Par"> model checked with ctl_property = "EF Par_R1B_R2B" without --7stage.
+ * @brief Verify --ctl / --verify expands orthogonal parallel regions cleanly.
+ * @scenario SCXML <parallel id="Par"> model checked with ctl_property = "EF Par_R1B_R2B".
  * @expected FsmcDriver::run returns 0 (CTL property verified on expanded product states).
  */
 TEST(FsmcCliOptionsTest, VerifyMode_ExpandsParallelStatesBeforeCtlCheck) {
@@ -1249,7 +1340,7 @@ TEST(FsmcCliOptionsTest, VerifyMode_ExpandsParallelStatesBeforeCtlCheck) {
     }
 
     fsm::tools::FsmcOptions opts;
-    opts.input_file = scxml_path;
+    opts.input_path = scxml_path;
     opts.verify_mode = true;
     opts.ctl_spec = "EF Par_R1B_R2B";
 
@@ -1260,30 +1351,29 @@ TEST(FsmcCliOptionsTest, VerifyMode_ExpandsParallelStatesBeforeCtlCheck) {
 }
 
 /**
- * @brief Verify --target c99 CLI option generates native pure-C99 header/source and manifest with target="c99",
- * and rejects unsupported targets cleanly.
- * @scenario Invoke parse_cli_args + FsmcDriver::run with --target c99 --emit-manifest on a SysML v2 model, then test
- * --target unknown_lang.
- * @expected Both .h and .c files plus manifest with "target": "c99" are emitted; invalid target fails parsing.
+ * @brief Verify --target c99 CLI option generates native pure-C99 header/source and manifest with target="c99"
+ * using -d/--out-dir and --stem, and rejects unsupported targets cleanly.
  */
 TEST_F(FsmcOptionsTest, TargetC99_EmitsPureC99HeaderSourceAndManifest_AndRejectsInvalidTarget) {
-    fs::path out_h = test_dir_ / "c99_cli_out.h";
-    fs::path out_c = test_dir_ / "c99_cli_out.c";
-    fs::path out_manifest = test_dir_ / "c99_cli_out.manifest.json";
+    fs::path out_dir = test_dir_ / "c99_out";
+    fs::path out_h = out_dir / "c99_cli_out.h";
+    fs::path out_c = out_dir / "c99_cli_out.c";
+    fs::path out_manifest = out_dir / "c99_cli_out.manifest.json";
 
-    // 1. Valid --target c99 --emit-manifest
+    // 1. Valid --target c99 -d <dir> --stem c99_cli_out --manifest
     {
         char p[] = "fsmc";
         char i_opt[] = "-i";
         std::string in_str = model_file_;
-        char o_opt[] = "-o";
-        std::string out_str = out_h.string();
+        char d_opt[] = "-d";
+        std::string d_str = out_dir.string();
+        char stem_opt[] = "--stem=c99_cli_out";
         char t_opt[] = "--target";
         char t_val[] = "c99";
-        char m_opt[] = "--emit-manifest";
+        char m_opt[] = "--manifest";
 
-        char* argv[] = {p, i_opt, in_str.data(), o_opt, out_str.data(), t_opt, t_val, m_opt};
-        const auto opts = fsm::tools::parse_cli_args(8, argv);
+        char* argv[] = {p, i_opt, in_str.data(), d_opt, d_str.data(), stem_opt, t_opt, t_val, m_opt};
+        const auto opts = fsm::tools::parse_cli_args(9, argv);
         ASSERT_TRUE(opts.is_valid) << opts.error_message;
         EXPECT_EQ(opts.target_lang, "c99");
         EXPECT_EQ(fsm::tools::FsmcDriver::run(opts), 0);

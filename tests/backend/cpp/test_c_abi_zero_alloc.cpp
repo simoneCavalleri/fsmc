@@ -514,7 +514,7 @@ int main(void) {
 }
 
 /**
- * @brief Regression (BUG-63): Verify C-ABI `<prefix>_current_state()` reports the exact active leaf substate
+ * @brief Verify C-ABI `<prefix>_current_state()` reports the exact active leaf substate
  * inside a composite state rather than masking it behind the composite parent via `is_in<Parent>()`.
  */
 TEST(CAbiZeroAlloc, CompositeHierarchy_CurrentStateReportsExactActiveLeafSubstate) {
@@ -544,7 +544,7 @@ TEST(CAbiZeroAlloc, CompositeHierarchy_CurrentStateReportsExactActiveLeafSubstat
 }
 
 /**
- * @brief Regression (BUG-86 & BUG-87): C-ABI omits synthetic `TimeTrigger` dispatchers (`after_*`)
+ * @brief C-ABI omits synthetic `TimeTrigger` dispatchers (`after_*`)
  * and initializes `cpp_out` via `to_cpp_out(out_ports)` so untouched actuator ports are latched.
  */
 TEST(CAbiZeroAlloc, TimeTriggerOmittedFromDispatchersAndOutPortsLatched) {
@@ -572,7 +572,7 @@ TEST(CAbiZeroAlloc, TimeTriggerOmittedFromDispatchersAndOutPortsLatched) {
 }
 
 /**
- * @brief Regression (BUG-121): CAbiGenerator exposes emitted SignalEmitOp outbox fields in `<prefix>_out_ports_t`
+ * @brief CAbiGenerator exposes emitted SignalEmitOp outbox fields in `<prefix>_out_ports_t`
  * and populates them in `from_cpp_out(...)`.
  */
 TEST(CAbiZeroAllocTest, EmittedSignalOutbox_ExposedAndPopulatedInCAbi) {

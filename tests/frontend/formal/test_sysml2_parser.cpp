@@ -577,7 +577,7 @@ TEST(Sysml2Parser, SendSignalViaPort_ParsedIntoActionIr) {
 }
 
 /**
- * @brief Regression: fractional `after` durations must not be truncated before unit multiplication.
+ * @brief fractional `after` durations must not be truncated before unit multiplication.
  * @scenario Parse `after 1.5 s` — before the fix this yielded 1 ms (raw_val=1.5 cast to uint64=1
  *           before the *1000 multiplier ran). Expected: 1500 ms.
  * @expected TimeTrigger duration == 1500 ms; event name "after_1500ms".
@@ -607,7 +607,7 @@ TEST(Sysml2Parser, FractionalAfterDuration_ConvertedWithoutTruncation) {
 }
 
 /**
- * @brief Regression: `after 500.5 ms` must round to 501 ms, not truncate to 500 ms.
+ * @brief `after 500.5 ms` must round to 501 ms, not truncate to 500 ms.
  * @scenario Sub-millisecond precision boundary: 500.5 ms should round to nearest integer.
  * @expected TimeTrigger duration == 501 ms.
  */
@@ -636,7 +636,7 @@ TEST(Sysml2Parser, FractionalMillisAfterDuration_RoundedToNearest) {
 }
 
 /**
- * @brief Regression BUG-01: SysML v2 entry and exit action blocks must parse assignments.
+ * @brief Regression SysML v2 entry and exit action blocks must parse assignments.
  * @scenario State with entry action { counter = 0; status = 1; } and exit action { counter += 1; }.
  * @expected Both entry and exit actions capture variable assignments in st->entry_actions and st->exit_actions.
  */
@@ -855,7 +855,7 @@ package PeriodicPkg {
 }
 
 /**
- * @brief Regression: `if <guard>` at the end of a SysML2 transition statement (after `then <target>`) must parse.
+ * @brief `if <guard>` at the end of a SysML2 transition statement (after `then <target>`) must parse.
  * @scenario Parse choice transitions `transition t_ok first Decide then Working if sensor_ok == true;`.
  * @expected Both the boolean guard and the `else` guard are captured on the transitions.
  */
@@ -887,7 +887,7 @@ package TrailingIfPkg {
 }
 
 /**
- * @brief Regression: dot-notation history targets (`State.H` and `State.H*`) must set history flags.
+ * @brief dot-notation history targets (`State.H` and `State.H*`) must set history flags.
  * @scenario Parse SysML2 transitions targeting `Active.H` and `Active.H*`.
  * @expected Target state is `Active`, `target_is_history` is true, and `Active.H*` sets `target_is_deep_history`.
  */
@@ -931,7 +931,7 @@ package HistoryDotPkg {
 }
 
 /**
- * @brief Regression: bare enum literals without repeating `enum` inside `enum def` must be parsed.
+ * @brief bare enum literals without repeating `enum` inside `enum def` must be parsed.
  * @scenario Parse `enum def OpMode { Boot; Auto = 2; Manual; }` inside a SysML2 state def.
  * @expected `OpMode` contains all three `EnumLiteral` entries with `Auto` having value `2`.
  */
@@ -966,7 +966,7 @@ package BareEnumPkg {
 }
 
 /**
- * @brief Regression: struct member lvalues (`pos.x = 2.5`) in SysML2 action blocks preserve `member_path`.
+ * @brief struct member lvalues (`pos.x = 2.5`) in SysML2 action blocks preserve `member_path`.
  * @scenario Parse `do action { pos.x = 2.5; pos.y += 1.0; }` on a transition where `pos` is a struct variable.
  * @expected `assignments` captures `target.name == "pos"` and `target.member_path == {"x"}` / `{"y"}`.
  */
@@ -1072,7 +1072,7 @@ state def HistMachine {
 }
 
 /**
- * @brief Regression: multi-line `doc` block annotations without trailing semicolons do not bleed
+ * @brief multi-line `doc` block annotations without trailing semicolons do not bleed
  * into the following `state def` / `state` / `transition` statement.
  * @scenario Parse a SysML2 `package` containing a multi-line `doc` block comment followed by `state def PkgFsm`.
  * @expected Both `Init` and `Ready` states and the `Init -> Ready` transition are preserved.
@@ -1106,7 +1106,7 @@ package FlightPkg {
 }
 
 /**
- * @brief Regression: SysML2 `int` maps to signed `int32_t` (not `uint32_t`), while `Integer` and `Natural`
+ * @brief SysML2 `int` maps to signed `int32_t` (not `uint32_t`), while `Integer` and `Natural`
  * remain `uint32_t`.
  * @scenario Parse `attribute offset : int = -10;` and `attribute u : Natural = 5;`.
  * @expected `offset` has `int32_t` type with `"-10"`, and `u` has `uint32_t` type.
@@ -1135,7 +1135,7 @@ state def SignedTypesFsm {
 }
 
 /**
- * @brief Regression: nested substates declared inside a composite state block retain their `parent_state`
+ * @brief nested substates declared inside a composite state block retain their `parent_state`
  * across `normalize_hierarchy()` even when referenced by root-level `transition first Sub2 ...` statements.
  * @scenario Serialize a composite state with two substates (`Sub1`, `Sub2`) via `Sysml2Serializer`, re-parse
  * with `Sysml2Parser`, and run `normalize_hierarchy()`.
@@ -1170,7 +1170,7 @@ state def HierarchyRoundtripFsm {
 }
 
 /**
- * @brief Regression: Signed `int32` variables with negative initial values survive `Sysml2Serializer` ->
+ * @brief Signed `int32` variables with negative initial values survive `Sysml2Serializer` ->
  * `Sysml2Parser` roundtrips as `int32_t` rather than turning into `uint32_t` (`-Wnarrowing` error in C++).
  * @scenario Serialize an FSM with `attribute count : int32_t = -2;` to SysML v2 and re-parse.
  * @expected Serialized SysML2 uses `: int` (not `: Integer`) and re-parsed `count` has `int32` type with `"-2"`.
@@ -1196,7 +1196,7 @@ TEST(Sysml2Parser, SignedIntRoundtrip_PreservesSignedTypeAcrossSerializer) {
 }
 
 /**
- * @brief Regression: `Sysml2Serializer` emits valid `// @fsm:property` structured comments for
+ * @brief `Sysml2Serializer` emits valid `// @fsm:property` structured comments for
  * `model.properties` (without non-SysML `assert property`) so temporal logic properties survive SysML v2 roundtrips.
  * @scenario Serialize an FSM with `FormalProperty("safe", "G (not (A and B))")` to SysML v2 and re-parse.
  * @expected Serialized SysML2 contains `@safe : TemporalProperty` and re-parsed IR keeps it.
@@ -1227,7 +1227,7 @@ TEST(Sysml2Parser, PropertiesRoundtrip_PreservedAcrossSerializer) {
 }
 
 /**
- * @brief Regression: `Sysml2Serializer` emits `fork <Name>;` and `join <Name>;` for `StateKind::Fork`
+ * @brief `Sysml2Serializer` emits `fork <Name>;` and `join <Name>;` for `StateKind::Fork`
  * and `StateKind::Join` pseudostates so `Sysml2Parser` preserves them across roundtrips.
  * @scenario Serialize an FSM with `Fork` (`Split`) and `Join` (`Merge`) pseudostates to SysML v2 and re-parse.
  * @expected Serialized SysML2 contains `fork Split;` and `join Merge;`, and re-parsed IR preserves their kinds.
@@ -1257,7 +1257,7 @@ TEST(Sysml2Parser, ForkAndJoinRoundtrip_PreservedAcrossSerializer) {
 }
 
 /**
- * @brief Regression: `Sysml2Serializer` emits `accept when (<expr>)` for `ChangeTrigger`
+ * @brief `Sysml2Serializer` emits `accept when (<expr>)` for `ChangeTrigger`
  * transitions so `Sysml2Parser` preserves `ChangeTrigger` across roundtrips.
  * @scenario Serialize a transition with `ChangeTrigger("count > 5")` to SysML v2 and re-parse.
  * @expected Serialized SysML2 contains `accept when (count > 5)` and re-parsed transition holds `ChangeTrigger`.
@@ -1286,7 +1286,7 @@ TEST(Sysml2Parser, ChangeTriggerRoundtrip_PreservedAcrossSerializer) {
 }
 
 /**
- * @brief Regression: `Sysml2Serializer` emits `choice <Name>;` for `ChoiceNode` entries
+ * @brief `Sysml2Serializer` emits `choice <Name>;` for `ChoiceNode` entries
  * so `Sysml2Parser` preserves `choice_nodes` across SysML v2 roundtrips.
  * @scenario Serialize an FSM with `ChoiceNode("C1")` to SysML v2 and re-parse.
  * @expected Serialized SysML2 contains `decide C1;` and re-parsed IR has `is_choice_node("C1") == true`.
@@ -1313,7 +1313,7 @@ TEST(Sysml2Parser, ChoiceNodeRoundtrip_PreservedAcrossSerializer) {
 }
 
 /**
- * @brief Regression: `send <Signal>(<Payload>) via <Port>;` inside `entry action { ... }` and
+ * @brief `send <Signal>(<Payload>) via <Port>;` inside `entry action { ... }` and
  * `do action { ... }` blocks produces a structured `SignalEmitOp` instruction instead of a mangled
  * standalone call identifier (`send_Alert42_via_cmd_out`).
  * @scenario Parse SysML v2 with `entry action { send Alert(42) via cmd_out; }` and a transition with
@@ -1365,7 +1365,7 @@ state def BlockSendFsm {
 }
 
 /**
- * @brief Regression: `Sysml2Serializer` and `Sysml2Parser` preserve `TransitionEdgeKind::Local`
+ * @brief `Sysml2Serializer` and `Sysml2Parser` preserve `TransitionEdgeKind::Local`
  * via `local transition` syntax.
  * @scenario Serialize a composite FSM with a local transition and an external transition to SysML2 and re-parse.
  * @expected Re-parsed local transition has `kind == TransitionEdgeKind::Local`; external remains `External`.

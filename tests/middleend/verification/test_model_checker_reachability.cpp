@@ -276,7 +276,7 @@ TEST(EfsmIntervalAnalysis, OutOfRangeVariableGuardCondition_FlagsUnsatisfiableBr
 }
 
 /**
- * @brief Regression: `FsmValidator::validate_reachability` traverses `target_ids` / `multi_target_ids`
+ * @brief `FsmValidator::validate_reachability` traverses `target_ids` / `multi_target_ids`
  * on lowered fork transitions so secondary fork branch states are not falsely reported unreachable.
  * @scenario Validate an FSM with `Init -> {RegA, RegB}` via `target_ids`.
  * @expected Zero `Reachability` warnings are emitted.
@@ -301,7 +301,7 @@ TEST(ValidationPipeline, MultiTargetForkTransition_NoFalseUnreachableWarning) {
 }
 
 /**
- * @brief Regression (BUG-53): ModelChecker enters only `initial_sub_state` on composite states and skips
+ * @brief ModelChecker enters only `initial_sub_state` on composite states and skips
  * transitions with static `false` guards, avoiding false-positive violations on unreachable substates.
  */
 TEST(ModelCheckerReachability, CompositeInitialSubstateAndStaticFalseGuard_NoFalseViolation) {
@@ -327,7 +327,7 @@ TEST(ModelCheckerReachability, CompositeInitialSubstateAndStaticFalseGuard_NoFal
 }
 
 /**
- * @brief Regression (BUG-58): CounterexampleGTestExporter emits `std::chrono::milliseconds(...)` steps
+ * @brief CounterexampleGTestExporter emits `std::chrono::milliseconds(...)` steps
  * for TimeTrigger transitions and populates witness assignments for both in-ports and event payloads in
  * compound symbolic guards.
  */

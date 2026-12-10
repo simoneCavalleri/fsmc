@@ -12,8 +12,9 @@
 | **MathWorks Stateflow** (`.slx`, `.sfx`, `.xml`) | Industrial Control | Migrating or compiling existing Simulink Stateflow charts into zero-allocation C++ without commercial codegen toolboxes. | [Stateflow Guide](stateflow.md) |
 | **Cameo / MagicDraw** (`.xmi`, `.xml`) | CASE MBSE | Compiling XMI 2.1 models exported from Dassault Systèmes Cameo Systems Modeler or MagicDraw. | [Cameo XMI Guide](cameo_magicdraw.md) |
 | **W3C SCXML** (`.scxml`) | Standards / Exchange | Interchanging statecharts with standard SCXML tooling, datamodels, and parallel `<parallel>` regions. | [W3C SCXML Guide](scxml.md) |
-| **XState JSON** (`.json`) | Formal / Web Statecharts | Sharing structured JSON statecharts across TypeScript/UI workflows and C++ embedded controllers. | [UML & Feature Matrix](uml_reference.md) |
-| **nuXmv / SMV** (`.smv`) | Formal Verification | Exporting symbolic Kripke models (`--export smv`) for exhaustive BDD/BMC proof in external nuXmv / NuSMV. | [nuXmv / SMV Guide](smv_nuxmv.md) |
+| **XState JSON** (`.json`) | Formal / Web Statecharts | Sharing structured JSON statecharts across TypeScript/UI workflows and embedded controllers (`-f json` / `-e xstate`). | [UML & Feature Matrix](uml_reference.md) |
+| **Canonical `ir-json`** (`.ir.json`) | Canonical Compiler IR | Exchanging verified `FsmIr` graphs between `fsm-opt`, external linters, and `fsmc` (`-f ir-json` / `-e ir`, `schemas/fsm_ir.schema.json`). | [Canonical IR Spec](../internals/fsm_ir_specification.md) |
+| **nuXmv / SMV** (`.smv`) | Formal Verification | Exporting symbolic Kripke models (`-e smv`) for exhaustive BDD/BMC proof in external nuXmv / NuSMV. | [nuXmv / SMV Guide](smv_nuxmv.md) |
 | **PlantUML** (`.puml`) | Visual Diagram | Maintaining lightweight review diagrams enriched with `@fsm:*` comment directives or `.fsm.yaml` sidecars. | [Diagrams Guide](diagrams.md) |
 | **Mermaid** (`.mmd`) | Visual Diagram | Rendering `stateDiagram-v2` charts natively in GitHub Markdown, wikis, and PRs. | [Diagrams Guide](diagrams.md) |
 | **Graphviz DOT** (`.dot`, `.gv`) | Visual Diagram | Inspecting compiled/flattened topology graphs and structural metrics. | [Diagrams Guide](diagrams.md) |
@@ -39,7 +40,7 @@ flowchart TD
     end
 
     subgraph Emitters["3. Pluggable Emitters & Backends"]
-        E1["C++17 / C++20<br/>Runtime Headers"] --- E2["nuXmv / SMV<br/>Formal Verification Logic"]
+        E1["C++17+<br/>Runtime Headers + Pure-C99"] --- E2["nuXmv / SMV<br/>Formal Verification Logic"]
         E3["Transpiled Visual Diagrams<br/>(PUML, MMD, DOT, SCXML, Stateflow)"] --- E4["Requirement Traceability<br/>(RTM Matrix Reports)"]
     end
 
@@ -79,18 +80,18 @@ Visual diagram languages (like PlantUML and Mermaid) are traditionally purely gr
 
 ## 5. Universal CLI Transpilation
 
-Transpile losslessly between any supported formats using `--export <format>`:
+Transpile losslessly between any supported formats using `-e <format>`:
 
 ```bash
 # Transpile SysML v2 to Mermaid for documentation and web wikis
-fsmc -i flight_control.sysml --export mermaid -o flight_control.mmd
+fsmc -i flight_control.sysml -e mermaid -o flight_control.mmd
 
 # Transpile PlantUML into W3C SCXML interchange model
-fsmc -i model.puml --export scxml -o model.scxml
+fsmc -i model.puml -e scxml -o model.scxml
 
 # Transpile Cameo XMI into canonical nuXmv formal SMV logic
-fsmc -i mission.xmi --export smv -o formal_verification.smv
+fsmc -i mission.xmi -e smv -o formal_verification.smv
 
 # Export visual Graphviz DOT graph with computed layout attributes
-fsmc -i flight_control.sysml --export dot -o architecture.dot
+fsmc -i flight_control.sysml -e dot -o architecture.dot
 ```

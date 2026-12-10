@@ -63,7 +63,7 @@ Because standard SCXML lacks native elements for hardware I/O port range contrac
 
 ---
 
-## 3. End-to-End Example: SCXML to C++20 Header
+## 3. End-to-End Example: SCXML to C++17+ Header
 
 === "W3C SCXML Source (`controller.scxml`)"
     ```xml
@@ -94,7 +94,7 @@ Because standard SCXML lacks native elements for hardware I/O port range contrac
     </scxml>
     ```
 
-=== "Generated C++20 Header (`thermostat_fsm.hpp`)"
+=== "Generated C++17+ Header (`thermostat_fsm.hpp`)"
     ```cpp
     #pragma once
     #include <fsm/backend/cpp/runtime/fsm.hpp>
@@ -129,12 +129,12 @@ Because standard SCXML lacks native elements for hardware I/O port range contrac
 # Formally verify SCXML model
 fsmc -i controller.scxml --verify
 
-# Generate standalone C++20 header
+# Generate C++17+ header
 fsmc -i controller.scxml -o controller_fsm.hpp
 
 # Transpile SCXML into SysML v2 syntax
-fsmc -i controller.scxml --export sysml2 -o controller.sysml
+fsmc -i controller.scxml -e sysml2 -o controller.sysml
 
 # Transpile SCXML into Mermaid or PlantUML visual diagram
-fsmc -i controller.scxml --export mermaid -o diagram.mmd
+fsmc -i controller.scxml -e mermaid -o diagram.mmd
 ```

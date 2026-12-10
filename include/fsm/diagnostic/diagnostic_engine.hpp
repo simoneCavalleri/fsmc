@@ -162,6 +162,11 @@ class DiagnosticEngine {
     [[nodiscard]] bool has_warnings() const noexcept;
 
     /**
+     * @brief Removes Warning diagnostics matching suppressed codes (or all warnings if suppress_all is true).
+     */
+    void filter_warnings(bool suppress_all, const std::vector<std::string>& suppressed_codes);
+
+    /**
      * @brief Returns immutable reference to all collected diagnostics.
      */
     [[nodiscard]] const std::vector<Diagnostic>& get_diagnostics() const noexcept;

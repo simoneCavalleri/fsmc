@@ -2,7 +2,7 @@
 
 In safety-critical embedded systems, automotive firmware, and aerospace controllers, dynamic memory allocations (`malloc`, `new`, `std::vector`, `std::function`) and dynamic virtual tables are strictly prohibited due to heap fragmentation and non-deterministic timing risks.
 
-The `fsmc` C++17/C++20 reference backend is engineered to provide **zero-heap, zero-vtable, and zero-exception** guarantees.
+The `fsmc` unified C++17+ reference backend (C++17, C++20 and C++23 compatible) is engineered to provide **zero-heap, zero-vtable, and zero-exception** guarantees.
 
 ---
 

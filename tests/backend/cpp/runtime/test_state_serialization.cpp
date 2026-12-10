@@ -399,7 +399,7 @@ using DefSnapTable = fsm::transition_table<fsm::row<DefBusyState, DefFinishEvt, 
 using DefSnapFsm = fsm::fsm<DefSnapTable, fsm::no_ports, fsm::no_ports, DefRegs>;
 
 /**
- * @brief Regression (BUG-37): Binary snapshot serialize/deserialize preserves queued deferred events
+ * @brief Binary snapshot serialize/deserialize preserves queued deferred events
  * in `deferred_mgr_` while keeping empty-queue `serialized_size()` unchanged.
  */
 TEST(StateSerialization, DeferredEvents_PreservedAcrossSerializeDeserialize) {

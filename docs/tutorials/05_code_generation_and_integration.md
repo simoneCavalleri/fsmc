@@ -6,7 +6,7 @@
 In this guide, you will learn how to turn verified state machine models into production software:
 
 - How `fsmc` uses the **Generation Gap Pattern** to ensure safe, non-destructive builds.
-- Generating standalone and modular C++ code (C++17 and C++20).
+- Generating single-header, split-header, external-runtime C++17+ code, and native bare-metal Pure-C99 (`--target c99`).
 - Integrating automated compilation into **CMake** (`fsmc_target_sources`).
 - Deploying with partitioned memory domains (`InPorts`, `OutPorts`, `Registers`, `Services`).
 
@@ -37,28 +37,48 @@ my_project/
 
 ## 2. Generating Code from the Command Line
 
-Use `fsmc` to emit either a standalone single-file header or a modular header paired with an exported runtime library:
+`fsmc` separates **what** you generate from **where** it is written:
 
-=== "Standalone Header (Single-FSM)"
+- `-o <file>` writes a **single** file (a self-contained C++17+ header).
+- `-d <dir> [--stem <name>]` writes a **set of files** (split headers, Pure-C99 `.h`/`.c`, C ABI bridge).
+- `--layout single|split` and `--runtime bundled|external` choose the C++17 packaging independently.
+
+=== "Single Header (bundled runtime)"
     ```bash
-    # Self-contained C++20 header with embedded zero-allocation runtime
-    fsmc -i connection.sysml -o connection_fsm.hpp --target cpp --standalone --namespace conn --name ConnectionManager
+    # Self-contained C++17+ header with embedded zero-allocation runtime (-o => --layout single)
+    fsmc -i connection.sysml -o connection_fsm.hpp --target cpp --namespace conn --name ConnectionManager
     ```
 
-=== "Modular Headers (Multi-FSM Projects)"
+=== "Split Headers (HAL isolation)"
+    ```bash
+    # Produces out/connection_ports.hpp (I/O ports, registers, events, ServicesContract)
+    #      and out/connection_fsm.hpp   (transition table + engine)
+    fsmc -i connection.sysml -d out --layout split --namespace conn --name ConnectionManager
+    ```
+
+=== "External Runtime (Multi-FSM Projects)"
     ```bash
     # 1. Export runtime headers once into your project include path
     fsmc --export-runtime ./include/
 
     # 2. Generate a lightweight FSM header referencing the shared runtime
-    fsmc -i connection.sysml -o connection_fsm.hpp --target cpp --modular --namespace conn --name ConnectionManager
+    fsmc -i connection.sysml -o connection_fsm.hpp --target cpp --runtime external --namespace conn --name ConnectionManager
 
     # Or specify a custom runtime header include path
-    fsmc -i connection.sysml -o connection_fsm.hpp --modular="<fsm/fsm.hpp>" --namespace conn --name ConnectionManager
+    fsmc -i connection.sysml -o connection_fsm.hpp --runtime external --runtime-header "<fsm/fsm.hpp>" --namespace conn --name ConnectionManager
+    ```
+
+=== "Native Pure-C99"
+    ```bash
+    # Validate C99 bare-metal lowering without writing files
+    fsmc -i connection.sysml --target c99 --check
+
+    # Produces out/connection.h + out/connection.c (zero C++ runtime)
+    fsmc -i connection.sysml --target c99 -d out --stem connection --manifest
     ```
 
 !!! info "Target Backends"
-    Production code generation supports **C++17/20/23** (`--target cpp`, plus `--emit-c-abi` for C99 FFI) and **Native Bare-Metal ISO C99** (`--target c99`, zero C++ runtime). For the planned Rust (`no_std`) backend RFC, see the **[Multi-Target Architecture & Roadmap](../runtime_api/multi_target_roadmap.md)**.
+    Production code generation supports **C++17+** (`--target cpp`, compiling under C++17/20/23; add `--c-abi -d <dir>` for a C99 FFI bridge) and **Native Bare-Metal ISO C99** (`--target c99`, zero C++ runtime). See the **[Native Pure-C99 Backend](../runtime_api/c99_backend.md)** and the planned Rust (`no_std`) RFC in the **[Multi-Target Architecture & Roadmap](../runtime_api/multi_target_roadmap.md)**.
 
 ---
 
@@ -97,7 +117,7 @@ using SpscConnectionManager = ::fsm::make_spsc_fsm<
 >;
 ```
 
-Each `with_*` policy binds independently. When the model references external action names, `fsmc` generates a virtual `ConnectionManagerServices` interface; otherwise, `ConnectionManagerServices` aliases `::fsm::no_services`.
+Each `with_*` policy binds independently. When the model declares typed services, `fsmc` generates a zero-vtable `ConnectionManagerServicesContract<Srv>` validator (any plain struct with matching methods works); otherwise, `ConnectionManagerServices` aliases `::fsm::no_services`.
 
 ---
 
@@ -163,13 +183,19 @@ target_link_libraries(my_app PRIVATE fsmc::runtime)
 # Automatically compile models/connection.sysml into ${CMAKE_CURRENT_BINARY_DIR}/generated_my_app/
 fsmc_target_sources(my_app
     DIAGRAMS models/connection.sysml
-    NAME ConnectionManager
-    STANDALONE
+    NAME ConnectionManager      # C++ class name (does NOT affect file names)
     NAMESPACE conn
+    LAYOUT single               # connection.hpp  (or: split => connection_ports.hpp + connection_fsm.hpp)
+    # RUNTIME external          # use a shared runtime header instead of embedding it
 )
+
+# Native Pure-C99 target (no C++ linkage required):
+# fsmc_target_sources(my_c_app DIAGRAMS models/connection.sysml TARGET c99 MANIFEST)
 ```
 
-See the **[CMake Integration Reference](../reference/cmake_integration.md)** for full argument documentation (`OUTPUT_DIR`, `RUNTIME_HEADER`, `VERIFY`, `STRICT`, and more).
+Generated file names derive from the model file name (`connection`) or `OUTPUT_STEM`, never from `NAME`. On Ninja and Unix Makefiles `fsmc_target_sources` also passes `--depfile`, so edits to imported models trigger regeneration.
+
+See the **[CMake Integration Reference](../reference/cmake_integration.md)** for full argument documentation (`LAYOUT`, `RUNTIME`, `RUNTIME_HEADER`, `OUTPUT_DIR`, `OUTPUT_STEM`, `TARGET`, `C_ABI`, `MANIFEST`, and more).
 
 ---
 

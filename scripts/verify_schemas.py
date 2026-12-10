@@ -127,15 +127,16 @@ def main() -> int:
 
         # Case A: Showcase 07 (.ir.json -> C++17 + C99 ABI + manifest)
         sc07_ir = ROOT / "examples" / "07_modular_toolchain_c_abi" / "thermal_controller.ir.json"
-        out_fsm = tmp_dir / "thermal_controller_fsm.hpp"
         subprocess.run(
             [
                 str(fsmc_bin),
                 str(sc07_ir),
-                "-o",
-                str(out_fsm),
-                "--emit-c-abi",
-                "--emit-manifest",
+                "-d",
+                str(tmp_dir),
+                "--stem",
+                "thermal_controller",
+                "--c-abi",
+                "--manifest",
             ],
             check=True,
             capture_output=True,
@@ -149,17 +150,18 @@ def main() -> int:
         assert manifest_doc["scheduling"]["zeno_free"] is True
         print("[OK] Validated generated manifest: thermal_controller.manifest.json")
 
-        # Case A2: Native Pure-C99 target (--target c99 --emit-manifest)
-        out_c99 = tmp_dir / "thermal_c99.h"
+        # Case A2: Native Pure-C99 target (--target c99 --manifest)
         subprocess.run(
             [
                 str(fsmc_bin),
                 str(sc07_ir),
-                "-o",
-                str(out_c99),
+                "-d",
+                str(tmp_dir),
+                "--stem",
+                "thermal_c99",
                 "--target",
                 "c99",
-                "--emit-manifest",
+                "--manifest",
             ],
             check=True,
             capture_output=True,
@@ -175,14 +177,15 @@ def main() -> int:
         sysml_examples = sorted(ROOT.glob("examples/**/*.sysml"))
         if sysml_examples:
             sysml_in = sysml_examples[0]
-            sysml_out = tmp_dir / "sysml_fsm.hpp"
             subprocess.run(
                 [
                     str(fsmc_bin),
                     str(sysml_in),
-                    "-o",
-                    str(sysml_out),
-                    "--emit-manifest",
+                    "-d",
+                    str(tmp_dir),
+                    "--stem",
+                    "sysml",
+                    "--manifest",
                 ],
                 check=True,
                 capture_output=True,

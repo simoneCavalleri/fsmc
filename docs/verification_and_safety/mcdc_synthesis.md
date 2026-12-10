@@ -59,7 +59,7 @@ std::string gtest_suite = fsm::backend::verification::McdcHarnessGenerator::gene
 
 ### CLI Usage
 
-The `--harness` (alias `--emit-test-harness`) option exposes this generator directly from the `fsmc` compiler driver:
+The `--harness` (alias `--harness`) option exposes this generator directly from the `fsmc` compiler driver:
 
 ```bash
 # Generate C++ model and corresponding MC/DC test suite

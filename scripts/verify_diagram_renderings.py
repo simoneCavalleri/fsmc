@@ -169,9 +169,9 @@ def main():
             src_text = f.read()
 
         # 1. Graphviz DOT
-        rc, dot_out, dot_err = run_cmd(["./build/bin/fsmc", "-i", path, "--export", "dot"])
+        rc, dot_out, dot_err = run_cmd(["./build/bin/fsmc", "-i", path, "-e", "dot"])
         if rc != 0:
-            ok, msg = False, f"fsmc export failed (exit {rc}): {dot_err.strip()}"
+            ok, msg = False, f"fsmc emit failed (exit {rc}): {dot_err.strip()}"
         else:
             ok, msg = verify_graphviz(dot_out)
         print(f"  • Graphviz (.dot)     -> Engine Layout: {'✓ PASS' if ok else '✗ FAIL'} ({msg})")
@@ -179,9 +179,9 @@ def main():
         if ok: passed += 1
 
         # 2. PlantUML
-        rc, puml_out, puml_err = run_cmd(["./build/bin/fsmc", "-i", path, "--export", "plantuml"])
+        rc, puml_out, puml_err = run_cmd(["./build/bin/fsmc", "-i", path, "-e", "plantuml"])
         if rc != 0:
-            ok, msg = False, f"fsmc export failed (exit {rc}): {puml_err.strip()}"
+            ok, msg = False, f"fsmc emit failed (exit {rc}): {puml_err.strip()}"
         else:
             ok, msg = verify_plantuml(puml_out)
         print(f"  • PlantUML (.puml)    -> Engine Syntax: {'✓ PASS' if ok else '✗ FAIL'} ({msg})")
@@ -189,9 +189,9 @@ def main():
         if ok: passed += 1
 
         # 3. W3C SCXML
-        rc, scxml_out, scxml_err = run_cmd(["./build/bin/fsmc", "-i", path, "--export", "scxml"])
+        rc, scxml_out, scxml_err = run_cmd(["./build/bin/fsmc", "-i", path, "-e", "scxml"])
         if rc != 0:
-            ok, msg = False, f"fsmc export failed (exit {rc}): {scxml_err.strip()}"
+            ok, msg = False, f"fsmc emit failed (exit {rc}): {scxml_err.strip()}"
         else:
             ok, msg = verify_scxml(scxml_out)
         print(f"  • W3C SCXML (.scxml)  -> XML Validator: {'✓ PASS' if ok else '✗ FAIL'} ({msg})")
@@ -199,9 +199,9 @@ def main():
         if ok: passed += 1
 
         # 4. XState JSON
-        rc, json_out, json_err = run_cmd(["./build/bin/fsmc", "-i", path, "--export", "json"])
+        rc, json_out, json_err = run_cmd(["./build/bin/fsmc", "-i", path, "-e", "xstate"])
         if rc != 0:
-            ok, msg = False, f"fsmc export failed (exit {rc}): {json_err.strip()}"
+            ok, msg = False, f"fsmc emit failed (exit {rc}): {json_err.strip()}"
         else:
             ok, msg = verify_json(json_out)
         print(f"  • XState (.json)      -> JSON Validator:{'✓ PASS' if ok else '✗ FAIL'} ({msg})")
@@ -209,9 +209,9 @@ def main():
         if ok: passed += 1
 
         # 5. Mermaid
-        rc, mmd_out, mmd_err = run_cmd(["./build/bin/fsmc", "-i", path, "--export", "mermaid"])
+        rc, mmd_out, mmd_err = run_cmd(["./build/bin/fsmc", "-i", path, "-e", "mermaid"])
         if rc != 0:
-            ok, msg = False, f"fsmc export failed (exit {rc}): {mmd_err.strip()}"
+            ok, msg = False, f"fsmc emit failed (exit {rc}): {mmd_err.strip()}"
         else:
             ok, msg = verify_mermaid(mmd_out)
         print(f"  • Mermaid (.mmd)      -> Grammar Syntax:{'✓ PASS' if ok else '✗ FAIL'} ({msg})")
@@ -219,9 +219,9 @@ def main():
         if ok: passed += 1
 
         # 6. OMG SysML v2
-        rc, sysml_out, sysml_err = run_cmd(["./build/bin/fsmc", "-i", path, "--export", "sysml2"])
+        rc, sysml_out, sysml_err = run_cmd(["./build/bin/fsmc", "-i", path, "-e", "sysml2"])
         if rc != 0:
-            ok, msg = False, f"fsmc export failed (exit {rc}): {sysml_err.strip()}"
+            ok, msg = False, f"fsmc emit failed (exit {rc}): {sysml_err.strip()}"
         else:
             ok, msg = verify_sysml2(sysml_out)
         print(f"  • OMG SysML v2 (.sysml)-> Grammar & IR:  {'✓ PASS' if ok else '✗ FAIL'} ({msg})")
@@ -229,9 +229,9 @@ def main():
         if ok: passed += 1
 
         # 7. Cameo / MagicDraw XMI
-        rc, xmi_out, xmi_err = run_cmd(["./build/bin/fsmc", "-i", path, "--export", "cameo"])
+        rc, xmi_out, xmi_err = run_cmd(["./build/bin/fsmc", "-i", path, "-e", "cameo"])
         if rc != 0:
-            ok, msg = False, f"fsmc export failed (exit {rc}): {xmi_err.strip()}"
+            ok, msg = False, f"fsmc emit failed (exit {rc}): {xmi_err.strip()}"
         else:
             ok, msg = verify_cameo_xmi(xmi_out)
         print(f"  • Cameo XMI (.xmi)    -> OMG XMI Schema:{'✓ PASS' if ok else '✗ FAIL'} ({msg})")

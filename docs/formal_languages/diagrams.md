@@ -8,7 +8,7 @@ Because visual diagram languages lack native constructs for strongly typed I/O p
 2. **External Companion Sidecar Manifests** (`.fsm.yaml` or `.fsm.json`) supplied via `--sidecar` / emitted via `--emit-sidecar`.
 
 !!! warning "Diagram Code Generation Guardrail (`--allow-diagram`)"
-    By default, compiling a visual diagram (`.puml`, `.mmd`, `.dot`) directly to C++ is blocked unless you pass `--allow-diagram` (or `--allow-diagram`). Format transpilation (`--export`) and verification (`--verify`) work without extra flags.
+    By default, compiling a visual diagram (`.puml`, `.mmd`, `.dot`) directly to C++ is blocked unless you pass `--allow-diagram`. Format transpilation (`-e <fmt>`) and verification (`--verify`) work without extra flags.
 
 ---
 

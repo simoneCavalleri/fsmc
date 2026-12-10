@@ -1,7 +1,7 @@
 # DO-178C Level A Flight Control Mode Manager
 
 ## Overview
-This example models a safety-critical Fly-By-Wire (FBW) Primary Flight Computer (PFC) mode sequencer operating under DO-178C Level A and DO-333 formal methods guidelines. It demonstrates formal temporal logic verification (LTL/CTL properties via `@fsm:property`), automated Requirement Traceability Matrix (RTM) generation (`--req-audit` and `--rtm-output`), formal model export to nuXmv / SMV symbolic model checking (`-e smv`), SMT guard satisfiability, and fail-safe reconfiguration paths (`EmergencyDirectLaw`).
+This example models a safety-critical Fly-By-Wire (FBW) Primary Flight Computer (PFC) mode sequencer operating under DO-178C Level A and DO-333 formal methods guidelines. It demonstrates formal temporal logic verification (LTL/CTL properties via `@fsm:property`), automated Requirement Traceability Matrix (RTM) generation (`--req-audit` and `--rtm=<file>`), formal model export to nuXmv / SMV symbolic model checking (`-e smv`), SMT guard satisfiability, and fail-safe reconfiguration paths (`EmergencyDirectLaw`).
 
 ## Diagram/Model
 The state machine is modeled in OMG SysML v2 (`fms.sysml`) and PlantUML (`fms.puml`):
